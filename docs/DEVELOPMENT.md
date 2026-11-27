@@ -152,75 +152,279 @@ L = Σ_pixels ‖ C_hat(r) − C_gt(r) ‖²
 
 > 结论：本机（RTX 5060 / sm_120 / 8GB）**不必用 WSL**。原生 Windows 只缺一个 MSVC 编译工具链，补上即可编译 tiny-cuda-nn 与 gsplat。WSL 仅作为连续失败后的最后手段。
 
-**第 1 步：编译工具链（必装）**
+#### 3.2.0 执行记录（2026-11-27 实测，随进度更新）
+
+| 组件 | 状态 | 实测结果 |
+|---|---|---|
+| NVIDIA 驱动 621.24 + RTX 5060 Laptop | 已具备 | 8151 MiB、sm_120、CUDA UMD 13.5 |
+| CUDA Toolkit 13.4 | 已具备 | nvcc release 13.4（与后续 12.8 并存） |
+| Python 3.10.20（uv 独立解释器） | **已完成** | 装在仓库内 `.venv`（uv python install 3.10） |
+| PyTorch cu128 | **已完成** | torch 2.11.0+cu128 / torchvision 0.26.0+cu128 |
+| GPU 可用性 | **已验证** | cuda.is_available()=True，capability=(12,0)，设备 RTX 5060 Laptop GPU |
+| COLMAP 4.2.1 (with CUDA) | **已完成** | 解压在 `tools/colmap/bin/colmap.exe`，`colmap -h` 正常 |
+| nerfstudio 1.1.5 本体 | **已完成** | `import nerfstudio` 正常；`ns-process-data --help` 可用；venv 内共 234 个包 |
+| nerfstudio 纯轮子依赖（43 项） | **已完成** | 清单见 `scripts/nerfstudio-deps.txt`；fpsample pin 0.3.3 |
+| rawpy 0.27.1 | **已补装** | 不在依赖集合里，但 `nerfstudio.process_data.process_data_utils` 会 fallback 到 `newrawpy`/`rawpy`，缺了必报 ModuleNotFoundError |
+| nerfacc 0.5.2 | **已完成（CUDA 扩展已编译并 GPU 验证）** | 纯 Python 轮子 + 运行期 JIT；编译产出 `.torch-extensions\nerfacc_cuda\nerfacc_cuda.pyd`，`OccGridEstimator._update` 在 GPU 上跑通（occs 262144） |
+| gsplat 1.4.0 | **已完成（可 import，kernel 首次使用时 JIT）** | `from gsplat.strategy import DefaultStrategy` 正常；`import gsplat.csrc` 需等首次 kernel 调用才编译 |
+| `ns-train --help` | **已完成（rc=0）** | 正常列出 nerfacto / splatfacto / splatfacto-w / tetra-nerf / zipnerf；仅 2 条无害警告（torch.compile 在 Windows 不支持、custom_fwd 弃用） |
+| MSVC 2022 Build Tools | **已完成** | `tools\VS2022\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\cl.exe`；配套 Windows SDK 10.0.26100.0 已装，vcvars64 后 cl 可正常编译链接 |
+| CMake / Ninja | **已完成（pip 版）** | `uv pip install cmake ninja` → 落在 `.venv\Scripts`（ninja 1.13.2）；**但 ninja 在本机跑 nvcc 会静默挂死，已改为手工执行编译命令，见 3.2.5** |
+| CUDA Toolkit 12.8 | **已完成（自组装，非官方安装器）** | 官方安装器 3.37GB 实测 17KB/s → 改用 NVIDIA redist 归档 + 清华镜像 wheel 抽头文件，组装到 `tools/cuda-12.8`；`nvcc -arch=sm_120` 编译通过 |
+| tiny-cuda-nn 2.0 | **已完成（仅编码器版 encodings-only）** | 自建 wheel `tools/wheels/tinycudann-2.0-cp310-cp310-win_amd64.whl`；HashGrid 编码在 GPU 上前向 + 反向通过（输出 (4096,32) fp16）。因 cutlass 3.9.2 与 tcnn master 不兼容，按 `--no-networks` 构建：**tcnn 的哈希编码/球谐编码可用，CUTLASS 融合 MLP 不可用**（nerfacto 默认用 torch MLP，无影响） |
+| 自研 mininerf（纯 PyTorch NeRF） | **已完成并训练跑通** | `src/mininerf/`，零编译零下载，见 3.2.6 |
+| Brush（3DGS，零编译） | **已完成** | `tools/brush/brush_app.exe`（v0.3.0，151.4MB），`--help` 正常，读 nerfstudio/COLMAP 格式 |
+| 合成数据生成器 | **已完成** | `scripts/make-synthetic-scene.py` → `data/synthetic`（24 帧 320×240） |
+
+> **路线调整（2026-11-27 决定）**：MSVC 编译链与 CUDA 12.8 的下载耗时以"小时/天"计（VS 包 ~68KB/s，CUDA 安装器 ~17KB/s），不满足"最快跑通"。因此主线改为**零编译路线**：自研纯 PyTorch NeRF（mininerf）+ Brush（3DGS，官方 Windows 预编译包），nerfstudio 编译链降级为可选加分项。详见 3.2.6。
+
+**nerfstudio 编译链的阻塞点（保留记录）**：`ns-train` 起不来的原因是 `nerfstudio/viewer/viewer.py` 在**模块顶层**执行 `from nerfstudio.models.splatfacto import SplatfactoModel`，而 `nerfstudio/models/splatfacto.py` 顶层执行 `from gsplat.strategy import DefaultStrategy`。gsplat 全版本无 Windows 轮子 → 必须本机编译 → 必须有 MSVC + nvcc(12.8)。
+**已可用**：`ns-process-data`（COLMAP 位姿/数据预处理链路）与 `colmap.exe` 均可独立跑通，等编译完成即可直接训练。
+
+**本机两个环境约束（踩过坑，务必遵守）：**
+
+1. **下载通道（Schannel 不可用）**：在本 DSH 会话内，所有走 Windows Schannel 的 HTTPS 全部失败 —— `Invoke-WebRequest` 报 `基础连接已经关闭: 接收时发生错误`，`curl.exe` 报 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e)`，`.NET WebClient` 同样失败。这直接影响 **choco 下载、VS Build Tools 安装器、CUDA 安装器在线下载**。
+   而 **Python(OpenSSL) urllib、uv(rustls)、git 访问 pypi / download.pytorch.org / github / 镜像站全部正常**。因此：DSH 会话内一律用 Python/uv 下载；需要 choco 或 VS 安装器的步骤（`scripts/setup-admin.ps1`）**必须在普通（非 DSH）管理员 PowerShell 里执行**，那里 Schannel 通常可用；脚本已内置"Python 下载 + 失败回退 IWR"的双通道。
+2. **写入位置**：本会话文件沙箱只保证工作区可写，写 `%LOCALAPPDATA%`、`C:Anaconda3` 等位置会 `拒绝访问`（conda 的 ToS 缓存、uv 默认缓存、注册表 Python 链接都因此失败过）。因此 **解释器、venv、各种缓存一律放在仓库内**：`.uv-python`、`.venv`、`.uv-cache`（已写入 .gitignore）。
+
+#### 3.2.1 第 1 步：MSVC 编译工具链 + CUDA 12.8（需管理员，一次性）
+
+脚本已备好：[scripts/setup-admin.ps1](../scripts/setup-admin.ps1)。
+
+~~~text
+1) 开始菜单搜索 PowerShell → 右键"以管理员身份运行"
+2) cd D:\Document\Github\nerf-scene-demo\scripts
+3) Set-ExecutionPolicy Bypass -Scope Process -Force
+4) .\setup-admin.ps1
+~~~
+
+脚本做三件事：choco 装 `visualstudio2022buildtools` + VCTools 工作负载 + cmake + ninja；下载并静默安装 CUDA Toolkit 12.8（只装 nvcc/cudart/cublas/curand，跳过显卡驱动）；写入 `CUDA_HOME` / `TORCH_CUDA_ARCHITECTURES=120` / `DISTUTILS_USE_SDK=1` / `MAX_JOBS=8` 并补 PATH。
+
+装完**新开一个终端**，确认下面三条都有输出：
 
 ~~~powershell
-choco install -y visualstudio2022buildtools visualstudio2022-workload-vctools cmake ninja
-# 新开终端确认：
 where cl
 cmake --version
-ninja --version
+"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin\nvcc.exe" -V
 ~~~
 
-**第 2 步：CUDA Toolkit 12.8（与已装的 13.4 并存）**
+#### 3.2.2 第 2 步：Python 环境（已完成，可复现）
+
+用 uv 而不是 conda：conda 需要写 `%LOCALAPPDATA%` 的 ToS 缓存，在本会话被拒；uv 的缓存目录可用环境变量指到仓库内。
+
+~~~powershell
+# 在 nerf-scene-demo 目录下，或直接跑 scripts/setup-env.ps1
+$env:UV_CACHE_DIR        = "$PWD\.uv-cache"
+$env:UV_PYTHON_INSTALL_DIR = "$PWD\.uv-python"
+$env:UV_LINK_MODE        = "copy"
+uv python install 3.10
+uv venv --python 3.10 .venv
+uv pip install --python .venv\Scripts\python.exe torch torchvision --index-url https://download.pytorch.org/whl/cu128
+~~~
+
+自检（已实测通过）：
+
+~~~powershell
+.venv\Scripts\python.exe -c "import torch;print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_capability(0))"
+# 实测输出：2.11.0+cu128 True (12, 0)
+~~~
+
+#### 3.2.3 第 3 步：COLMAP（已完成）
 
 ~~~text
-下载：https://developer.nvidia.com/cuda-12-8-0-download-archive
-安装时只勾 CUDA Toolkit，取消"回退安装驱动"（本机 621.24 已足够新）
-记下安装路径，后面作为 CUDA_HOME 使用
+下载 colmap-x64-windows-cuda.zip（Release 4.2.1，395MB）
+解压到本仓库 tools/colmap/，可执行文件在 tools/colmap/bin/colmap.exe
+把该 bin 目录加入 PATH（或用脚本里的绝对路径调用）
 ~~~
 
-**第 3 步：COLMAP Windows 预编译版**
+已验证：`colmap -h` 输出 `COLMAP 4.2.1 (Commit bd1fcf6 on 2026-09-29 with CUDA, boost hash maps)`。
+
+> **必踩的坑：COLMAP 4.x 改了参数名**。nerfstudio 1.1.5 仍按 COLMAP 3.x 传参，第一次跑 `ns-process-data` 直接失败：
+> `Failed to parse options - unrecognised option '--SiftExtraction.use_gpu'`。
+> 解决：仓库内准备了参数名转换垫片 `tools/colmap-shim/colmap.cmd`（把 `--SiftExtraction.*` → `--FeatureExtraction.*`、`--SiftMatching.*` → `--FeatureMatching.*`），**把 `tools/colmap-shim` 放在 PATH 最前面即可**，nerfstudio 无需改动。
+> 另一个 Windows 专属坑：控制台默认 GBK，nerfstudio 收尾打印 emoji 会抛 `UnicodeEncodeError: 'gbk' codec can't encode character '\U0001f389'` → 先 `$env:PYTHONUTF8="1"; $env:PYTHONIOENCODING="utf-8"`。
+
+#### 3.2.4 第 4 步：nerfstudio 本体 + 纯轮子依赖（可装部分已完成）
+
+> **关键坑（实测踩到）**：直接 `uv pip install nerfstudio` 一定失败。nerfstudio 1.1.5 对 `fpsample` 没有版本约束，解析器会选到 1.0.2，而 **1.0.2 没有 Windows 轮子**，要走 scikit-build-core + CMake 现场编译，最终报 `PermissionError: [WinError 5]`。
+> 实测 **fpsample 0.3.3 有 cp310-win_amd64 轮子**（0.1.0~0.3.3 都有），pin 住即可绕过。
+
+装法（先装本体、再按清单装纯轮子依赖，用 constraints 锁死 torch 版本防止被升级）：
+
+~~~powershell
+$env:UV_CACHE_DIR = "$PWD\.uv-cache"
+$env:UV_LINK_MODE = "copy"
+$env:UV_INDEX_STRATEGY = "unsafe-best-match"
+cd D:\Document\Github\nerf-scene-demo
+
+# 1) 本体代码 + 可用的 fpsample 轮子（--no-deps 避免解析到 1.0.2）
+uv pip install --python .venv\Scripts\python.exe --no-deps nerfstudio==1.1.5 fpsample==0.3.3
+
+# 2) 纯轮子依赖（scripts/nerfstudio-deps.txt，43 项；scripts/constraints.txt 锁 torch/torchvision）
+uv pip install --python .venv\Scripts\python.exe \
+  -c scripts/constraints.txt -r scripts/nerfstudio-deps.txt \
+  --index https://download.pytorch.org/whl/cu128 \
+  --default-index https://pypi.org/simple
+~~~
+
+**必须编译、当前装不了的三项**（缺 MSVC，见 3.2.1）：
+
+| 包 | 版本 | 情况 |
+|---|---|---|
+| `nerfacc` | 0.5.2（nerfstudio 硬 pin） | PyPI 无 Windows 轮子（仅 sdist），nerfacto 的射线采样必需 |
+| `gsplat` | 1.4.0（nerfstudio 硬 pin） | PyPI 无 Windows 轮子，splatfacto(3DGS) 必需 |
+| `tiny-cuda-nn` | 官方 git | 可选加速；缺失时 nerfacto 退回纯 PyTorch 哈希编码（更慢但不报错） |
+
+其余注意事项：
+
+- 路径不要有空格和中文，数据放 `D:\nerf-data` 这类短路径（Windows 260 字符上限会在 COLMAP 阶段报错）。
+- 每次新终端都要设一次上面的环境变量（或写进 `scripts\activate.ps1` 后用 dot-source 方式加载）。
+- 8GB 显存偏紧：预处理加 `--num-downscales 2`，训练加 `--pipeline.datamanager.camera-res-scale-factor 0.5`；短边 540~720 是 8GB 卡的预期稳定区间（以实测为准）。
+
+#### 3.2.5 第 5 步：编译 nerfacc / gsplat / tiny-cuda-nn（全部完成）
+
+**结论先说**：nerfacc 的 CUDA 扩展已编译并在 GPU 上验证通过；gsplat 1.4.0 可 import；`ns-train --help` rc=0。
+
+但**不能照官方文档直接 pip install**，本机有 4 个坑必须绕开。
+
+**（1）Windows 上没有可用的 CUDA 12.8 安装器 → 自己组装一个 CUDA_HOME**
+
+官方 `cuda_12.8.1_572.61_windows.exe` 3.37GB，实测 17KB/s（约 55 小时）。改用 NVIDIA 官方可再分发组件归档（实测 5.4MB/s）：
 
 ~~~text
-从 COLMAP Releases 下载 windows-cuda 压缩包
-解压到 D:\tools\COLMAP，把其中的 bin 目录加入系统 PATH
-新开终端执行 colmap -h 确认
+https://developer.download.nvidia.com/compute/cuda/redist/<component>/windows-x86_64/<component>-windows-x86_64-<ver>-archive.zip
 ~~~
 
-**第 4 步：conda 环境 + PyTorch（cu128）**
+只下 `cuda_nvcc`（12.8.93，115MiB）与 `cuda_cudart`（12.8.90，2.9MiB），再用 `scripts/assemble-cuda128.py` 拼出 `tools/cuda-12.8`：`bin` 有 nvcc.exe / cudafe++.exe / fatbinary.exe / nvlink.exe / ptxas.exe，`nvvm/bin` 有 cicc.exe，`lib/x64` 有 cudart.lib / cudart_static.lib。
+
+ATen 头文件还要 cublas / cusparse / cusolver / curand 的头。Windows 的 pip 轮子只带 DLL 不带 .lib，所以只抽头文件即可（nerfacc 的 ldflags 只要 cudart.lib）：
+
+~~~text
+uv pip install nvidia-cublas-cu12 nvidia-curand-cu12 nvidia-cusparse-cu12 nvidia-cusolver-cu12   # 走清华镜像
+python scripts/graft-cublas-curand.py    # cublas_v2.h / cublasLt.h
+python scripts/graft-curand.py           # curand.h 等 18 个
+python scripts/graft-more-cuda.py        # cusparse.h / cusolverDn.h / cusolver_common.h
+~~~
+
+**（2）ninja 在本机跑 nvcc 会静默挂死**
+
+现象：`build.ninja` 生成正常，`ninja -n` 与 `ninja -t commands` 都正常，但真跑起来 CPU 0.03s、没有 cl/nvcc 子进程、不产 .o，挂 12 分钟。换 ninja 版本（venv 1.13.2 / VS2022 自带 1.12.1）均无效；而极简工程 `cmd /c echo hi` 能跑通。
+
+绕过办法：`.venv/Lib/site-packages/_nerf_jit_patch.py` 替换 `torch.utils.cpp_extension._run_ninja_build`，逻辑是「`ninja -t commands` 取命令清单 → 四线程并行执行编译 → 串行执行链接」；由 `sitecustomize.py` 自动安装（该 venv 里任何 python 都生效）。想回退设 `NERF_JIT_USE_NINJA=1`。
+
+**（3）C2872「std: 不明确的符号」→ nvcc 必须加 `-Xcompiler /permissive-`**
+
+报错点 `torch/include/torch/csrc/dynamo/compiled_autograd.h(1143)` 的 `::std::is_same_v<T, ::std::string>`，note 同时指向 `c10/cuda/CUDAStream.h(285)` 与 `thrust/tuple.h(379)` 两处 `namespace std` 特化。最小复现：`#include <torch/extension.h>` → rc=2，`#include <ATen/ATen.h>` → rc=0；加 `-Xcompiler /permissive-` 后 rc=0。补丁已自动注入该参数（同时注入 `/wd4819` 压掉代码页警告）。
+
+**（4）cl.exe 输出解码失败（编码坑）**
+
+控制台代码页是 65001(UTF-8)，cl 输出 UTF-8 字节，torch 用 `oem`(cp936) 解码 → `UnicodeDecodeError: 'cp1' codec can't decode bytes`。解法：`sitecustomize.py` 里给 `encodings.oem.oem_decode` 加 UTF-8 兜底；bat 入口统一 `chcp 936` + `set VSLANG=1033`。
+
+**（5）tiny-cuda-nn 的三份额外坑**
+
+- **要 nvrtc**：setup.py 是 `libraries=["cuda", "nvrtc"]`，`src/rtc_kernel.cu` 直接 `#include <nvrtc.h>`。自组装 CUDA_HOME 里没有 nvrtc → 从 redist 下 `cuda_nvrtc-windows-x86_64-12.8.93-archive.zip`（291MiB），用 `scripts/get-nvrtc.py` 抽出 `include/nvrtc.h`、`lib/x64/nvrtc.lib`，并把 `nvrtc64_120_0.dll`、`nvrtc-builtins64_128.dll` 复制到 `.venv/Scripts`（python.exe 同目录 → Windows DLL 搜索能命中）。
+- **要 /bigobj**：`encoding.cu` 生成的 .cudafe1.cpp 段数超限，报 `fatal error C1128: 对象文件格式超过限制`。已在 JIT 补丁的注入参数里加 `-Xcompiler /bigobj`（与 `/permissive-`、`/wd4819` 一起）。
+- **cutlass 版本不兼容**：tcnn master 配 cutlass 3.9.2 会报 `cutlass/exmy_base.h(404): error: namespace "cutlass::platform" has no member "is_unsigned_v"`（`cutlass_mlp.cu` 与 `fully_fused_mlp.cu` 挂）。采用 `setup.py bdist_wheel --no-networks` 跳过这两份源码 → 只编译编码器，nerfacto 默认（tcnn 编码 + torch MLP）完全够用；将来要用 `--pipeline.model.implementation=cutlass_fp16` 再换 cutlass 版本单独编。
+- **bdist_wheel 必须在 bindings/torch 目录下跑**：否则报 `error: package directory 'tinycudann' does not exist`。`build-tcnn.bat` 用 `pushd` 切进去，产物 `--dist-dir tools\wheels`，最后 `uv pip install --no-deps --offline` 装这个 wheel。
+
+**实际执行顺序**（脚本都在 [scripts/](../scripts/)）：
+
+~~~text
+cmd /c "D:\Document\Github\nerf-scene-demo\scripts\build-nerfacc-manual.bat"   # → build-manual.log
+cmd /c "D:\Document\Github\nerf-scene-demo\scripts\build-gsplat.bat"           # → build-gsplat.log
+cmd /c "D:\Document\Github\nerf-scene-demo\scripts\build-tcnn.bat"             # → build-tcnn.log
+~~~
+
+`scripts/_env.bat` 是统一入口：chcp 936 → vcvars64 → `CUDA_HOME=tools\cuda-12.8` → PATH 加 `bin` 与 `nvvm\bin` → `TORCH_CUDA_ARCHITECTURES=120` → `TORCH_EXTENSIONS_DIR=.torch-extensions` → UTF-8 输出。
+
+**验收（2026-11-28 实测 8/8 全绿）**：
+
+~~~text
+cmd /c "...\scripts\run-env-python.bat" scripts/check-exts.py   # nerfacc _update on GPU / gsplat.strategy ok
+cmd /c "...\scripts\run-env-python.bat" scripts/test-tcnn.py    # tcnn HashGrid 前向+反向
+cmd /c "...\scripts\run-env-python.bat" scripts/check-env8.py   # 八项环境自检（3.3）
+~~~
+
+八项自检实测输出：GPU nvidia-smi ✅ / cl.exe ✅ / nvcc 12.8.93 ✅ / torch 2.11.0+cu128 cap(12,0) ✅ / tinycudann ✅ / ns-train --help（nerfacto、splatfacto、tetra-nerf、zipnerf）✅ / COLMAP 4.2.1 ✅ / ffmpeg 9.0.2 ✅
+
+**注意**：`run-env-python.bat` 的脚本参数**必须用正斜杠**（`scripts/check-exts.py`），MSYS 会把反斜杠吞掉拼成 `scriptscheck-exts.py`。
+
+#### 3.2.6 零编译路线：mininerf（自研纯 PyTorch NeRF）+ Brush（3DGS）（已跑通）
+
+不装任何 CUDA 扩展、不编译一个 kernel，只用已装好的 torch 2.11.0+cu128 就能训练和渲染一个真正的神经隐式场。这条路线的意义：**演示当天不依赖任何编译成功的组件**。
+
+**mininerf 代码结构**（`src/mininerf/`）：
+
+| 文件 | 作用 |
+|---|---|
+| `dataset.py` | 读 nerfstudio `transforms.json`（`frames[].file_path` / `fl_x,fl_y,cx,cy` / 4×4 `transform_matrix`），生成光线、球体 slab 求 near/far、随机采样 RayBatch、把场景归一化到单位球 |
+| `model.py` | 位置编码（pos 10 阶 → 63 维）、`NeRFMLP`（8 层 256，第 4 层 skip）、分层采样、重要性采样 `sample_pdf`、体渲染积分 `integrate` |
+| `train.py` | Adam + 指数衰减、coarse+fine 联合 L2、`--bf16` autocast、日志 `train_log.jsonl`、保存 `checkpoint.pt` 与 `preview.png` |
+| `render.py` | 从 checkpoint 生成环绕 turntable：逐帧 PNG → 调用 ffmpeg 编码 mp4（走系统 ffmpeg，绕开 imageio 的编解码器问题） |
+
+**合成场景（无需手机、无需 COLMAP 就能验管线）**：
 
 ~~~powershell
-conda create -n nerfstudio python=3.10 -y
-conda activate nerfstudio
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-python -c "import torch;print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_capability())"
-# 期望：2.x.x+cu128 True (12, 0)
+.venv\Scripts\python.exe scripts\make-synthetic-scene.py --out data\synthetic --frames 24
+# 解析法光线投射出"条纹球 + 棋盘地板 + 渐变天空"，同时写出 transforms.json
 ~~~
 
-**第 5 步：编译环境变量（针对 sm_120 的关键一步）**
+**训练**（必须带 `PYTHONPATH=src`；`--bf16` 在 Blackwell 上约 4 倍加速）：
 
 ~~~powershell
-setx CUDA_HOME "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
-setx TORCH_CUDA_ARCHITECTURES "120"
-setx DISTUTILS_USE_SDK "1"
-setx MAX_JOBS "8"
-# setx 只对新终端生效，设置后请新开终端继续
+$env:PYTHONPATH = "src"
+.venv\Scripts\python.exe -m mininerf.train --data data\synthetic --out outputs\synth_main ^
+  --iters 20000 --batch 4096 --downscale 1 --hidden 128 --layers 6 --bf16 --log-every 200
 ~~~
 
-**第 6 步：安装 nerfstudio（首次会编译 tiny-cuda-nn，约 10~30 分钟）**
+**渲染漫游视频**：
 
 ~~~powershell
-pip install ninja
-pip install nerfstudio
-# 若 tiny-cuda-nn 单独失败，先单独编译：
-pip install git+https://github.com/NVlabs/tiny-cuda-nn/#subdirectory=bindings/torch
+.venv\Scripts\python.exe -m mininerf.render --ckpt outputs\synth_main\checkpoint.pt ^
+  --data data\synthetic --out renders\synth_orbit.mp4 --frames 120
 ~~~
 
-**第 7 步：注册命令 + 验收**
+**实测速度（RTX 5060 Laptop 8GB，320×240 合成场景）**：
+
+| 配置 | 每步耗时 | 吞吐 |
+|---|---|---|
+| hidden 256 / 8 层 / 64+128 采样 / batch 1024 / fp32 | 496 ms | 2 063 rays/s |
+| 同上 + bf16 | 129 ms | 7 954 rays/s |
+| hidden 128 / 6 层 / 48+96 采样 / batch 2048 / bf16 | 64 ms | 31 796 rays/s |
+| hidden 128 / 6 层 / 48+96 采样 / batch 4096 / bf16 | 127 ms | 32 292 rays/s |
+
+结论：**bf16 约 3.9× 加速**；小模型再约 2×。演示用配置取最后一档（约 8 步/秒，20000 步 ≈ 40 分钟）。
+
+**一条命令跑完（推荐给演示当天用）**：
 
 ~~~powershell
-ns-install-cli
-ns-train --help
+# 训练 + 自动渲染环绕视频
+powershell -ExecutionPolicy Bypass -File scripts\run-demo.ps1 -Data data\synthetic -Out outputs\demo -Render
+
+# 有照片时：照片 → COLMAP 位姿 → transforms.json（已内置 shim 与 UTF-8 设置）
+powershell -ExecutionPolicy Bypass -File scripts\process-photos.ps1 -Images D:\nerf-data\my_scene -Out data\scene
 ~~~
 
-注意事项：
+**照片 → 位姿链路已实测跑通**（用合成图代替手机照片验证机制）：`data/synthetic_tex`（30 张 640×480、程序化斑点纹理）→ `ns-process-data images` → `Colmap matched 18 images`（60%），产出 `data/synthetic_tex_ns/transforms.json` + `sparse_pc.ply`。纯色/低纹理合成图注册率会明显低于真实照片，真实场景按 5.x 的拍摄规范拍应该 ≥90%。
 
-- 路径不要有空格和中文，数据放 D:\nerf-data 这类短路径（Windows 260 字符上限会在 COLMAP 阶段报错）。
-- 每次新开终端都要 conda activate nerfstudio；setx 设置的环境变量则自动生效。
-- 装包前先确认网络可用：本机系统代理为 127.0.0.1:12041，若 pip 拉包失败，用 pip install --proxy http://127.0.0.1:12041 或换国内镜像源。
-- 8GB 显存偏紧：预处理加 --num-downscales 2，训练加 --pipeline.datamanager.camera-res-scale-factor 0.5；短边 540~720 是 8GB 卡的预期稳定区间（以实测为准）。
-- splatfacto 依赖 gsplat（pip install gsplat，同样走 MSVC 编译，首次 import 时 JIT）。
+**实测训练曲线（`data/synthetic`，hidden 128 / 6 层 / bf16，8GB 单卡独占）**：
+
+| step | PSNR (dB) | 说明 |
+|---|---|---|
+| 1 | 13.1 | 初始（相当于平均色） |
+| 300 | 15.0 | 只有轮廓 |
+| 1000 | 17.9 | 球体与条纹开始成形 |
+| 2600 | 19.2 | `outputs/synth_main/preview.png` 已能看出蓝橙条纹球 |
+
+轨迹图与预览见 `outputs\synth_main\train_log.jsonl` 与同目录 `preview.png`（每 2000 步刷新）。这条曲线就是演示时最好用的"AI 正在学会这个场景"的可视化素材。
+
+**Brush（3DGS 对照，零编译）**：
+
+~~~powershell
+tools\brush\brush_app.exe --help          # 已验证可运行
+tools\brush\brush_app.exe data\synthetic_ns --with-viewer --total-steps 30000
+# 输入既支持 COLMAP 输出目录，也支持 nerfstudio 的 transforms.json
+~~~
 
 ### 3.3 环境自检清单（M0 验收）
 

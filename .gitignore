@@ -1,29 +1,32 @@
-# ---- NeRF / nerfstudio 大文件与运行产物 ----
-raw/
-data/
-data_processed/
-outputs/
-workspace/
-*.ckpt
-*.pt
-*.pth
-*.ply
-*.ns*
-*.mp4
-*.mov
-
-# ---- Python ----
-__pycache__/
-*.py[cod]
-*.egg-info/
+# python 环境（本地生成，不入库）
 .venv/
-venv/
-env/
-.ipynb_checkpoints/
+.uv-cache/
+.uv-python/
+__pycache__/
+*.pyc
+*.pyo
 
-# ---- 编辑器 / 系统 ----
-.vscode/
-.idea/
+# 本地工具链（按需下载，体积大，不入库）
+tools/
+
+# 数据与产物
+data/
+outputs/
+renders/
+*.mp4
+*.ply
+*.pt
+*.jsonl
+
+# 构建日志 / 临时目录
+*.log
+.tmp/
+.njtest/
+.torch-extensions/
+.mplconfig/
+
+# 编辑器与系统
 .DS_Store
 Thumbs.db
-desktop.ini
+.idea/
+.vscode/
