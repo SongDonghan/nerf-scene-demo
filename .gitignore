@@ -1,0 +1,29 @@
+# ---- NeRF / nerfstudio 大文件与运行产物 ----
+raw/
+data/
+data_processed/
+outputs/
+workspace/
+*.ckpt
+*.pt
+*.pth
+*.ply
+*.ns*
+*.mp4
+*.mov
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
