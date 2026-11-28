@@ -324,8 +324,15 @@ python scripts/graft-more-cuda.py        # cusparse.h / cusolverDn.h / cusolver_
 
 - **要 nvrtc**：setup.py 是 `libraries=["cuda", "nvrtc"]`，`src/rtc_kernel.cu` 直接 `#include <nvrtc.h>`。自组装 CUDA_HOME 里没有 nvrtc → 从 redist 下 `cuda_nvrtc-windows-x86_64-12.8.93-archive.zip`（291MiB），用 `scripts/get-nvrtc.py` 抽出 `include/nvrtc.h`、`lib/x64/nvrtc.lib`，并把 `nvrtc64_120_0.dll`、`nvrtc-builtins64_128.dll` 复制到 `.venv/Scripts`（python.exe 同目录 → Windows DLL 搜索能命中）。
 - **要 /bigobj**：`encoding.cu` 生成的 .cudafe1.cpp 段数超限，报 `fatal error C1128: 对象文件格式超过限制`。已在 JIT 补丁的注入参数里加 `-Xcompiler /bigobj`（与 `/permissive-`、`/wd4819` 一起）。
-- **cutlass 版本不兼容**：tcnn master 配 cutlass 3.9.2 会报 `cutlass/exmy_base.h(404): error: namespace "cutlass::platform" has no member "is_unsigned_v"`（`cutlass_mlp.cu` 与 `fully_fused_mlp.cu` 挂）。采用 `setup.py bdist_wheel --no-networks` 跳过这两份源码 → 只编译编码器，nerfacto 默认（tcnn 编码 + torch MLP）完全够用；将来要用 `--pipeline.model.implementation=cutlass_fp16` 再换 cutlass 版本单独编。
+- **cutlass 版本不兼容**：tcnn master 配 cutlass 3.9.2 会报 `cutlass/exmy_base.h(404): error: namespace "cutlass::platform" has no member "is_unsigned_v"`（`cutlass_mlp.cu` 与 `fully_fused_mlp.cu` 挂）。采用 `setup.py bdist_wheel --no-networks` 跳过这两份源码 → 只编译编码器。**注意 nerfacto 的默认实现是 `implementation: "tcnn"`，不是 torch MLP**，所以直接 `ns-train nerfacto` 会抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`；本项目 `scripts/ns-run.py` 已自动补 `--pipeline.model.implementation torch`。将来要用 `--pipeline.model.implementation=cutlass_fp16` 需换 cutlass 版本单独编。
 - **bdist_wheel 必须在 bindings/torch 目录下跑**：否则报 `error: package directory 'tinycudann' does not exist`。`build-tcnn.bat` 用 `pushd` 切进去，产物 `--dist-dir tools\wheels`，最后 `uv pip install --no-deps --offline` 装这个 wheel。
+
+**（6）encodings-only 的后果与验证**
+
+`nerfstudio/models/nerfacto.py:125` 的 `implementation: Literal["tcnn","torch"] = "tcnn"` 会一路传到 `nerfstudio/field_components/mlp.py:252` 的 `tcnn.NetworkWithInputEncoding`，即报上面那条错。两件事需要知道：
+
+- **修复位置**：`scripts/ns-run.py` 在拼 `ns-train` 命令时，若 `--model` 以 `nerfacto` 开头且 `--extra` 里没出现 `implementation`，就追加 `--pipeline.model.implementation torch` 并打印一行中文提示。用户不用改命令。
+- **最小验证**：`scripts/test-nerfacto-stack.py` 直接把 `HashEncoding(implementation="tcnn")` 接到 `MLP(implementation="torch")`，GPU 上跑前向 + 反向，输出 `[ok] forward: (4096, 3) finite: True` / `[ok] backward grad finite: True`。**要点：tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`**，否则 `RuntimeError: mat1 and mat2 must have the same dtype, but got Half and Float`。
 
 **实际执行顺序**（脚本都在 [scripts/](../scripts/)）：
 
@@ -471,13 +478,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。`ns-video.py` 的做法是复刻 spiral 的相机生成（`nerfstudio.cameras.camera_paths.get_spiral_path`），对两种 datamanager 都能取到首帧相机（`eval_dataset.cameras[0:1]` 或 `eval_dataloader.get_camera(0)`），再逐帧渲染 + ffmpeg 编码
 - 依赖 `streamlit>=1.37`（用了 `@st.fragment(run_every=...)` 做局部轮询），本机装的是 1.65.0
 
-**五个必须知道的新坑**
+**六个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
 3. **`CUDA_HOME` 会被三处悄悄覆盖**：①用户环境变量 `CUDA_HOME` 指向 `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8`（路径带空格，nvcc 一旦用这种路径，JIT 补丁按第一个空格切参数就废掉，报 `C:\Program -Xcompiler ... Files\...`）②`vcvars64.bat` 按注册表探测系统 CUDA 并覆盖 `CUDA_HOME/CUDA_PATH/PATH` ③`sitecustomize.py` 比 `prepare_env()` 更早 import torch，`torch.utils.cpp_extension.CUDA_HOME` 在模块加载时就固化成了系统 CUDA。→ `prepare_env()` 现在在 vcvars 之后重新设置 `CUDA_HOME/CUDA_PATH/PATH`，并直接赋 `cpp_extension.CUDA_HOME = tools/cuda-12.8`；JIT 补丁的 `_inject()` 也改成引号感知（cmd 以引号开头时在闭引号后插入参数）。
 4. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`**：nerfstudio 1.1.5 的 checkpoint 里带 numpy 标量/dataclass，`ns-render` 会抛 `Unsupported global: GLOBAL numpy._core.multiarray.scalar was not an allowed global`。→ `sitecustomize.py` 里包一层 `torch.load`，`kwargs.setdefault("weights_only", False)`。
 5. **oem codec 兜底要兼容 `memoryview`**：`cpp_extension.get_compiler_abi_compatibility_and_version` 传进来的 `compiler_info` 是 memoryview，第一版补丁直接 `raw.decode(...)` 报 `AttributeError: 'memoryview' object has no attribute 'decode'`，改成 `bytes(args[0]).decode(...)`。
+6. **tiny-cuda-nn encodings-only → nerfacto 起不来**：`nerfstudio/models/nerfacto.py:125` 的 `implementation` 默认是 `"tcnn"`，会构造 `tcnn.NetworkWithInputEncoding`（`field_components/mlp.py:252`）并抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`。→ `ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`；`scripts/test-nerfacto-stack.py` 验证 tcnn 编码 + torch MLP 的 GPU 前后向通过（**tcnn 输出 fp16，进 MLP 前要 `.float()`**）。
 
 **实测记录（2026-11-28）**
 
@@ -488,6 +496,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | splatfacto 训练 | 100 iters（res-scale 0.5）`exit_code=0`、总耗时 643s（含编译），训练本身约 30s |
 | GUI | `http://localhost:8501/_stcore/health` 返回 200，页面正常加载 |
 | 第二次 splatfacto（缓存命中） | 300 iters / res-scale 0.5 / `--steps-per-eval-image 100`：**总耗时 56.4s**（对比首次含编译的 570s），日志出现 `[jit] cached (gsplat_cuda.pyd), skip rebuild`，psnr 17.41、psnr_history = [{100, 16.485}, {200, 17.4095}] |
+| nerfacto tcnn/torch 混合栈 | `scripts/test-nerfacto-stack.py`：HashEncoding(tcnn) → MLP(torch)，GPU 前向 `(4096,3)` 全 finite、反向梯度 finite ✅；此前 `ns-train nerfacto` 的 `NetworkWithInputEncoding` 报错已由 `ns-run.py` 自动补 `--pipeline.model.implementation torch` 规避 |
 | 环绕视频 | `ns-video.py --num-frames 60` 渲染 320×240 → `renders/smoke-splat10_spiral.mp4`（43,945 字节），抽帧目视可见蓝橙条纹球 |
 
 **JIT 补丁的四个修正（重要）**

@@ -290,6 +290,13 @@ def main(argv: list[str] | None = None) -> int:
         cmd += ["--pipeline.datamanager.camera-res-scale-factor", f"{args.res_scale}"]
     if args.rays:
         cmd += ["--pipeline.datamanager.train-num-rays-per-batch", str(args.rays)]
+    # 本机 tiny-cuda-nn 是 encodings-only 编译（CUTLASS 版本不匹配，未编进融合 MLP）。
+    # nerfacto 默认 implementation=tcnn 会去构造 tcnn.NetworkWithInputEncoding 而报
+    # "tiny-cuda-nn was not compiled with neural network support"，因此这里自动改用 torch MLP；
+    # 哈希编码仍然由 tcnn 提供，速度只差一点，显存反而更省。
+    if args.model.startswith("nerfacto") and not any("implementation" in a for a in args.extra):
+        cmd += ["--pipeline.model.implementation", "torch"]
+        print("[提示] tiny-cuda-nn 仅含编码器（无融合 MLP），本次 nerfacto 使用 torch MLP（哈希编码仍为 tcnn）")
     cmd += args.extra
 
     tracker = Tracker(args.iters)

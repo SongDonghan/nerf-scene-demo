@@ -21,7 +21,7 @@
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 
-> 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。nerfacto 默认是 tcnn 编码 + torch MLP，不受影响；只有 `--pipeline.model.implementation=cutlass_fp16` 这条不可用。
+> 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
 ## 三条可选路线
 
@@ -141,6 +141,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 9. **CUDA_HOME 会被两处悄悄改写** → ①用户环境变量里 `CUDA_HOME` 指向 `C:\Program Files\...\v12.8`（带空格，nvcc 路径一空格就编不了）②`vcvars64.bat` 会按注册表探测系统 CUDA 再覆盖一次 ③`sitecustomize` 比 `prepare_env` 更早导入 torch，`cpp_extension.CUDA_HOME` 已被固化。`ns-run.py` 现在三处都强制改回 `tools\cuda-12.8`。
 10. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`** → nerfstudio 1.1.5 的 checkpoint 会加载失败（`Unsupported global: numpy...`）。已在 `sitecustomize.py` 里把默认值改回 `False`，所有 `ns-render` / `ns-eval` 才能用。
 11. **ns-render spiral 不支持 splatfacto**（`render.py:673` 的 `assert isinstance(datamanager, ...)` 只允许 Vanilla/Parallel/RandomCameras）→ 用 `scripts/ns-video.py` 自己走 `get_spiral_path` + 逐帧 `pipeline.model.get_outputs_for_camera` + ffmpeg 编码。
+12. **tiny-cuda-nn 没有融合 MLP** → `nerfstudio/models/nerfacto.py:125` 默认 `implementation: "tcnn"`，走到 `nerfstudio/field_components/mlp.py:252` 的 `tcnn.NetworkWithInputEncoding` 就抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`。`scripts/ns-run.py` 已自动给 nerfacto 系列补 `--pipeline.model.implementation torch`，手写 `ns-train` 时要自己加（`splatfacto` 不受影响）。
 
 ## 许可协议
 
