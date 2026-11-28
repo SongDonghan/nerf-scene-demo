@@ -76,6 +76,21 @@ $env:PYTHONUTF8 = "1"
 tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 ~~~
 
+### 5) 训练控制台（进度条 + 网页 GUI）
+
+不想记命令行就用这个：开一个本地网页，点几下开始训练，实时看进度条与 PSNR 曲线。
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
+# 然后浏览器打开 http://localhost:8501
+~~~
+
+- 侧栏选数据集 / 模型 / 迭代数 / 分辨率缩放，点「开始训练」；主面板显示进度条、已用/剩余时间、PSNR 曲线
+- 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`，因为 ns-render spiral 不支持 splatfacto 的 FullImageDatamanager）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
+- 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（约 10~15 分钟，产物落在 `.torch-extensions\gsplat_cuda\`），之后都是秒级启动
+- 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000`，终端里同样有 `█───` 进度条
+- 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`
+
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 
 ## 目录
@@ -95,7 +110,10 @@ tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 | 扩展是否可用 | `scripts/check-exts.py`、`scripts/test-tcnn.py` |
 | 生成合成场景 | `scripts/make-synthetic-scene.py` |
 | 照片 / 视频 → 位姿 | `scripts/process-photos.ps1` |
-| 一键训练 + 环绕视频 | `scripts/run-demo.ps1` |
+| 一键训练 + 环绕视频（mininerf） | `scripts/run-demo.ps1` |
+| nerfstudio 训练 + 进度条 | `scripts/ns-run.py` |
+| 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py` |
+| 环绕视频渲染（支持 splatfacto） | `scripts/ns-video.py` |
 | 训练速度基准 | `scripts/bench-speed.py` |
 | 编译 nerfacc / gsplat / tcnn | `scripts/build-nerfacc-manual.bat`、`build-gsplat.bat`、`build-tcnn.bat` |
 | 组装 CUDA 12.8 + 补头文件 | `scripts/assemble-cuda128.py`、`download-cuda-redist.py`、`graft-*.py`、`get-nvrtc.py` |
@@ -118,6 +136,11 @@ tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 4. **COLMAP 4.x 参数改名** → `tools/colmap-shim/colmap.cmd` 把 `--SiftExtraction.*` 映射到 `--FeatureExtraction.*`。
 5. **Windows 控制台 GBK** → 训练前设 `PYTHONUTF8=1`，否则 emoji 日志会 `UnicodeEncodeError`。
 6. **pip 的 Windows 轮子不带 .lib** → 只抽 CUDA 头文件，链接只需要 `cudart.lib` / `nvrtc.lib`。
+7. **torch 默认往 `C:\Users\<你>\.cache\torch` 下权重**（splatfacto 的 LPIPS 要下 AlexNet）→ 受限账户写不进去，`ns-run.py` 已把 `TORCH_HOME` / `HF_HOME` 重定向到 `tools\cache\`。
+8. **nerfacto 依赖多进程命名管道** → 在某些受沙箱/受限令牌约束的终端里会 `PermissionError: [WinError 5]`；换 `splatfacto`（单进程读图）或在普通 PowerShell 窗口里跑即可。
+9. **CUDA_HOME 会被两处悄悄改写** → ①用户环境变量里 `CUDA_HOME` 指向 `C:\Program Files\...\v12.8`（带空格，nvcc 路径一空格就编不了）②`vcvars64.bat` 会按注册表探测系统 CUDA 再覆盖一次 ③`sitecustomize` 比 `prepare_env` 更早导入 torch，`cpp_extension.CUDA_HOME` 已被固化。`ns-run.py` 现在三处都强制改回 `tools\cuda-12.8`。
+10. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`** → nerfstudio 1.1.5 的 checkpoint 会加载失败（`Unsupported global: numpy...`）。已在 `sitecustomize.py` 里把默认值改回 `False`，所有 `ns-render` / `ns-eval` 才能用。
+11. **ns-render spiral 不支持 splatfacto**（`render.py:673` 的 `assert isinstance(datamanager, ...)` 只允许 Vanilla/Parallel/RandomCameras）→ 用 `scripts/ns-video.py` 自己走 `get_spiral_path` + 逐帧 `pipeline.model.get_outputs_for_camera` + ffmpeg 编码。
 
 ## 许可协议
 

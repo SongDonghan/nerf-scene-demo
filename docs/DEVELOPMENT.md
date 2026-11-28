@@ -426,6 +426,77 @@ tools\brush\brush_app.exe data\synthetic_ns --with-viewer --total-steps 30000
 # 输入既支持 COLMAP 输出目录，也支持 nerfstudio 的 transforms.json
 ~~~
 
+#### 3.2.7 训练控制台：终端进度条 + 网页 GUI（新增）
+
+nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各列），在 Windows 终端里既不好读也不好解析，于是加了两层壳：
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
+| `scripts/ns-gui.py` | Streamlit 控制台：选数据/模型/迭代数 → 启动训练 → 轮询 `status.json` 显示进度条、PSNR 曲线、停止/渲染/viewer/TensorBoard 按钮 |
+| `scripts/start-gui.ps1` | 一行启动：`streamlit run scripts/ns-gui.py --server.port 8501` |
+| `scripts/ns-video.py` | 环绕视频渲染：`get_spiral_path` 生成相机轨迹 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持） |
+
+**终端进度条**
+
+~~~powershell
+.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000
+~~~
+
+输出形如：
+
+~~~text
+[████████████··]  62.4%  1872/3000  已用 00:41:12  剩余 00:24:50  PSNR 21.83
+~~~
+
+实现要点：
+
+- 解析正则 `^\s*(\d+)\s*\((\d+(?:\.\d+)?)%\)` 命中 `nerfstudio/utils/writer.py:506` 的 `f"{step} ({fraction_done*100:.02f}%)"`，列名按 20 字符宽度切分后取 `PSNR` 列
+- 启动时默认追加 `--logging.local-writer.max-log-size 0`，关掉原地刷新的 ANSI 序列，日志才能逐行 parse
+- `status.json` 用「写 `.tmp` 再 `replace`」的原子写，GUI 每 1.5s 轮询不会读到半截 JSON
+- 字段：`state / step / total / percent / elapsed_s / eta_s / psnr / psnr_history / last_line / updated_at / model / data / iters / experiment / run_dir / log_path / cmd / pid / config / exit_code`
+- `prepare_env()` 自动做三件事：①注入 `CUDA_HOME=tools/cuda-12.8` 与 `.venv/Scripts`、`cuda-12.8/bin`、`nvvm/bin` 到 PATH ②若 `where cl` 为空，跑一次 `vcvars64.bat` 并把 `INCLUDE/LIB/PATH` 灌进当前进程（实现方式：写临时 bat → `call vcvars64.bat >nul` → `set > dump.txt` → 读回；直接 `cmd /c "bat >nul && set"` 在 list 参数下会被引号规则搞坏，`where cl` 仍为 1）③把 `TORCH_HOME` / `HF_HOME` 重定向到 `tools/cache/`
+- 失败时 `diagnose()` 会把常见崩溃翻译成中文可操作提示（命名管道被禁 → 换 splatfacto；显存不足 → 降 `--res-scale`；编译报错 → 查 CUDA_HOME）
+
+**网页 GUI**
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
+# 浏览器 http://localhost:8501
+~~~
+
+- 侧栏：数据集（自动扫 `data/*/transforms.json`）、模型（nerfacto / splatfacto）、迭代数、分辨率缩放 `[0.25, 0.5, 0.75, 1.0]`、可视化后端、实验名、环境自检按钮
+- 主面板：`st.progress` 进度条 + 已用/剩余/PSNR/状态四个指标 + PSNR 折线图 + 停止（`taskkill /PID /T /F`）/ 打开运行目录 / 打开日志
+- 训练产物：一键调 `scripts/ns-video.py` 出环绕视频（直接嵌在页面里播放）、一键起 `ns-viewer`（localhost:7007）、一键起 TensorBoard（localhost:6006）
+- 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。`ns-video.py` 的做法是复刻 spiral 的相机生成（`nerfstudio.cameras.camera_paths.get_spiral_path`），对两种 datamanager 都能取到首帧相机（`eval_dataset.cameras[0:1]` 或 `eval_dataloader.get_camera(0)`），再逐帧渲染 + ffmpeg 编码
+- 依赖 `streamlit>=1.37`（用了 `@st.fragment(run_every=...)` 做局部轮询），本机装的是 1.65.0
+
+**五个必须知道的新坑**
+
+1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
+2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
+3. **`CUDA_HOME` 会被三处悄悄覆盖**：①用户环境变量 `CUDA_HOME` 指向 `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8`（路径带空格，nvcc 一旦用这种路径，JIT 补丁按第一个空格切参数就废掉，报 `C:\Program -Xcompiler ... Files\...`）②`vcvars64.bat` 按注册表探测系统 CUDA 并覆盖 `CUDA_HOME/CUDA_PATH/PATH` ③`sitecustomize.py` 比 `prepare_env()` 更早 import torch，`torch.utils.cpp_extension.CUDA_HOME` 在模块加载时就固化成了系统 CUDA。→ `prepare_env()` 现在在 vcvars 之后重新设置 `CUDA_HOME/CUDA_PATH/PATH`，并直接赋 `cpp_extension.CUDA_HOME = tools/cuda-12.8`；JIT 补丁的 `_inject()` 也改成引号感知（cmd 以引号开头时在闭引号后插入参数）。
+4. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`**：nerfstudio 1.1.5 的 checkpoint 里带 numpy 标量/dataclass，`ns-render` 会抛 `Unsupported global: GLOBAL numpy._core.multiarray.scalar was not an allowed global`。→ `sitecustomize.py` 里包一层 `torch.load`，`kwargs.setdefault("weights_only", False)`。
+5. **oem codec 兜底要兼容 `memoryview`**：`cpp_extension.get_compiler_abi_compatibility_and_version` 传进来的 `compiler_info` 是 memoryview，第一版补丁直接 `raw.decode(...)` 报 `AttributeError: 'memoryview' object has no attribute 'decode'`，改成 `bytes(args[0]).decode(...)`。
+
+**实测记录（2026-11-28）**
+
+| 项目 | 结果 |
+|---|---|
+| nerfacto 冒烟 | 进度条正常刷新，17s 后命中命名管道限制（`parallel_datamanager.py:244`），`diagnose()` 输出中文提示 |
+| gsplat JIT | 25 个 .cu + 1 次链接全部经补丁执行，单文件 `nvcc` 80~145s，4 并发 → 约 11 分钟一次；产物 `.torch-extensions/gsplat_cuda/gsplat_cuda.pyd` |
+| splatfacto 训练 | 100 iters（res-scale 0.5）`exit_code=0`、总耗时 643s（含编译），训练本身约 30s |
+| GUI | `http://localhost:8501/_stcore/health` 返回 200，页面正常加载 |
+| 第二次 splatfacto（缓存命中） | 300 iters / res-scale 0.5 / `--steps-per-eval-image 100`：**总耗时 56.4s**（对比首次含编译的 570s），日志出现 `[jit] cached (gsplat_cuda.pyd), skip rebuild`，psnr 17.41、psnr_history = [{100, 16.485}, {200, 17.4095}] |
+| 环绕视频 | `ns-video.py --num-frames 60` 渲染 320×240 → `renders/smoke-splat10_spiral.mp4`（43,945 字节），抽帧目视可见蓝橙条纹球 |
+
+**JIT 补丁的四个修正（重要）**
+
+- 取命令从 `ninja -t commands`（列出全部命令）改成 `ninja -v -n`（只列**待执行**命令），否则每次启动都会把 25 个 .cu 重编一遍
+- `ninja -v -n` 每行带 `[3/25] ` 进度前缀，必须先剥掉再注入编译参数，否则命令变成 `[3/25] -Xcompiler ...` 全部失败
+- matplotlib 会往 `C:\Users\<你>\.matplotlib` 写字体缓存并被拒 → `MPLCONFIGDIR` 一并重定向到 `tools/cache/mpl`（临时目录 `TEMP/TMP/TMPDIR` 也一并钉到仓库内 `.tmp/`，否则 matplotlib / bdist_wheel 会去写系统 TEMP 被拒）
+- **build 签名缓存**：torch 每次启动都会重写 `build.ninja`，ninja 因此认为所有目标都脏，于是 25 个 .cu 每次都重编（11 分钟）。修法：把 `sha256(build.ninja)` 与 `<build_dir>/.nerf_jit_stamp` 比对，相同且已有 `.pyd` 就直接打印 `@[jit] cached (...), skip rebuild`@ 返回；链接成功后写回签名。实测第二次 300 iters 总耗时从 570s 降到 56.4s
+
 ### 3.3 环境自检清单（M0 验收）
 
 | 检查项 | 命令 | 期望 |
