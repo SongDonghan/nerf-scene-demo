@@ -121,7 +121,10 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | nerfstudio 训练 + 进度条 | `scripts/ns-run.py` |
 | 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py` |
 | 环绕视频渲染（支持 splatfacto） | `scripts/ns-video.py` |
-| 训练速度基准 | `scripts/bench-speed.py` |
+| 训练速度基准（mininerf） | `scripts/bench-speed.py` |
+| 显存/速度基准（nerfacto 模型侧） | `scripts/bench-nerfacto.py` |
+| 显存/速度基准（splatfacto 真实训练） | `scripts/bench-splatfacto.py` |
+| 任意命令的显存峰值采样 | `scripts/measure-vram.py` |
 | 编译 nerfacc / gsplat / tcnn | `scripts/build-nerfacc-manual.bat`、`build-gsplat.bat`、`build-tcnn.bat` |
 | 组装 CUDA 12.8 + 补头文件 | `scripts/assemble-cuda128.py`、`download-cuda-redist.py`、`graft-*.py`、`get-nvrtc.py` |
 
