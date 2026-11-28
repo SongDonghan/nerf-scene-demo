@@ -20,6 +20,7 @@
 | 照片 → 位姿 | **已跑通**：`ns-process-data` + COLMAP 4.2.1（参数垫片见下） |
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
+| 训练成本（实测） | splatfacto 30k 迭代 ≈ **2 小时**；nerfacto 30k 迭代 ≈ **21 小时**（8GB 卡，torch MLP）；详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 
 > 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
@@ -70,6 +71,12 @@ $env:PYTHONUTF8 = "1"
 .venv\Scripts\ns-viewer.exe --load-config outputs\...\config.yml
 ~~~
 
+> **实测耗时，别按官方 README 估（本机 RTX 5060 Laptop 8GB，命令与数据见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md)）**
+> - nerfacto：**2.49 秒/迭代**（4096 rays，torch MLP）→ 上面那条 20000 迭代约 **14 小时**；官方默认 30000 迭代约 **21 小时**
+> - splatfacto：**0.242 秒/迭代**（640×480，res-scale 1.0）→ 7000 迭代约 **28 分钟**；默认 30000 迭代约 **2 小时**
+> - 峰值显存：nerfacto 4096 rays 2.17 GB / 8192 rays 4.01 GB（顶满 8GB 卡）；splatfacto res-scale 1.0 3.19 GB
+> - **训练前先关浏览器**：实测桌面程序空闲就占 6.6GB / 8.2GB，不关会直接 OOM 或整机卡顿
+
 ### 4) 3DGS 对照（零编译）
 
 ~~~powershell
@@ -87,7 +94,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 - 侧栏选数据集 / 模型 / 迭代数 / 分辨率缩放，点「开始训练」；主面板显示进度条、已用/剩余时间、PSNR 曲线
 - 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`，因为 ns-render spiral 不支持 splatfacto 的 FullImageDatamanager）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
-- 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（约 10~15 分钟，产物落在 `.torch-extensions\gsplat_cuda\`），之后都是秒级启动
+- 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000`，终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`
 

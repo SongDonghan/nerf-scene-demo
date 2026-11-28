@@ -99,10 +99,12 @@ L = Σ_pixels ‖ C_hat(r) − C_gt(r) ‖²
 
 | 方案 | 表示 | 训练耗时（单场景） | 渲染速度 | 本项目角色 |
 |---|---|---|---|---|
-| vanilla NeRF | 纯 MLP | 数小时 | 慢 | 不用（最多留一张原理图叙事） |
-| Instant-NGP | 哈希网格 + 小 MLP | 数分钟 | 快 | 思路来源，不单独训 |
-| **nerfacto** | 哈希网格 + proposal 采样 | 10~30 分钟 | 较快 | **主力模型**，重建质量与稳定性最好 |
-| **splatfacto** | 3D 高斯 | 10~20 分钟 | 很快 | **对比模型**，观感亮、交互顺 |
+| vanilla NeRF | 纯 MLP | 数小时~数天 | 慢 | 不用（最多留一张原理图叙事） |
+| Instant-NGP | 哈希网格 + 小 MLP | 官方 5 分钟（A100 口径） | 快 | 思路来源，不单独训 |
+| **nerfacto** | 哈希网格 + proposal 采样 | 官方 10~30 分钟（A100）；**本机实测 30k 迭代 ≈ 21 小时** | 较快 | **主力模型**，重建质量与稳定性最好 |
+| **splatfacto** | 3D 高斯 | 官方 10~20 分钟；**本机实测 30k 迭代 ≈ 2 小时**（0.242 s/iter） | 很快 | **对比模型**，观感亮、交互顺 |
+
+> 表中「训练耗时」的官方数字是 A100 / 桌面高端卡口径。本机（RTX 5060 Laptop 8 GB）实测差一个数量级，**报时间只引用 3.2.8 的实测表**。
 | DeepSDF / Occupancy | SDF / 占据场 | 数小时（ShapeNet） | — | 不做（属方向 2，与本次演示无关） |
 
 **决策理由：**
@@ -279,7 +281,7 @@ uv pip install --python .venv\Scripts\python.exe \
 
 - 路径不要有空格和中文，数据放 `D:\nerf-data` 这类短路径（Windows 260 字符上限会在 COLMAP 阶段报错）。
 - 每次新终端都要设一次上面的环境变量（或写进 `scripts\activate.ps1` 后用 dot-source 方式加载）。
-- 8GB 显存偏紧：预处理加 `--num-downscales 2`，训练加 `--pipeline.datamanager.camera-res-scale-factor 0.5`；短边 540~720 是 8GB 卡的预期稳定区间（以实测为准）。
+- 8GB 显存偏紧，且**这 8GB 还要和桌面抢**：实测桌面常驻程序空闲时就占 6.6GB（见 3.2.8 第 3 条）。实测峰值：nerfacto 4096 rays 2.2GB、8192 rays 4.0GB（已顶满）；splatfacto res-scale 1.0 需 3.2GB。→ 训练前关浏览器；预处理加 `--num-downscales 2`；显存实在不够时 splatfacto 用 `--pipeline.model.num-downscales 1`，nerfacto 把 rays 降到 2048。
 
 #### 3.2.5 第 5 步：编译 nerfacc / gsplat / tiny-cuda-nn（全部完成）
 
@@ -400,7 +402,9 @@ $env:PYTHONPATH = "src"
 | hidden 128 / 6 层 / 48+96 采样 / batch 2048 / bf16 | 64 ms | 31 796 rays/s |
 | hidden 128 / 6 层 / 48+96 采样 / batch 4096 / bf16 | 127 ms | 32 292 rays/s |
 
-结论：**bf16 约 3.9× 加速**；小模型再约 2×。演示用配置取最后一档（约 8 步/秒，20000 步 ≈ 40 分钟）。
+结论：**bf16 约 3.9× 加速**；小模型再约 2×。演示用配置取最后一档（约 8 步/秒，20000 步 ≈ 42 分钟）。
+
+> 注意别把这 42 分钟当成「训好了」：20000 迭代只到 PSNR 19~20 dB 的「能看出形状」程度，认真收敛需要 200k 迭代 ≈ **7 小时**。mininerf 的定位是零依赖保底，不是质量担当（对照数据见 3.2.8）。
 
 **一条命令跑完（推荐给演示当天用）**：
 
@@ -505,6 +509,64 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - `ninja -v -n` 每行带 `[3/25] ` 进度前缀，必须先剥掉再注入编译参数，否则命令变成 `[3/25] -Xcompiler ...` 全部失败
 - matplotlib 会往 `C:\Users\<你>\.matplotlib` 写字体缓存并被拒 → `MPLCONFIGDIR` 一并重定向到 `tools/cache/mpl`（临时目录 `TEMP/TMP/TMPDIR` 也一并钉到仓库内 `.tmp/`，否则 matplotlib / bdist_wheel 会去写系统 TEMP 被拒）
 - **build 签名缓存**：torch 每次启动都会重写 `build.ninja`，ninja 因此认为所有目标都脏，于是 25 个 .cu 每次都重编（11 分钟）。修法：把 `sha256(build.ninja)` 与 `<build_dir>/.nerf_jit_stamp` 比对，相同且已有 `.pyd` 就直接打印 `@[jit] cached (...), skip rebuild`@ 返回；链接成功后写回签名。实测第二次 300 iters 总耗时从 570s 降到 56.4s
+
+#### 3.2.8 实测性能与显存预算（2026-11-28，本机 RTX 5060 Laptop 8GB）
+
+> 这一节**替换掉此前所有"数分钟 / 10~30 分钟"的乐观估算**——那些数字来自官方 README 的 A100 口径，在本机差一个数量级。以后要报时间，只引用本节实测值。
+
+**（1）nerfacto（模型侧实测，`scripts/bench-nerfacto.py`）**
+
+~~~powershell
+.venv\Scripts\python.exe scripts\bench-nerfacto.py --rays 4096 --steps 12 --warmup 4
+~~~
+
+只跑"模型前向 + 反向 + Adam"，绕开 `ParallelDataManager`（沙箱禁命名管道），因此不含数据加载开销；实现是 tcnn 哈希编码 + torch MLP，即本项目实际使用的组合。
+
+| rays/batch | 秒/迭代 | 峰值 allocated | 峰值 reserved | 30k 迭代耗时 |
+|---|---|---|---|---|
+| 2048 | 1.08 | 1.24 GB | 1.44 GB | ≈ 9.0 小时 |
+| 4096（官方默认） | 2.49 | 2.17 GB | 2.55 GB | ≈ 20.8 小时 |
+| 8192 | 5.72 | 4.01 GB | 4.81 GB | ≈ 47.7 小时 |
+
+- 8192 rays 时 `torch.cuda.mem_get_info()` 只剩 0.58 GB，已经顶到 8 GB 卡上限，再往上基本 OOM。
+- 官方 nerfacto 默认 30000 迭代 → 本机 **约 21 小时**，不是 10~30 分钟。
+- 耗时与 rays 数近似线性：压时间只能减 rays（质量下降）或减迭代数（只够看轮廓）。
+
+**（2）splatfacto（真实训练实测，`scripts/bench-splatfacto.py`）**
+
+~~~powershell
+.venv\Scripts\python.exe scripts\bench-splatfacto.py --iters 200 --res-scale 1.0
+~~~
+
+在同一进程里调 `nerfstudio.scripts.train.entrypoint`，结束后打印 `torch.cuda.max_memory_allocated()`（`nvidia-smi` 的 total 被桌面占用污染，不可用）。数据：`data/synthetic_tex_ns`，COLMAP 注册 18 张，640×480。
+
+| 配置 | 秒/迭代 | 峰值 allocated | 峰值 reserved | 30k 迭代 |
+|---|---|---|---|---|
+| 640×480 / res-scale 1.0 | 0.242 | 3.19 GB | 3.21 GB | ≈ 2.0 小时 |
+
+- splatfacto 默认 30000 迭代 → 本机 **约 2 小时**；7000 迭代（快速看效果）≈ 28 分钟。
+- 显存基本不随迭代增长（高斯点数受 densification 上限约束），但 res-scale 1.0 就需要 3.2 GB 起步。
+
+**（3）8 GB 卡的真实可用显存 ≠ 8 GB**
+
+`nvidia-smi` 实测：桌面常驻程序（Edge / WebView2 / VS Code / 微信 / DSH GUI）**空闲时已占 6613 MiB / 8151 MiB**。训练前必须关掉浏览器与 Electron 应用，否则：
+
+- torch 只能分到约 2~5 GB，8192 rays 的 nerfacto 直接 OOM；
+- 显存吃紧时 Windows（WDDM）会把桌面程序分页出去，表现为整机卡顿、训练速度抖动（实测可达 2×）。
+
+**（4）mininerf（自研纯 PyTorch 对照实现）**
+
+速度表见 3.2.6（320×240 / batch 4096 / bf16 ≈ 8 步/秒）。注意那 42 分钟（20k 迭代）只到 **PSNR 19~20 dB 的"能看出形状"**程度；认真收敛要 200k 迭代 ≈ **7 小时**。
+
+**（5）演示当天怎么排时间**
+
+| 目的 | 命令 | 实测量级 |
+|---|---|---|
+| 现场拍"训练氛围"镜头 | splatfacto 1000 iters | ≈ 4 分钟 |
+| 演示能看的质量 | splatfacto 7000 iters | ≈ 28 分钟 |
+| 正式对比数据 | splatfacto 30k + nerfacto 30k | ≈ 2 小时 + ≈ 21 小时（nerfacto 提前一晚跑或上云） |
+| 保底方案 | mininerf 20k / Brush | 1 小时内出片 |
+
 
 ### 3.3 环境自检清单（M0 验收）
 
@@ -743,7 +805,7 @@ ns-export gaussian-splat --load-config outputs/scene_a_3dgs/splatfacto/<timestam
 |---|---|
 | 命令原文 | 终端历史，抄进 docs 或 scripts |
 | 训练耗时 | 终端起止时间 |
-| 峰值显存 | nvidia-smi 观察 / 训练日志 |
+| 峰值显存 | 训练进程内 `torch.cuda.max_memory_allocated()`（`nvidia-smi` 的 total 被桌面占用污染，只能看趋势）；mininerf 直接读 torch |
 | 指标 | ns-eval 的 json |
 | 数据规模 | 注册图像数 |
 | 主观评价 | 一句话（近景清晰度 / 远景 / 漂浮物） |
@@ -766,7 +828,7 @@ ns-export gaussian-splat --load-config outputs/scene_a_3dgs/splatfacto/<timestam
 | 指标 | nerfacto | splatfacto | 采集方式 |
 |---|---|---|---|
 | 训练耗时 | 待测 | 待测 | 终端计时 |
-| 峰值显存 | 待测 | 待测 | nvidia-smi |
+| 峰值显存 | 2.17 GB（allocated，4096 rays，模型侧实测） | 3.19 GB（allocated，res-scale 1.0 实测） | 进程内 `torch.cuda.max_memory_allocated()`，见 3.2.8 |
 | PSNR ↑ | 待测 | 待测 | ns-eval |
 | SSIM ↑ | 待测 | 待测 | ns-eval |
 | LPIPS ↓ | 待测 | 待测 | ns-eval |
