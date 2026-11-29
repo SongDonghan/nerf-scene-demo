@@ -446,7 +446,8 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
 | `scripts/ns-gui.py` | Streamlit 控制台：选数据/模型/迭代数 → 启动训练 → 轮询 `status.json` 显示进度条、PSNR 曲线、停止/渲染/viewer/TensorBoard 按钮 |
 | `scripts/start-gui.ps1` | 一行启动：`streamlit run scripts/ns-gui.py --server.port 8501` |
-| `scripts/ns-video.py` | 环绕视频渲染：**自研环绕轨迹**（目标点 = 训练相机射线最小二乘交点，轨道平面 = 相机中心点云拟合平面，半径/高度 = 训练相机均值）→ 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 1 圈 |
+| `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（扫掠式采集只能用这个）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
+| `scripts/check-coverage.py` | 诊断采集覆盖：读 `transforms.json` 的相机位置，算方位角排序/最大空缺扇区/水平半径/高度范围；覆盖 ≥320° 才建议 `--mode orbit`，否则判定为扫掠式采集 |
 | `scripts/ns-tool.py` | 官方 CLI 的包装器：`python scripts/ns-tool.py {eval\|viewer\|render\|export\|process-data} ...`，先跑 `ns-run.prepare_env()` 再调同一个 entrypoint，避免绕过环境准备 |
 | `scripts/ns-exp.py` | 对比实验训练器：把 nerfacto 的 `ParallelDataManager` 换成单进程 `VanillaDataManager`（绕开命名管道），并关掉训练中途的整图 eval；训完打印总耗时、s/iter、峰值显存 |
 | `scripts/ns-eval-vanilla.py` | 给 `VanillaDataManager` 训练出的 checkpoint 算指标：先改 `all_methods[method].pipeline.datamanager._target`，再调官方 `ComputePSNR` |
@@ -488,7 +489,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 新轨迹实测：`--num-frames 24` 渲染 24s，画面是干净的环绕（球居中、地面可见）；改前的 2400 帧视频是镜头贴着球面、地面糊成黑白噪点。
 - 依赖 `streamlit>=1.37`（用了 `@st.fragment(run_every=...)` 做局部轮询），本机装的是 1.65.0
 
-**十二个必须知道的新坑**
+**十三个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -504,6 +505,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 11. **`eval_setup` 会把 datamanager 悄悄打回 Parallel**：`nerfstudio/utils/eval_utils.py:97` 有 `config.pipeline.datamanager._target = all_methods[config.method_name].pipeline.datamanager._target`。用 `ns-exp.py` 训出来的 Vanilla checkpoint，拿官方 `ns-eval` 评会重新踩命名管道 `WinError 5`。`scripts/ns-eval-vanilla.py` / `scripts/ns-eval-quick.py` 的做法是：先把 `all_methods[method].pipeline.datamanager._target` 改成 `VanillaDataManager`，再进 `ComputePSNR` / 自己 setup pipeline。
 12. **`Cameras.rescale_output_resolution` 是原地修改、返回 `None`**：写成 `cams = cams.rescale_output_resolution(0.5)` 之后 `cams` 就是 `None`，再 `.generate_rays()` 报 `AttributeError: 'NoneType' object has no attribute 'generate_rays'`。要单独一行原地调。
 
+13. **「环绕视频」对扫掠式采集根本不成立（本轮最终定位，比 eval 抽图更根本）**：`data/synthetic_tex` 的 30 台相机方位角只覆盖 **23.5°~156.5°**（空缺 227°）、高度从 -3.18 到 +3.18、水平半径 1.43~3.49——它是**扫掠**，不是环拍。所以 30k 全帧重训之后「末帧切球 + 黑条纹」依然存在：不是 eval 划分、不是渲染 bug，而是轨迹本身走进了没有视角的 227° 空白区。修法：`scripts/ns-video.py` 新增 `--mode path`（Catmull-Rom 沿训练相机序列插值，逐帧 look-at 场景中心）并设为默认；新增 `scripts/check-coverage.py <数据集>` 先算方位角覆盖，≥320° 才建议 `--mode orbit`。实测 `--mode path` 渲 240 帧（30k checkpoint）逐帧干净、6.2 MB。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |
@@ -517,6 +520,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | 环绕视频（旧螺旋轨迹） | `ns-video.py --num-frames 60` 渲染 320×240 → `renders/smoke-splat10_spiral.mp4`（43,945 字节）。抽帧可见蓝橙条纹球，但**镜头明显贴进模型** |
 | 环绕视频（旧轨迹 + 30k 模型，用户复现） | 2400 帧 / 640×480 / 80 秒 → `renders/synth_splat.mp4`（27.8 MB）：镜头贴地穿进球体、地面糊成黑白噪点，确认是轨迹半径问题 |
 | 环绕视频（新 orbit 轨迹） | `ns-video.py --num-frames 24` → 轨迹法线 `(0,0,1)`、半径 `1.000`、高度 `0.482`；抽帧为干净环绕（球居中、地面纹理可见、无穿模） |
+| 视频（`--mode path`，30k checkpoint） | `ns-video.py --load-config outputs/ns/synth-tex-30k-all/splatfacto/2026-11-29_173400/config.yml --output-path renders/synth-tex-30k-sweep.mp4 --num-frames 240 --mode path` → **6.2 MB / 640×480 / 240 帧**；抽帧 0/60/120/180/238/239 全部干净（此前 orbit 模式末帧切球） |
 | 全帧重训（验证） | `ns-run.py --all-frames`（7000 迭代 / 640×480 / 30 图 / `num_downscales 0`）：**4 分 06 秒**跑完，第 6990 步实测 **36 ms/iter**、8.6 M rays/s，最终 673k 高斯，TensorBoard 测试 PSNR 24.18；用新 checkpoint 重渲 `renders/synth-tex-all7k-orbit.mp4`（4.8 MB / 240 帧 / 8.0 s），抽 0°/120°/180°/300°/359° 全部正常，**原三个空洞扇区消失** |
 | 覆盖检查（新） | 240 帧轨道对 27 台训练相机：中位夹角 3.0°、最差 12.0°，**21/240 帧**超过阈值（0°/120°/240° 三个空洞扇区各约 7 帧）→ 与视频里 238/239 帧崩坏完全对应 |
 | splatfacto 30k 的 train vs eval PSNR | `data/synthetic_tex` 30k 迭代：TensorBoard `Train Metrics Dict/psnr` = **30.97**，`Eval Images Metrics/psnr` = **13.33**（3 张 held-out 图完全没覆盖，高斯在无约束方向长成噪声）。→ 判断重建好坏看训练视角渲染与环绕视频，别只看 eval 指标；`scripts/diag-render-cams.py` 可一键对比 |
@@ -874,6 +878,7 @@ ns-export gaussian-splat --load-config outputs/scene_a_3dgs/splatfacto/<timestam
 | 渲染速度（整图 640×480） | 未跑（弃用，见 8.4.6） | **50.9 fps / 15.6 M rays·s⁻¹** | 同上（json 里的 `fps` / `num_rays_per_sec`） |
 | viewer 交互帧率 | 512×395 实时出图，拖动基本跟手 | 同为实时，略更顺滑 | 现场目测（`docs/images/viewer-2026-11-29.png`） |
 | 主观观感 | 球体轮廓与地面网格正确，但整体明显偏糊、条纹细节不足（7000 迭代对 nerfacto 远远不够，见 8.4） | 球面条纹锐利、地面格纹清晰，掠射角有轻微拖尾 | `docs/images/compare-nerfacto-splatfacto.png` |
+| splatfacto 30000 迭代（全帧） | — | **17.3 分钟（1037 s）、PSNR 28.70 / SSIM 0.917 / LPIPS 0.082** | `outputs/eval-synth-tex-30k.json`，checkpoint `outputs/ns/synth-tex-30k-all/splatfacto/2026-11-29_173400/` |
 
 > 两组数字不要横向直接比：整图指标只有 splatfacto 拿到（nerfacto 单次 >35 分钟没跑完，原因见 8.4），能同口径比较的是两行「6 图子集 @320×240」。
 > splatfacto 的「训练耗时」是 `ns-exp.py` 关掉中途 eval 的配置，所以比带完整 eval 的老记录（4.10 分钟）更快；质量指标取自全帧 7k 的同款 checkpoint。

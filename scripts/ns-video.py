@@ -187,6 +187,61 @@ def make_orbit(start, cameras, steps, turns, radius, height, torch):
     )
 
 
+
+def make_path(start, cameras, steps, torch):
+    """沿训练相机序列插值出一条平滑轨迹（Catmull-Rom）。
+
+    为什么需要这个：data/synthetic_tex 这类合成数据是「扫掠式」采集（方位角只覆盖约 133°、
+    高差 ±3.2），不是环拍。强行绕 360° 会穿过大片没有训练视角的扇区，3DGS 渲出来就是拖影与切球。
+    沿采集序列插值则保证每一帧都落在训练视角包围之内。
+    """
+    from nerfstudio.cameras.cameras import Cameras
+
+    c2w = cameras.camera_to_worlds[..., :3, :4].float()
+    pos = c2w[..., 3]
+    ups = c2w[..., 1]
+    n = len(pos)
+    target = estimate_target(cameras, torch)
+
+    def catmull(p0, p1, p2, p3, t):
+        return 0.5 * (
+            2.0 * p1
+            + (-p0 + p2) * t
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t
+            + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t * t * t
+        )
+
+    poses = []
+    for i in range(steps):
+        u = (i / max(steps - 1, 1)) * (n - 1)
+        k = min(int(math.floor(u)), max(n - 2, 0))
+        t = u - k
+        i0, i1, i2, i3 = max(k - 1, 0), k, min(k + 1, n - 1), min(k + 2, n - 1)
+        p = catmull(pos[i0], pos[i1], pos[i2], pos[i3], t)
+        up = catmull(ups[i0], ups[i1], ups[i2], ups[i3], t)
+        up = up / up.norm().clamp_min(1e-8)
+        poses.append(look_at_pose(p, target, up, torch))
+    new_c2ws = torch.stack(poses, dim=0)
+
+    nearest = torch.cdist(new_c2ws[:, :3, 3], pos).min(dim=1).values
+    print(
+        "[轨迹] 沿训练序列插值 %d 帧（训练相机 %d 台）：到最近训练相机的位置偏差中位 %.3f、最差 %.3f"
+        % (steps, n, float(nearest.median()), float(nearest.max())),
+        flush=True,
+    )
+    print("[轨迹] 目标点 = (%.3f, %.3f, %.3f)" % (*[float(v) for v in target],), flush=True)
+
+    return Cameras(
+        camera_to_worlds=new_c2ws,
+        fx=start.fx[0].expand(steps).float(),
+        fy=start.fy[0].expand(steps).float(),
+        cx=start.cx[0].expand(steps).float(),
+        cy=start.cy[0].expand(steps).float(),
+        width=start.width[0].expand(steps).long(),
+        height=start.height[0].expand(steps).long(),
+    )
+
+
 def find_ffmpeg() -> str:
     for name in ("ffmpeg", "ffmpeg.exe"):
         found = shutil.which(name)
@@ -209,7 +264,8 @@ def main() -> int:
     parser.add_argument("--turns", type=float, default=1.0, help="绕圈圈数")
     parser.add_argument("--radius", type=float, default=0.0, help="环绕半径；<=0 表示按训练相机自动估计")
     parser.add_argument("--height", type=float, default=None, help="环绕高度（沿轨道法线）；默认自动")
-    parser.add_argument("--mode", choices=["orbit", "spiral"], default="orbit", help="orbit=自研环绕（默认），spiral=nerfstudio 原版")
+    parser.add_argument("--mode", choices=["path", "orbit", "spiral"], default="path",
+                        help="path=沿训练相机序列插值（默认，扫掠式采集用这个）；orbit=绕场景中心一圈；spiral=nerfstudio 原版")
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--keep-frames", action="store_true")
     args = parser.parse_args()
@@ -232,7 +288,10 @@ def main() -> int:
     _config, pipeline, _ckpt, _step = eval_setup(config_path, test_mode="test")
 
     start = first_camera(pipeline.datamanager)
-    if args.mode == "spiral":
+    if args.mode == "path":
+        cameras = all_cameras(pipeline.datamanager)
+        path = make_path(start, cameras, args.num_frames, torch)
+    elif args.mode == "spiral":
         from nerfstudio.cameras.camera_paths import get_spiral_path
 
         radius = args.radius if args.radius > 0 else 0.35
