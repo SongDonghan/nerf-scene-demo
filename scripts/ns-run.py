@@ -258,7 +258,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", default="outputs/ns")
     parser.add_argument("--experiment-name", default=None)
     parser.add_argument("--vis", default="tensorboard", help="tensorboard / viewer / none")
-    parser.add_argument("--extra", action="append", default=[], help="透传给 ns-train 的参数")
+    parser.add_argument("--extra", action="append", default=[], help="透传给 ns-train 的参数（放在 dataparser 子命令之前）")
+    parser.add_argument(
+        "--all-frames",
+        action="store_true",
+        help="所有图都参与训练（等价于在命令最后加 nerfstudio-data --eval-mode all）",
+    )
     parser.add_argument("--echo", action="store_true", help="把子进程输出同时打到终端")
     args = parser.parse_args(argv)
 
@@ -298,6 +303,11 @@ def main(argv: list[str] | None = None) -> int:
         cmd += ["--pipeline.model.implementation", "torch"]
         print("[提示] tiny-cuda-nn 仅含编码器（无融合 MLP），本次 nerfacto 使用 torch MLP（哈希编码仍为 tcnn）")
     cmd += args.extra
+    # dataparser 在 ns-train 的命令行上是位置子命令，必须放在所有选项之后；
+    # 默认 eval_mode=fraction 会挖掉部分图，环绕视频经过这些方向时会渲染成噪声。
+    if args.all_frames:
+        cmd += ["nerfstudio-data", "--eval-mode", "all"]
+        print("[提示] 所有图参与训练（dataparser 子命令放在命令末尾）")
 
     tracker = Tracker(args.iters)
     base = {

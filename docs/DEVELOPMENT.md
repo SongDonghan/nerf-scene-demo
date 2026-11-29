@@ -446,7 +446,8 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
 | `scripts/ns-gui.py` | Streamlit 控制台：选数据/模型/迭代数 → 启动训练 → 轮询 `status.json` 显示进度条、PSNR 曲线、停止/渲染/viewer/TensorBoard 按钮 |
 | `scripts/start-gui.ps1` | 一行启动：`streamlit run scripts/ns-gui.py --server.port 8501` |
-| `scripts/ns-video.py` | 环绕视频渲染：`get_spiral_path` 生成相机轨迹 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持） |
+| `scripts/ns-video.py` | 环绕视频渲染：**自研环绕轨迹**（目标点 = 训练相机射线最小二乘交点，轨道平面 = 相机中心点云拟合平面，半径/高度 = 训练相机均值）→ 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 1 圈 |
+| `scripts/diag-render-cams.py` | 诊断：把训练相机与 eval 相机各渲染几张存 PNG，并打印 TensorBoard 里的 train/eval PSNR，用来区分「重建坏了」和「镜头轨迹坏了」 |
 
 **终端进度条**
 
@@ -479,10 +480,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 侧栏：数据集（自动扫 `data/*/transforms.json`）、模型（nerfacto / splatfacto）、迭代数、分辨率缩放 `[0.25, 0.5, 0.75, 1.0]`、可视化后端、实验名、环境自检按钮
 - 主面板：`st.progress` 进度条 + 已用/剩余/PSNR/状态四个指标 + PSNR 折线图 + 停止（`taskkill /PID /T /F`）/ 打开运行目录 / 打开日志
 - 训练产物：一键调 `scripts/ns-video.py` 出环绕视频（直接嵌在页面里播放）、一键起 `ns-viewer`（localhost:7007）、一键起 TensorBoard（localhost:6006）
-- 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。`ns-video.py` 的做法是复刻 spiral 的相机生成（`nerfstudio.cameras.camera_paths.get_spiral_path`），对两种 datamanager 都能取到首帧相机（`eval_dataset.cameras[0:1]` 或 `eval_dataloader.get_camera(0)`），再逐帧渲染 + ffmpeg 编码
+- 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。
+- 为什么连 `get_spiral_path` 也不用：它的 `radius` 是相机局部坐标系下的绝对量（默认 0.1~0.35），而 dataparser 归一化后相机距原点约 1，于是相机只在原地抖一小圈、直接钻进模型内部；`ns-video.py` 现在的做法见下面第 7 条坑。取首帧相机仍是 `eval_dataset.cameras[0:1]`（splatfacto）或 `eval_dataloader.get_camera(0)`（nerfacto）。
+- 新轨迹实测：`--num-frames 24` 渲染 24s，画面是干净的环绕（球居中、地面可见）；改前的 2400 帧视频是镜头贴着球面、地面糊成黑白噪点。
 - 依赖 `streamlit>=1.37`（用了 `@st.fragment(run_every=...)` 做局部轮询），本机装的是 1.65.0
 
-**六个必须知道的新坑**
+**八个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -490,6 +493,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 4. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`**：nerfstudio 1.1.5 的 checkpoint 里带 numpy 标量/dataclass，`ns-render` 会抛 `Unsupported global: GLOBAL numpy._core.multiarray.scalar was not an allowed global`。→ `sitecustomize.py` 里包一层 `torch.load`，`kwargs.setdefault("weights_only", False)`。
 5. **oem codec 兜底要兼容 `memoryview`**：`cpp_extension.get_compiler_abi_compatibility_and_version` 传进来的 `compiler_info` 是 memoryview，第一版补丁直接 `raw.decode(...)` 报 `AttributeError: 'memoryview' object has no attribute 'decode'`，改成 `bytes(args[0]).decode(...)`。
 6. **tiny-cuda-nn encodings-only → nerfacto 起不来**：`nerfstudio/models/nerfacto.py:125` 的 `implementation` 默认是 `"tcnn"`，会构造 `tcnn.NetworkWithInputEncoding`（`field_components/mlp.py:252`）并抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`。→ `ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`；`scripts/test-nerfacto-stack.py` 验证 tcnn 编码 + torch MLP 的 GPU 前后向通过（**tcnn 输出 fp16，进 MLP 前要 `.float()`**）。
+7. **环绕视频的相机轨迹（本轮踩的坑）**：`get_spiral_path` 的 `radius` 是相机局部坐标下的绝对量，且把 `camera_to_worlds[0,:3,2]`（相机 +z，实际朝后）当 up 轴。合成场景归一化后相机距原点仅约 1，默认 0.35 的半径让相机在原地抖一圈、落进球体与地面之间 → 渲染出来球占满画面、地面是黑白噪点。修法（`scripts/ns-video.py`）：①目标点 = 所有训练相机朝向射线的最小二乘交点（解 `Σ(I-dd^T)` 法方程）②轨道法线 = 相机中心点云的最小方差方向（对环形采集天然成立，不依赖 up 约定）③半径/高度 = 相机中心在平面内平均半径与平均高度（`--radius 0` 自动）④逐帧 look-at 目标点。实测合成场景得到法线 `(0,0,1)`、半径 `1.000`、高度 `0.482`，画面立刻正常。
+8. **eval 抽帧会在环绕视频里留下空洞扇区（本轮最终定位）**：轨迹修好后 240 帧里仍有 21 帧渲染成噪声，造型上是「球被竖切成两半 + 黑条纹糊满」。不是渲染 bug —— 按 0→238→239→0 顺序重渲，两次 frame-0 的 `mean|diff| = 0.0`（确定性），说明那个方向本来就没被训练视角约束。根因：`eval_mode: fraction` + `train_split_fraction=0.9`（`nerfstudio_dataparser.py:70`）在 30 帧里均匀挖掉 3 帧，正是索引 0/10/20 = 0°/120°/240°，每个缺口约 12°。解法：训练时把 dataparser 子命令放最后、加 `--eval-mode all`（`:62` 可选值 `fraction|filename|interval|all`，`:215` 走 `get_train_eval_split_all`，全部图都进训练），即完整命令是 `ns-train splatfacto --data <dir> [其它选项] nerfstudio-data --eval-mode all`。**注意 tyro 把 dataparser 建模成位置子命令**（`ns-train splatfacto --help` 的 usage 行 `[SPLATFACTO OPTIONS] [{nerfstudio-data,...}]`），写成 `--pipeline.datamanager.dataparser.eval-mode all` 会直接 `Unrecognized options` 退出码 2；而且子命令必须放最后，放在它后面的选项会被子解析器拒掉。`scripts/ns-run.py` 因此加了 `--all-frames` 开关：它在 `--extra` 之后追加 `nerfstudio-data --eval-mode all`，用户不用记这个顺序。`scripts/ns-video.py` 的 `make_orbit` 已加覆盖检查：`dirs_path @ dirs_train.T` 求每帧到最近训练相机的夹角，`worst > max(1.6*med, med+3)` 就打印中文警告（本机实测中位 3.0°、最差 12.0°、21/240 帧超标）。
 
 **实测记录（2026-11-28）**
 
@@ -501,7 +506,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | GUI | `http://localhost:8501/_stcore/health` 返回 200，页面正常加载 |
 | 第二次 splatfacto（缓存命中） | 300 iters / res-scale 0.5 / `--steps-per-eval-image 100`：**总耗时 56.4s**（对比首次含编译的 570s），日志出现 `[jit] cached (gsplat_cuda.pyd), skip rebuild`，psnr 17.41、psnr_history = [{100, 16.485}, {200, 17.4095}] |
 | nerfacto tcnn/torch 混合栈 | `scripts/test-nerfacto-stack.py`：HashEncoding(tcnn) → MLP(torch)，GPU 前向 `(4096,3)` 全 finite、反向梯度 finite ✅；此前 `ns-train nerfacto` 的 `NetworkWithInputEncoding` 报错已由 `ns-run.py` 自动补 `--pipeline.model.implementation torch` 规避 |
-| 环绕视频 | `ns-video.py --num-frames 60` 渲染 320×240 → `renders/smoke-splat10_spiral.mp4`（43,945 字节），抽帧目视可见蓝橙条纹球 |
+| 环绕视频（旧螺旋轨迹） | `ns-video.py --num-frames 60` 渲染 320×240 → `renders/smoke-splat10_spiral.mp4`（43,945 字节）。抽帧可见蓝橙条纹球，但**镜头明显贴进模型** |
+| 环绕视频（旧轨迹 + 30k 模型，用户复现） | 2400 帧 / 640×480 / 80 秒 → `renders/synth_splat.mp4`（27.8 MB）：镜头贴地穿进球体、地面糊成黑白噪点，确认是轨迹半径问题 |
+| 环绕视频（新 orbit 轨迹） | `ns-video.py --num-frames 24` → 轨迹法线 `(0,0,1)`、半径 `1.000`、高度 `0.482`；抽帧为干净环绕（球居中、地面纹理可见、无穿模） |
+| 全帧重训（验证） | `ns-run.py --all-frames`（7000 迭代 / 640×480 / 30 图 / `num_downscales 0`）：**4 分 06 秒**跑完，第 6990 步实测 **36 ms/iter**、8.6 M rays/s，最终 673k 高斯，TensorBoard 测试 PSNR 24.18；用新 checkpoint 重渲 `renders/synth-tex-all7k-orbit.mp4`（4.8 MB / 240 帧 / 8.0 s），抽 0°/120°/180°/300°/359° 全部正常，**原三个空洞扇区消失** |
+| 覆盖检查（新） | 240 帧轨道对 27 台训练相机：中位夹角 3.0°、最差 12.0°，**21/240 帧**超过阈值（0°/120°/240° 三个空洞扇区各约 7 帧）→ 与视频里 238/239 帧崩坏完全对应 |
+| splatfacto 30k 的 train vs eval PSNR | `data/synthetic_tex` 30k 迭代：TensorBoard `Train Metrics Dict/psnr` = **30.97**，`Eval Images Metrics/psnr` = **13.33**（3 张 held-out 图完全没覆盖，高斯在无约束方向长成噪声）。→ 判断重建好坏看训练视角渲染与环绕视频，别只看 eval 指标；`scripts/diag-render-cams.py` 可一键对比 |
 
 **JIT 补丁的四个修正（重要）**
 
@@ -546,6 +556,22 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 - splatfacto 默认 30000 迭代 → 本机 **约 2 小时**；7000 迭代（快速看效果）≈ 28 分钟。
 - 显存基本不随迭代增长（高斯点数受 densification 上限约束），但 res-scale 1.0 就需要 3.2 GB 起步。
+
+**（2b）splatfacto 的「质量」要看训练视角，不要看 eval PSNR**
+
+`data/synthetic_tex`（30 帧 640×480）训到 30k 迭代后实测：
+
+| 指标 | 值 |
+|---|---|
+| `Train Metrics Dict/psnr`（30k 步，每 10 步记一次） | **30.97 dB** |
+| `Eval Images Metrics/psnr`（held-out 3 张，每 100 步） | **13.33 dB** |
+| `Eval Images Metrics/ssim` | 0.164 |
+
+训练相机的渲染图与原图几乎一致，但 held-out 视角（`eval_interval: 8` 切掉的几张）完全糊掉——3DGS 在大片没被覆盖的方向会长出巨型高斯/噪声团，eval PSNR 因此低得没有参考价值。所以：
+
+- 判断重建好坏：用 `scripts/diag-render-cams.py` 对比训练相机渲染 ↔ 原图，再看环绕视频（镜头必须落在采集轨迹附近）。
+- **splatfacto 实际比这张表快**：`data/synthetic_tex`（30 视角 640×480、`num_downscales 0`、`--all-frames`）跑 7000 迭代只用 **4 分 06 秒**（末段 36 ms/iter、673k 高斯）；表里的 0.242 s/iter 是 `bench-splatfacto.py` 在 `synthetic_tex_ns` 上把启动 + 每 100 步 eval 全算进去的均值，作上限看。
+- 想让 held-out 视角也好看：采集时保证环绕闭合、多圈不同高度（见 5.2 拍摄规范），或直接降低 eval 比例。
 
 **（3）8 GB 卡的真实可用显存 ≠ 8 GB**
 

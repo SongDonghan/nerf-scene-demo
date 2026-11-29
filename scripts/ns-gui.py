@@ -134,6 +134,8 @@ res_scale = st.sidebar.select_slider("4. 分辨率缩放（显存不足就调小
 vis = st.sidebar.selectbox("5. 可视化后端", ["tensorboard", "none", "viewer"], index=0)
 default_exp = model + "-" + (Path(data_choice).name if data_choice else "scene")
 exp = st.sidebar.text_input("6. 实验名", default_exp)
+all_frames = st.sidebar.checkbox("所有图参与训练（推荐）", value=True,
+                                 help="默认 dataparser 会挖掉约 10% 的图做 eval，环绕视频经过这些方向会渲染成噪声")
 
 with st.sidebar.expander("环境自检"):
     if st.button("跑一遍 check-env8.py", use_container_width=True):
@@ -148,6 +150,8 @@ if launch:
     cmd = [sys.executable, str(ROOT / "scripts" / "ns-run.py"),
            "--model", model, "--data", data_choice, "--iters", str(iters),
            "--res-scale", str(res_scale), "--experiment-name", exp, "--vis", vis]
+    if all_frames:
+        cmd.append("--all-frames")
     proc = spawn(cmd)
     st.session_state["last_launch"] = {"pid": proc.pid,
                                        "at": datetime.now().isoformat(timespec="seconds")}
@@ -216,12 +220,13 @@ def status_panel() -> None:
         with st.spinner("正在渲染环绕视频，可能要几分钟 …"):
             out_dir = ROOT / "renders"
             out_dir.mkdir(exist_ok=True)
-            target = out_dir / (str(s.get("experiment", "render")) + "_spiral.mp4")
-            # 不用 ns-render spiral：它不支持 splatfacto 的 FullImageDatamanager（render.py:673 assert）
+            target = out_dir / (str(s.get("experiment", "render")) + "_orbit.mp4")
+            # 不用 ns-render spiral：它不支持 splatfacto 的 FullImageDatamanager（render.py:673 assert），
+            # 且 get_spiral_path 的半径是相机局部坐标下的绝对量，默认 0.35 会把镜头送进模型里。
             res = subprocess.run(
                 [str(ROOT / ".venv" / "Scripts" / "python.exe"), str(ROOT / "scripts" / "ns-video.py"),
                  "--load-config", str(cfg), "--output-path", str(target),
-                 "--num-frames", "120"],
+                 "--num-frames", "240", "--turns", "1"],
                 cwd=str(ROOT), capture_output=True, text=True,
                 encoding="utf-8", errors="replace", creationflags=NO_WINDOW,
                 env=tool_env(),
