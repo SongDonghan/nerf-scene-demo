@@ -14,6 +14,7 @@
 | 环节 | 状态 |
 |---|---|
 | 方案与开发文档 | 已完成，见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（含原理、环境、数据规范、4 周计划、命令手册、演示脚本、风险表） |
+| 研究管线（比较与应用） | 已定稿，见 [docs/RESEARCH.md](docs/RESEARCH.md)（技术选型与排除理由、统一评测协议、实验矩阵 E1–E7、脚本清单、判据、交付物） |
 | 环境自检（八项） | **8/8 通过**：GPU / MSVC cl / nvcc 12.8 / torch CUDA / tinycudann / ns-train / COLMAP / ffmpeg |
 | nerfstudio 原生链 | **可训练**：nerfacc CUDA 扩展已编译并 GPU 验证、gsplat 可 import、tiny-cuda-nn 自建 wheel 且 GPU 前向反向通过、`ns-train --help` 正常 |
 | 自研 mininerf | **已跑通**：纯 PyTorch NeRF，零编译零下载，能训练并渲染环绕视频 |
@@ -141,6 +142,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | 路径 | 内容 |
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：目标、原理、本机实测配置、Windows 安装实录、数据规范、4 周计划、命令手册、演示脚本、风险表 |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | 研究管线：比较矩阵框架、技术选型与排除理由、统一评测协议（120 视角网格 / 指标口径 / 坐标一致性）、实验 E1–E7、脚本清单与判据、成本预算、交付物与章节映射、风险备选 |
 | `src/mininerf/` | 自研纯 PyTorch NeRF（dataset / model / train / render） |
 | `scripts/` | 环境搭建、CUDA 扩展编译、合成数据、COLMAP 预处理、一键训练、自检 |
 | `tools/` | 本地二进制与工具链（不入库）：`colmap/`、`colmap-shim/`、`brush/`、`cuda-12.8/`、`VS2022/` |

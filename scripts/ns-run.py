@@ -264,6 +264,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="所有图都参与训练（等价于在命令最后加 nerfstudio-data --eval-mode all）",
     )
+    parser.add_argument(
+        "--dp-args",
+        action="append",
+        default=[],
+        help="透传给 dataparser 子命令的参数（放在 nerfstudio-data 之后），例如 --dp-args=--orientation-method --dp-args=none",
+    )
     parser.add_argument("--echo", action="store_true", help="把子进程输出同时打到终端")
     args = parser.parse_args(argv)
 
@@ -305,9 +311,12 @@ def main(argv: list[str] | None = None) -> int:
     cmd += args.extra
     # dataparser 在 ns-train 的命令行上是位置子命令，必须放在所有选项之后；
     # 默认 eval_mode=fraction 会挖掉部分图，环绕视频经过这些方向时会渲染成噪声。
-    if args.all_frames:
-        cmd += ["nerfstudio-data", "--eval-mode", "all"]
-        print("[提示] 所有图参与训练（dataparser 子命令放在命令末尾）")
+    if args.all_frames or args.dp_args:
+        cmd += ["nerfstudio-data"]
+        if args.all_frames:
+            cmd += ["--eval-mode", "all"]
+            print("[提示] 所有图参与训练（dataparser 子命令放在命令末尾）")
+        cmd += args.dp_args
 
     tracker = Tracker(args.iters)
     base = {

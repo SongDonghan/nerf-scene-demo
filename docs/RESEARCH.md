@@ -1,0 +1,201 @@
+# 研究管线：不同技术构建 3D 场景的比较与应用
+
+> 本文是课程项目「**不同技术构建 3D 场景的比较和应用**」的研究执行文档：技术选型、统一评测协议、实验矩阵、脚本清单、判据、成本与交付物。
+> 环境与踩坑记录见 [DEVELOPMENT.md](DEVELOPMENT.md)，使用说明见 [../README.md](../README.md)。
+> 状态标记：`[x]` 已完成并实测、`[~]` 已写未验证、`[ ]` 待做。
+
+---
+
+## 0. 一句话定位
+
+把「隐式神经场」与「显式高斯」两类表示放到**同一套评测协议、同一组采集条件**下对照，回答两个问题：
+
+1. **同一份数据，不同技术各付出多少、得到什么**（质量 / 成本 / 可用性三轴）；
+2. **采集条件变化时，技术排名是否翻转** —— 即「没有绝对最优的技术，只有与采集条件匹配的技术」。
+
+「应用」的落点是一条**可执行的选型决策树** + 一份**采集指南**（拍多少度、每多少度一张、缺口怎么定位补拍）。
+
+---
+
+## 1. 技术选型（含排除理由）
+
+| 编号 | 技术 | 表示 | 实现 | 训练成本（本机实测/预估） | 是否纳入 |
+|---|---|---|---|---|---|
+| T1 | **mininerf** | 隐式神经场（位置编码 + MLP，自研） | PyTorch，纯 Python，代码完全可控 | 8 步/s；7k 步 ≈ 15 min，20k 步 ≈ 42 min | **纳入**（唯一能打印内部量的实现） |
+| T2 | **splatfacto** | 显式 3D 高斯 | nerfstudio + gsplat（CUDA） | 7k ≈ 4.1 min；30k ≈ 17.3 min | **纳入**（质量/速度基准） |
+| T3 | **Brush** | 显式 3D 高斯 | Rust + wgpu，独立实现 | 待实测（预估 3k~5k 步 2~5 min） | **纳入（带闸门）**：首次试跑能出图且 ≤20 min 才继续，否则只作定性附录 |
+| T4 | COLMAP 稠密 MVS + 网格 | 传统几何（非学习） | COLMAP 4.2.1 + CUDA | 30 张 640×480 预估 5~15 min | **可选**：与 T3 同闸门，跑通则作为「非学习方法」基线 |
+| — | ~~nerfacto~~ | 隐式神经场 | nerfstudio + tcnn | 整图 7k 训练 34 min；评测 35~40 min 未跑完 | **排除**：开销是 splatfacto 的 8 倍以上 |
+
+**排除规则（硬约束）**：凡开销显著大于 nerfacto 的路线一律不纳入；nerfacto 本身也不纳入。
+→ 矩阵只保留「单次训练 ≤ 20 分钟」的技术，T3/T4 必须先在闸门里验证再决定。
+
+明确不做的：nerfacto-big / nerfacto-huge / zipnerf / tetra-nerf / instant-ngp 全分辨率训练，以及任何 A100 口径的官方复现。
+
+---
+
+## 2. 统一评测协议（P0，所有实验的地基）
+
+### 2.1 评测视角网格
+
+训练用的 30 张图**只覆盖方位角 23.5°~156.5°（空缺 227°）**，不能当评测集 —— 否则会把「训练视角附近」误当成「新视角」。为此单独渲染一套评测网格：
+
+- 120 个视角，方位角 **0°~360° 每 3° 一个**，仰角在 ±12° 内抖动，半径在训练集的 1.4~3.5 区间内插值；
+- 与训练集**同一世界坐标系**（生成器写同一套 `transform_matrix` 约定）；
+- 存为 `data/eval_grid_120/transforms.json + images/`，不参与任何训练。
+
+> **为什么必须这样做**：只有合成场景能「免费」造出没拍过的方向。真实采集做不到反事实实验，这是本项目方法上的立足点。
+
+### 2.2 指标口径
+
+| 类别 | 指标 | 计算方式 |
+|---|---|---|
+| 质量 | PSNR / SSIM / LPIPS | 120 个评测视角逐视角计算，报 mean ± std；同时按 **seen / unseen**（该视角是否在训练集内）分组 |
+| 质量（人眼） | 失败模式分类 | 每技术 × 条件抽 12 个视角，标注：漂浮片 / 模糊 / 空洞 / 纹理拉伸 / 正常 |
+| 成本 | 训练墙钟、峰值显存、产物体积、首次编译时间 | 墙钟取 `outputs/_runs/*/status.json` 的 `elapsed_s`；显存用 `torch.cuda.max_memory_allocated()` 或 `scripts/measure-vram.py`；体积按 ckpt/ply/mesh 实测 |
+| 可用性 | 渲染 fps、导出格式、web 可播放性、依赖复杂度 | fps 用官方 eval 或自测；导出格式实测；依赖分「纯 pip / 需编译 / 需 Rust 工具链」三档 |
+
+### 2.3 坐标系一致性（必须遵守，否则数字全部作废）
+
+子集训练会让 dataparser 按**该子集**重新归一化，直接拿全集相机渲染会错位。正确做法：
+
+1. 每次训练后从运行目录读 `dataparser_transforms.json`（`transform` 4×4 与 `scale`）；
+2. 把 120 个评测相机的 `c2w` 用该变换映射到这次训练的归一化坐标系；
+3. 在该坐标系下渲染并算指标。
+
+**不要**用「关掉自动归一化」绕过 —— 那会改变 `scene_box` 尺度，引入新混淆变量。
+（tyro 备注：布尔参数写 `--auto-scale-poses True|False`，**不是** `--no-auto-scale-poses`。）
+
+---
+
+## 3. 实验矩阵
+
+| 实验 | 技术 | 条件 | 次数 | 预算 | 产出 |
+|---|---|---|---|---|---|
+| **E1 主表** | T1 / T2 / T3 | C1 充足（30 视角，覆盖 133°）、C2 不足（15 视角，覆盖 53°） | 6 | ≈1.5 h | 3 技术 × 2 条件 × 4 类指标的对比矩阵主表 |
+| **E2 覆盖度曲线** | T2、T1 | k = 6 / 10 / 15 / 20 / 25 / 30（T2 全 6 点，T1 取 10 / 15 / 30） | 9 | ≈1.3 h | 覆盖度-质量曲线 + 极坐标误差环图 |
+| **E3 补拍策略** | T2（从 k=15 出发） | 补 5 / 10 张，策略：均匀 / 误差驱动 / 随机 | 6 | ≈40 min | 「补拍预算-质量」三曲线 + before/after 视频 |
+| **E4 mininerf 改造** | T1 | — | — | ≈1 h | 密度探针图、编码消融表、mesh 导出 |
+| **E5 可交付性** | T1 / T2 / T3 | C1 | — | ≈30 min | 资产对照表（体积 / 加载时间 / web 播放） |
+| **E6 Brush 闸门** | T3 | C1 | 1~2 | ≈30 min | 能跑通则进 E1，否则写入「已评估但不纳入」 |
+| **E7 展示层** | T1 / T2 | — | — | ≈40 min | 三段视频（见 §7） |
+
+**总预算 ≈ 6 小时机器时间**，可夜间分批。
+
+### 变量控制（硬性）
+
+- 同一实验内：步数、分辨率、评测网格、指标库版本完全一致；
+- 每个技术用**自己的默认推荐配置**，不为赢指标专门调参；调参结果单独作为 E4 报告；
+- 随机性：固定 `--machine.seed`（nerfstudio 侧）与 mininerf 的 seed；T2 每条件跑 1 次即可，std 用「逐视角标准差」而非「多次训练标准差」（成本考虑，报告里需说明）。
+
+---
+
+## 4. 脚本清单与职责
+
+| 脚本 | 状态 | 职责 |
+|---|---|---|
+| `scripts/make-synthetic-scene.py` | [x] | 现有合成器，`render(w,h,focal,c2w,light)` 接受任意位姿；评测网格复用它 |
+| `scripts/research-evalgrid.py` | [ ] **待写** | 生成 120 视角评测网格（`data/eval_grid_120`），可指定方位角步长 / 仰角范围 / 半径 |
+| `scripts/research-subsets.py` | [x] 已跑通 | 按方位角抽取训练子集，输出 `data/subsets/sweep_XX` 与 `_coverage.json`；已生成 6 档：4.8° / 17.5° / 53.0° / 115.5° / 128.2° / 133.0° |
+| `scripts/research-cross-eval.py` | [~] 已写未验证 | 在任意评测集上逐视角算 PSNR/SSIM/LPIPS，按 seen/unseen 汇总；用 `eval_setup(update_config_callback=...)` 换数据路径 |
+| `scripts/research-active-capture.py` | [ ] **待写** | 三种补拍策略选点（均匀 / 误差驱动 / 随机），输出下一批补拍位姿，并串行调用训练 |
+| `scripts/ns-run.py` | [x] | 训练启动器（进度条 / status.json / PSNR 抓取 / `--all-frames` / `--dp-args` 透传 dataparser 参数） |
+| `scripts/ns-video.py` | [x] | 视频渲染，`--mode path|orbit|spiral` |
+| `scripts/check-coverage.py` | [x] | 采集覆盖诊断（方位角覆盖 / 最大空缺 / 半径 / 高度） |
+| `scripts/bench-mininerf.py` | [ ] **待写** | 统一测量 mininerf 的墙钟 / 显存 / PSNR 曲线，与 nerfstudio 侧共用评测脚本 |
+| `scripts/research-report.py` | [ ] **待写** | 把 `results/*.json` 汇总成矩阵表（Markdown）+ 三张图（曲线 / 散点 / 极坐标环） |
+
+---
+
+## 5. 可直接复制的命令
+
+### 5.1 P0：评测协议
+
+```powershell
+# 1) 生成 120 视角评测网格（脚本待写）
+.venv\Scripts\python.exe scripts\research-evalgrid.py --out data\eval_grid_120 --views 120 --az-step 3
+
+# 2) 对一个已有 checkpoint 做跨视角评测（脚本已写，需先验证）
+.venv\Scripts\python.exe scripts\research-cross-eval.py ^
+  --load-config outputs\ns\synth-tex-30k-all\splatfacto\2026-11-29_173400\config.yml ^
+  --eval-data data\eval_grid_120 --out results\p0_splat_30k.json
+```
+
+### 5.2 E1：主表（以 splatfacto 为例）
+
+```powershell
+# C1 充足（30 视角）
+.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex ^
+  --iters 7000 --experiment-name e1-splat-c1 --all-frames ^
+  --extra=--pipeline.model.num-downscales --extra=0 --extra=--machine.seed --extra=1
+
+# C2 不足（15 视角，覆盖 53°）
+.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\subsets\sweep_15 ^
+  --iters 7000 --experiment-name e1-splat-c2 --all-frames ^
+  --extra=--pipeline.model.num-downscales --extra=0 --extra=--machine.seed --extra=1
+```
+
+### 5.3 mininerf（T1）
+
+```powershell
+.venv\Scripts\python.exe scripts\bench-mininerf.py --data data\synthetic_tex --out outputs\mininerf\c1 --iters 20000
+```
+
+> `src/mininerf/train.py` 现在通过 `scripts/run-demo.ps1` 调用（`-Data -Out -Iters -Batch -Downscale -Hidden -Layers -NoBf16 -Render`）。管线里统一改走 `bench-mininerf.py`，以便与 nerfstudio 侧共用评测与 status.json 口径。
+
+---
+
+## 6. 判据（什么算这一步完成）
+
+| 实验 | 完成判据 |
+|---|---|
+| P0 | `research-cross-eval.py` 在 30k checkpoint 上复现 `ns-eval` 的同量级 PSNR（±0.5 dB 内），且能在 120 视角网格上输出逐视角 JSON |
+| E1 | 6 次训练全部 exit 0；矩阵表 12 格（3 技术 × 2 条件 × 质量/成本/可用性）无空缺；每格至少 1 张渲染图 |
+| E2 | 覆盖度-质量曲线单调拟合 R² > 0.8；角距离-误差散点给出斜率与相关系数 |
+| E3 | 三种策略在 m=5、m=10 上各有点；误差驱动相对均匀补的「省张数」有明确数字（或反证无差别，也是结论） |
+| E4 | 密度探针能画出「空缺方向密度 vs 覆盖方向密度」对比；编码消融 3 档有 PSNR；mesh 能导出并被第三方 viewer 打开 |
+| E5 | 每个产物给出体积 / 加载时间 / 能否 web 播放的实测值 |
+| E6 | Brush 要么出图（进 E1），要么记录失败原因与耗时后归档 |
+| E7 | 三段视频可播放，before/after 一眼可辨 |
+
+---
+
+## 7. 交付物（对应报告章节）
+
+| 交付物 | 文件 | 对应章节 |
+|---|---|---|
+| 对比矩阵主表 | `results/matrix.md` + `results/*.json` | 「比较」核心章节 |
+| 覆盖度-质量曲线 | `results/coverage_curve.png` | 「采集条件的影响」 |
+| 角距离-误差散点 + 极坐标误差环 | `results/error_vs_angle.png`、`results/error_ring.png` | 同上（解释机理） |
+| 补拍策略曲线 | `results/active_capture.png` | 「先进性」+「应用」 |
+| 失败模式矩阵 | `results/failure_modes.md`（含 12 张拼图） | 「表示方式的差异」 |
+| 视频 1：before/after | `renders/e3_before_after.mp4` | 现场演示 |
+| 视频 2：30k 高斯生长 | `renders/e7_grow_30k.mp4` | 教学讲解 |
+| 视频 3：三种技术并排转一圈 | `renders/e7_side_by_side.mp4` | 现场演示（最直观） |
+| 资产：高斯点云 / 网格 | `exports/splat.ply`、`exports/mininerf_mesh.obj` | 「应用：可交付性」 |
+| 选型决策树 + 采集指南 | `docs/GUIDE.md`（待写） | 「应用」落脚点 |
+
+---
+
+## 8. 风险与备选
+
+| 风险 | 影响 | 备选 |
+|---|---|---|
+| Brush 跑不起来（wgpu 驱动 / 显存） | T3 缺席，只剩 2 技术 | 把对照改成「同技术不同超参」；或只作定性附录 |
+| mininerf 质量上不去（20k 只到 19~20 dB） | 主表里 T1 明显落后 | 写成「同预算下的权衡」而非「谁更好」；补报「达到指定 PSNR 所需时间」而非固定迭代 |
+| 120 视角评测太慢（LPIPS 尤其） | P0 拖长 | LPIPS 每技术每条件抽 30 个视角，PSNR/SSIM 全量 |
+| 补拍需要串行迭代（训练→取误差→补拍） | E3 时间翻倍 | 先做「一次性误差图 + 两批补拍」，不迭代到底 |
+| 坐标变换算错 | 所有数字作废 | P0 判据里加交叉验证：同一 checkpoint 在训练集 30 视角上跑 cross-eval，应与 ns-eval 一致 |
+
+---
+
+## 9. 建议推进顺序
+
+1. **P0**：`research-evalgrid.py` + 验证 `research-cross-eval.py`（含坐标变换交叉验证）
+2. **E1**：三技术 × 两条件主表（先跑 T2，最快，能立刻验证协议）
+3. **E2**：覆盖度曲线（子集已生成，直接跑）
+4. **E4**：mininerf 密度探针（可与 E2 并行）
+5. **E3**：补拍策略（依赖 E2 的误差图）
+6. **E5 / E6 / E7**：可交付性、Brush 闸门、视频
+
+> 每步完成后把实测数字回填本文对应表格，并把新踩的坑写进 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑列表，保持两处文档不重复、不漂移。
