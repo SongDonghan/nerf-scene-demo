@@ -3,6 +3,7 @@
     cmd /c "...\\scripts\\run-env-python.bat" scripts/check-env8.py
 任何一项 FAIL 都会在末行汇总里列出。
 """
+import glob
 import os
 import shutil
 import subprocess
@@ -31,9 +32,18 @@ rc, out = run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
                "--format=csv,noheader"])
 add("1 GPU nvidia-smi", rc == 0 and "NVIDIA" in out, out.strip().splitlines()[0] if out.strip() else "")
 
-# 2) MSVC cl.exe
+# 2) MSVC cl.exe（不在 PATH 时回落到自装的 tools/VS2022）
 cl = shutil.which("cl")
-add("2 MSVC cl.exe", bool(cl), cl or "未在 PATH（需先 call vcvars64.bat）")
+detail = cl or ""
+if not cl:
+    found = sorted(glob.glob(os.path.join(
+        ROOT, "tools", "VS2022", "VC", "Tools", "MSVC", "*", "bin", "HostX64", "x64", "cl.exe")))
+    if found:
+        cl = found[-1]
+        detail = cl + "（未在 PATH；scripts/ns-run.py 会自动 call vcvars64.bat）"
+    else:
+        detail = "未找到 cl.exe（需安装 VS Build Tools 或 call vcvars64.bat）"
+add("2 MSVC cl.exe", bool(cl), detail)
 
 # 3) CUDA 12.8 nvcc（自组装 tools/cuda-12.8）
 nvcc = os.path.join(ROOT, "tools", "cuda-12.8", "bin", "nvcc.exe")
@@ -65,7 +75,9 @@ except Exception as e:  # noqa: BLE001
 ns_train = os.path.join(ROOT, ".venv", "Scripts", "ns-train.exe")
 rc, out = run([ns_train, "--help"], timeout=300)
 models = [m for m in ("nerfacto", "splatfacto", "tetra-nerf", "zipnerf") if m in out]
-add("6 ns-train --help", rc == 0 and "nerfacto" in out, "models: " + ",".join(models))
+# tyro 在「有必填位置子命令 + --help」时会打印完整帮助但退出码是 1，所以只看帮助内容
+add("6 ns-train --help", len(models) == 4,
+    "models: " + ",".join(models) + "（rc=%s，--help 打印完整即为可用）" % rc)
 
 # 7) COLMAP（含参数垫片）
 shim = os.path.join(ROOT, "tools", "colmap-shim")
