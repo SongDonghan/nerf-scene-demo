@@ -123,9 +123,11 @@ else:
     data_choice = st.sidebar.text_input("数据目录", "data/synthetic_tex_ns")
     st.sidebar.warning("data/ 下还没找到 transforms.json")
 
-model = st.sidebar.selectbox("2. 模型", ["nerfacto", "splatfacto"], index=0)
+model = st.sidebar.selectbox("2. 模型", ["splatfacto", "nerfacto"], index=0)
 if model == "nerfacto":
     st.sidebar.caption("nerfacto 用多进程管道取数据；若 1 秒内就失败，多半是命名管道被禁，改选 splatfacto")
+    st.sidebar.caption("⚠ 本机实测：7000 迭代要 34 分钟且 PSNR 只有 17.4（同一份数据 splatfacto 2.5 分钟 / 21.5），"
+                       "M3 后已弃用，仅作原理对照")
 else:
     st.sidebar.caption("splatfacto 单进程读图，兼容性最好；首次运行会现编译 gsplat kernel，慢几分钟")
 iters = st.sidebar.number_input("3. 迭代次数", 50, 60000, 3000, step=500)

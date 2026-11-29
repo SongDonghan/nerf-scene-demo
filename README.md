@@ -59,20 +59,20 @@ powershell -ExecutionPolicy Bypass -File scripts\process-photos.ps1 -Images D:\n
 powershell -ExecutionPolicy Bypass -File scripts\run-demo.ps1 -Data data\scene -Out outputs\scene -Render
 ~~~
 
-### 3) nerfstudio 原生训练（nerfacto / splatfacto）
+### 3) nerfstudio 原生训练（主推 splatfacto）
 
 ~~~powershell
 # COLMAP 4.2.1 的参数名与 nerfstudio 预期不一致，必须先挂垫片
 $env:PATH = "D:\Document\Github\nerf-scene-demo\tools\colmap-shim;$env:PATH"
 $env:PYTHONUTF8 = "1"
 
-.venv\Scripts\ns-train.exe nerfacto --data data\synthetic_tex_ns --max-num-iterations 20000
 .venv\Scripts\ns-train.exe splatfacto --data data\synthetic_tex_ns --max-num-iterations 7000 nerfstudio-data --eval-mode all
+# nerfacto 已弃用（7000 迭代 34 分钟，PSNR 仍只有 17.4），仅作原理对照时用，见文末「结果与指标」
 .venv\Scripts\ns-viewer.exe --load-config outputs\...\config.yml
 ~~~
 
 > **实测耗时，别按官方 README 估（本机 RTX 5060 Laptop 8GB，命令与数据见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md)）**
-> - nerfacto：**2.49 秒/迭代**（4096 rays，torch MLP）→ 上面那条 20000 迭代约 **14 小时**；官方默认 30000 迭代约 **21 小时**
+> - nerfacto：**2.49 秒/迭代**（4096 rays，torch MLP）→ 20000 迭代约 **14 小时**；官方默认 30000 迭代约 **21 小时** —— 本机已弃用，理由见下面「两种表示方式的对照」
 > - splatfacto：**0.036 秒/迭代**（640×480 / 30 视角 / `num_downscales 0`，实测 7000 迭代 4 分 06 秒）→ 30000 迭代约 **20 分钟**；`bench-splatfacto.py` 给的 0.242 秒/迭代含启动与每 100 步 eval 开销，当作上限看
 > - 峰值显存：nerfacto 4096 rays 2.17 GB / 8192 rays 4.01 GB（顶满 8GB 卡）；splatfacto res-scale 1.0 3.19 GB
 > - **训练前先关浏览器**：实测桌面程序空闲就占 6.6GB / 8.2GB，不关会直接 OOM 或整机卡顿
@@ -116,6 +116,23 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 环绕视频：`renders/synth-tex-all7k-orbit.mp4`（240 帧 / 8 秒，轨道半径由训练相机自动估计）。
 
+### 两种表示方式的对照（M3，2026-11-29）
+
+同一个数据集、同一套位姿、30 张全参与训练，只换"表示方式"，各跑 7000 迭代：
+
+| | nerfacto（连续场 + tcnn 哈希编码） | splatfacto（3D 高斯） |
+|---|---|---|
+| 训练耗时 | 34.00 分钟（0.291 s/iter） | **2.48 分钟**（0.021 s/iter） |
+| 峰值显存 | 2.75 GB | **0.96 GB** |
+| PSNR（6 图子集 @320×240，同口径） | 17.39 | **21.46** |
+| SSIM（同上） | 0.345 | **0.742** |
+| 整图 30 张 @640×480 | >35 分钟没跑完 | **PSNR 23.98 / SSIM 0.816 / LPIPS 0.211** |
+| 观感 | 轮廓正确但整体偏糊，7000 迭代远未收敛 | 条纹锐利、地面格纹清晰 |
+
+![同一视角上下对照：上 nerfacto-7k，下 splatfacto-7k](docs/images/compare-nerfacto-splatfacto.png)
+
+结论：本机 8 GB 卡上，**演示用 splatfacto**（又快又准）。**nerfacto 已弃用**——整图评测连跑两次都在第 35~40 分钟被打断（单张 60~80 秒），训练也要 34 分钟才到 17.4；它的数字留在文档里，只用于讲"连续场表示 vs 显式高斯基元"的时间/质量 trade-off。复现命令与踩坑见 [DEVELOPMENT.md 8.4](docs/DEVELOPMENT.md)。
+
 ## 目录
 
 | 路径 | 内容 |
@@ -138,6 +155,10 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py` |
 | 环绕视频渲染（支持 splatfacto，自动估计轨道半径） | `scripts/ns-video.py` |
 | nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
+| 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
+| 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |
+| 快速子集指标（30 张里取 N 张，比官方整图 eval 快一个数量级） | `scripts/ns-eval-quick.py` |
+| 同视角并排对比图（nerfacto / splatfacto） | `scripts/compare-models.py` |
 | 渲染质量诊断（训练相机 / eval 相机对比） | `scripts/diag-render-cams.py` |
 | 训练速度基准（mininerf） | `scripts/bench-speed.py` |
 | 显存/速度基准（nerfacto 模型侧） | `scripts/bench-nerfacto.py` |
@@ -151,7 +172,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | 里程碑 | 目标 | 验收物 |
 |---|---|---|
 | M0 | 环境可用 | 八项自检全绿（`scripts/check-env8.py`）**已达成** |
-| M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 |
+| M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 **已达成**（2026-11-29） |
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
 | M3 | 对比实验 | nerfacto vs splatfacto 指标表 |
 | M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份 |
