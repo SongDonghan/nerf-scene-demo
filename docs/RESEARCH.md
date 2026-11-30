@@ -38,11 +38,14 @@
 
 ### 2.1 评测视角网格
 
-训练用的 30 张图**只覆盖方位角 23.5°~156.5°（空缺 227°）**，不能当评测集 —— 否则会把「训练视角附近」误当成「新视角」。为此单独渲染一套评测网格：
+训练用的 30 张图是**完整环拍**：方位角 0°~348° 每 12° 一张（覆盖 348°，最大空缺 12°）、半径恒 3.200、相机高度恒 1.3919（`scripts/check-coverage.py data/synthetic_tex` 实测）。也就是说方向是全覆盖的，**稀疏的是角分辨率（12°）**。评测网格要回答的正是「两个训练视角之间插进去，模型还行不行」：
 
-- 120 个视角，方位角 **0°~360° 每 3° 一个**，仰角在 ±12° 内抖动，半径在训练集的 1.4~3.5 区间内插值；
-- 与训练集**同一世界坐标系**（生成器写同一套 `transform_matrix` 约定）；
+- 120 个视角，方位角 **0°/3°/…/357°**（步长 3°），半径与仰角**与训练集完全一致**（半径 3.2、`--elevation 0.45` → `y = 3.2*sin(0.45) = 1.3919`），**只把方位角作为唯一新变量**（`--radius-min 3.2 --radius-max 3.2 --y-jitter 0`）；
+- 索引为 4 的倍数（0/4/8/…）正好落在训练视角上，所以 seen = 30、unseen = 90；
+- 与训练集**同一世界坐标系**；校验方式：`data/eval_grid_120/images/eval_0000.png` 与 `data/synthetic_tex/images/frame_000.png` 必须逐像素相同（实测 maxdiff 0.0）；
 - 存为 `data/eval_grid_120/transforms.json + images/`，不参与任何训练。
+
+> **历史修正**：早期版本的 `check-coverage.py` 用 `atan2(y, x)` 算方位角，而本项目的轨道在 x–z 平面，于是算出一个并不存在的「227° 空缺」，一度被误判成「扫掠式采集」。现在改成先由相机 up 轴求场景上方向、再在垂直于 up 的平面内投影，口径才正确。
 
 > **为什么必须这样做**：只有合成场景能「免费」造出没拍过的方向。真实采集做不到反事实实验，这是本项目方法上的立足点。
 
@@ -51,6 +54,7 @@
 | 类别 | 指标 | 计算方式 |
 |---|---|---|
 | 质量 | PSNR / SSIM / LPIPS | 120 个评测视角逐视角计算，报 mean ± std；同时按 **seen / unseen**（该视角是否在训练集内）分组 |
+| 质量（参照基线） | 最近训练视角 PSNR | `--ceiling`：把「方位角最近的那张训练图」直接当预测算 PSNR/SSIM，作为「不同视角之间画面本来就差多少」的标尺（见 §2.4） |
 | 质量（人眼） | 失败模式分类 | 每技术 × 条件抽 12 个视角，标注：漂浮片 / 模糊 / 空洞 / 纹理拉伸 / 正常 |
 | 成本 | 训练墙钟、峰值显存、产物体积、首次编译时间 | 墙钟取 `outputs/_runs/*/status.json` 的 `elapsed_s`；显存用 `torch.cuda.max_memory_allocated()` 或 `scripts/measure-vram.py`；体积按 ckpt/ply/mesh 实测 |
 | 可用性 | 渲染 fps、导出格式、web 可播放性、依赖复杂度 | fps 用官方 eval 或自测；导出格式实测；依赖分「纯 pip / 需编译 / 需 Rust 工具链」三档 |
@@ -68,7 +72,24 @@
 
 ---
 
-## 3. 实验矩阵
+### 2.4 PSNR 的可比性：视角变化本身就会掉十几个 dB（实测，必须写进报告）
+
+`data/synthetic_tex` 的场景纹理是高频散斑，**换一个视角，两张 GT 之间的 PSNR 也只有十几 dB** —— 这不是模型的问题，是画面的高频成分随视角整体移动：
+
+| 对比 | PSNR | 说明 |
+|---|---|---|
+| GT(θ=0°) vs GT(θ=3°) | 15.38 dB | 只差 3°，散斑已基本去相关 |
+| GT(θ=0°) vs GT(θ=12°) | 11.88 dB | 差一个训练间隔 |
+| splatfacto 30k，seen 30 视角 | **28.57 ± 1.36 dB** / SSIM 0.913 | 训练视角，能复现到接近原图 |
+| splatfacto 30k，unseen 90 视角（Δθ ≤ 6°） | **13.62 ± 0.54 dB** / SSIM 0.241 | 介于两个训练视角之间就崩 |
+| 「最近训练图充数」基线（`--ceiling`） | unseen 15.14 dB | 比模型的 13.62 还高 |
+
+结论与执行口径：
+
+1. **不要只报 PSNR**：本场景 unseen 视角的 PSNR 绝对量级就在 13~15 dB，单看它会误判「模型坏了 / 模型还行」。
+2. 每次评测**同时给出 seen / unseen 两组 + `--ceiling` 基线 + SSIM/LPIPS**，跨技术比较只用同一套视角上的相对差。
+3. 逐视角分布是**严格周期**的（训练视角 26~30 dB，中间的 12.4~14.2 dB），报告里要画出来，不要只给均值 —— 均值会被 seen/unseen 比例左右。
+4. 想要更"公平"的绝对量级，用低纹理档 `data/synthetic_smooth`（`make-synthetic-scene.py --texture smooth`，配套 `data/eval_grid_smooth_120`）；但它只是把 GT-vs-GT 从 15.4 抬到 17.5 dB，**换不来数量级改善**，所以默认仍用 rich 档做相对比较。
 
 | 实验 | 技术 | 条件 | 次数 | 预算 | 产出 |
 |---|---|---|---|---|---|
@@ -95,13 +116,13 @@
 | 脚本 | 状态 | 职责 |
 |---|---|---|
 | `scripts/make-synthetic-scene.py` | [x] | 现有合成器，`render(w,h,focal,c2w,light)` 接受任意位姿；评测网格复用它 |
-| `scripts/research-evalgrid.py` | [ ] **待写** | 生成 120 视角评测网格（`data/eval_grid_120`），可指定方位角步长 / 仰角范围 / 半径 |
+| `scripts/research-evalgrid.py` | [x] 已跑通 | 生成评测网格 `data/eval_grid_120/`（120 张 640×480 + transforms.json，含 `eval_grid` 元数据：方位角 / 半径 / 相机高度）；参数 `--views --radius-min --radius-max --elevation --camera-y --y-jitter --cycles --texture`。**默认半径 3.2、仰角 0.45，与训练集严格一致**；`--radius-min/--radius-max` 或 `--camera-y` 与训练集不一致会让 GT 位姿与模型看到的不是同一个场景，PSNR 会莫名其妙掉到 10 dB 级 |
 | `scripts/research-subsets.py` | [x] 已跑通 | 按方位角抽取训练子集，输出 `data/subsets/sweep_XX` 与 `_coverage.json`；已生成 6 档：4.8° / 17.5° / 53.0° / 115.5° / 128.2° / 133.0° |
-| `scripts/research-cross-eval.py` | [~] 已写未验证 | 在任意评测集上逐视角算 PSNR/SSIM/LPIPS，按 seen/unseen 汇总；用 `eval_setup(update_config_callback=...)` 换数据路径 |
+| `scripts/research-cross-eval.py` | [x] 已验证 | 在任意评测集上逐视角算 PSNR/SSIM/LPIPS，按 seen/unseen 汇总。**不替换 datamanager**，而是读运行目录 `dataparser_transforms.json` 把评测位姿映射进该次训练的归一化坐标系（`c2w = T @ c2w_world; c2w[:3,3] *= scale`）再自建 `Cameras` 渲染。自检：`--eval-data data/synthetic_tex` 得 PSNR 28.70±1.38 / SSIM 0.915，与官方 `outputs/eval-synth-tex-30k.json` 的 28.704±1.381 一致。**`--ceiling` 加「最近训练图充数」基线**（§2.4）；`--train-meta` 读子集的 `_coverage.json` 限定训练视角，`--seen-tol`（默认 2.5°）判 seen/unseen |
 | `scripts/research-active-capture.py` | [ ] **待写** | 三种补拍策略选点（均匀 / 误差驱动 / 随机），输出下一批补拍位姿，并串行调用训练 |
 | `scripts/ns-run.py` | [x] | 训练启动器（进度条 / status.json / PSNR 抓取 / `--all-frames` / `--dp-args` 透传 dataparser 参数） |
 | `scripts/ns-video.py` | [x] | 视频渲染，`--mode path|orbit|spiral` |
-| `scripts/check-coverage.py` | [x] | 采集覆盖诊断（方位角覆盖 / 最大空缺 / 半径 / 高度） |
+| `scripts/check-coverage.py` | [x] 已修正 | 采集覆盖诊断：由相机 up 轴求场景上方向，把位置投影到垂直平面后算方位角覆盖 / 最大空缺 / 半径 / 高度，再给「能不能绕圈」的结论（覆盖 ≥320° 才建议 `--mode orbit`） |
 | `scripts/bench-mininerf.py` | [ ] **待写** | 统一测量 mininerf 的墙钟 / 显存 / PSNR 曲线，与 nerfstudio 侧共用评测脚本 |
 | `scripts/research-report.py` | [ ] **待写** | 把 `results/*.json` 汇总成矩阵表（Markdown）+ 三张图（曲线 / 散点 / 极坐标环） |
 

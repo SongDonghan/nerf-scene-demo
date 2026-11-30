@@ -191,9 +191,9 @@ def make_orbit(start, cameras, steps, turns, radius, height, torch):
 def make_path(start, cameras, steps, torch):
     """沿训练相机序列插值出一条平滑轨迹（Catmull-Rom）。
 
-    为什么需要这个：data/synthetic_tex 这类合成数据是「扫掠式」采集（方位角只覆盖约 133°、
-    高差 ±3.2），不是环拍。强行绕 360° 会穿过大片没有训练视角的扇区，3DGS 渲出来就是拖影与切球。
-    沿采集序列插值则保证每一帧都落在训练视角包围之内。
+    为什么默认用它：data/synthetic_tex 的 30 台相机虽然覆盖 348°（每 12° 一张，check-coverage.py 实测），
+    但两个训练视角中间（Δθ≤6°）30k 的 splatfacto 插不准 —— 训练视角 PSNR 28.6，中间视角只有 13.6，
+    渲出来就是「球被切开 + 黑条纹」。沿采集序列插值则保证每一帧都落在训练视角包围之内。
     """
     from nerfstudio.cameras.cameras import Cameras
 
