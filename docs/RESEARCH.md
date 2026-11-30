@@ -119,6 +119,7 @@
 | `scripts/research-evalgrid.py` | [x] 已跑通 | 生成评测网格 `data/eval_grid_120/`（120 张 640×480 + transforms.json，含 `eval_grid` 元数据：方位角 / 半径 / 相机高度）；参数 `--views --radius-min --radius-max --elevation --camera-y --y-jitter --cycles --texture`。**默认半径 3.2、仰角 0.45，与训练集严格一致**；`--radius-min/--radius-max` 或 `--camera-y` 与训练集不一致会让 GT 位姿与模型看到的不是同一个场景，PSNR 会莫名其妙掉到 10 dB 级 |
 | `scripts/research-subsets.py` | [x] 已跑通 | 按方位角抽取训练子集，输出 `data/subsets/sweep_XX` 与 `_coverage.json`；已生成 6 档：4.8° / 17.5° / 53.0° / 115.5° / 128.2° / 133.0° |
 | `scripts/research-cross-eval.py` | [x] 已验证 | 在任意评测集上逐视角算 PSNR/SSIM/LPIPS，按 seen/unseen 汇总。**不替换 datamanager**，而是读运行目录 `dataparser_transforms.json` 把评测位姿映射进该次训练的归一化坐标系（`c2w = T @ c2w_world; c2w[:3,3] *= scale`）再自建 `Cameras` 渲染。自检：`--eval-data data/synthetic_tex` 得 PSNR 28.70±1.38 / SSIM 0.915，与官方 `outputs/eval-synth-tex-30k.json` 的 28.704±1.381 一致。**`--ceiling` 加「最近训练图充数」基线**（§2.4）；`--train-meta` 读子集的 `_coverage.json` 限定训练视角，`--seen-tol`（默认 2.5°）判 seen/unseen |
+| `scripts/research-run-e2.ps1` | [x] 已跑通 | E2 一键循环：对 `data/subsets/sweep_06…30` 逐个 `ns-run.py` 训练（默认 7000 迭代、`--all-frames`）→ 找最新 `config.yml` → `research-cross-eval.py --ceiling`；单步失败不中断，日志写 `logs/e2_XX.log`。参数 `-Ks 6,10,15`、`-Iters`、`-SkipTrain`、`-SkipEval` |
 | `scripts/research-active-capture.py` | [ ] **待写** | 三种补拍策略选点（均匀 / 误差驱动 / 随机），输出下一批补拍位姿，并串行调用训练 |
 | `scripts/ns-run.py` | [x] | 训练启动器（进度条 / status.json / PSNR 抓取 / `--all-frames` / `--dp-args` 透传 dataparser 参数） |
 | `scripts/ns-video.py` | [x] | 视频渲染，`--mode path|orbit|spiral` |

@@ -161,6 +161,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py` |
 | 视频渲染（支持 splatfacto；`--mode path` 沿训练序列 / `orbit` 绕圈 / `spiral` 原版） | `scripts/ns-video.py` |
 | 采集覆盖诊断（能不能绕 360°，先跑这个） | `scripts/check-coverage.py` |
+| 覆盖度曲线 E2（6/10/15/20/25/30 视角各训一遍并评测） | `scripts/research-run-e2.ps1` |
 | nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
 | 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
 | 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |
