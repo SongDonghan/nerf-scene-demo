@@ -53,6 +53,63 @@ cmd /c "scripts\run-env-python.bat" scripts/check-env8.py
 powershell -ExecutionPolicy Bypass -File scripts\run-demo.ps1 -Data data\synthetic -Out outputs\demo -Render
 ~~~
 
+### 1b) 自研 mininerf（路线 A，纯 PyTorch、零编译）—— 完整命令
+
+mininerf 不依赖任何 CUDA 扩展，只用仓库里已装好的 torch；演示当天编译链坏了也能出片。
+
+**一条命令（训练 20000 步 + 渲 120 帧环绕视频）**：
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-demo.ps1 -Data data\synthetic -Out outputs\demo -Render
+~~~
+
+**分步跑（要调参就用这个，效果等价）**：
+
+~~~powershell
+$env:PYTHONPATH = "src"      # 必须：mininerf 在 src/ 下，不在 site-packages
+
+.venv\Scripts\python.exe -m mininerf.train ^
+  --data data\synthetic --out outputs\demo ^
+  --iters 20000 --batch 4096 --downscale 1 --hidden 128 --layers 6 --bf16 ^
+  --log-every 200 --save-every 2000
+
+.venv\Scripts\python.exe -m mininerf.render ^
+  --ckpt outputs\demo\checkpoint.pt --data data\synthetic ^
+  --out renders\demo_orbit.mp4 --frames 120
+~~~
+
+输出物：
+
+| 路径 | 内容 |
+|---|---|
+| `outputs\demo\checkpoint.pt` | 权重 + 场景归一化参数（center / radius / focal） + 训练超参 |
+| `outputs\demo\train_log.jsonl` | 每 `--log-every` 步一行 `{step, loss, psnr, elapsed_s}` |
+| `outputs\demo\preview.png` | 训练结束时按 `--preview-frame` 渲的第 0 帧（和原图对比看收敛） |
+| `renders\demo_orbit.mp4` | 环绕视频（另存同名的 `renders\demo_orbit\*.png` 逐帧） |
+
+**train 参数**（`python -m mininerf.train --help` 全在这）：
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--data` | 必填 | 含 `transforms.json` 的目录（合成 / COLMAP 产物 / `data\subsets\sweep_XX` 都行） |
+| `--out` | `outputs/default` | checkpoint / 日志 / preview 的输出目录 |
+| `--iters` | 200000 | 训练步数（演示用 20000 就够看形状） |
+| `--batch` | 2048 | 每步光线数；显存不够就降到 1024 |
+| `--downscale` | 2 | 图像降采样倍数（640×480 场景用 1 会更慢但更清晰） |
+| `--hidden` / `--layers` | 256 / 8 | MLP 宽度与层数（演示档常用 128 / 6） |
+| `--coarse` / `--fine` | 64 / 128 | 粗采样 + 重要性采样点数 |
+| `--bf16` | 关 | Blackwell 上约 **3.9×** 加速，强烈建议开 |
+| `--log-every` / `--save-every` | 200 / 5000 | 日志与 checkpoint 间隔 |
+| `--preview-frame` | 0 | 存 checkpoint 时顺带渲第 N 帧到 `preview.png` |
+
+**render 参数**：`--ckpt`（必填）、`--data`（用它取分辨率与焦距）、`--out`（默认 `renders/orbit.mp4`）、`--frames`（默认 120）、`--fps`（30）、`--elevation`（0.35 rad）、`--distance`（1.9 个场景半径，太大会穿出场景）
+
+> **实测速度与预期**（RTX 5060 Laptop 8GB，320×240 合成场景）：hidden 256/8 层/batch 1024 的 fp32 是 496 ms/步，换 `--bf16` 掉到 129 ms；演示档（hidden 128/6 层/batch 4096/bf16）**127 ms/步 ≈ 8 步/秒**，20000 步约 **42 分钟**。但 20000 步只到 **PSNR 19~20 dB**（能看出形状），认真收敛要 200k 步 ≈ 7 小时 —— mininerf 是「零依赖保底」，不是质量担当。
+>
+> **口径提醒**：`train_log.jsonl` 里的 `psnr` 是**训练光线上**的滑动 PSNR，不是留出视角的指标；跨视角评测脚本 `scripts/bench-mininerf.py` 还没写（见 [RESEARCH §4](docs/RESEARCH.md)），所以现在拿 mininerf 和 splatfacto 比，只能用渲染视频目视 + 同一网格上的 `research-cross-eval.py`（只支持 nerfstudio checkpoint）。
+>
+> **常见问题**：`ModuleNotFoundError: No module named 'mininerf'` → 忘了 `$env:PYTHONPATH = "src"`；`CUDA out of memory` → 降 `--batch` 到 1024 或加 `--downscale 2`；`render` 只出了 PNG 没有 mp4 → 系统 PATH 里没有 ffmpeg，手动跑 `ffmpeg -framerate 30 -i renders\demo_orbit\frame_%05d.png -pix_fmt yuv420p renders\demo_orbit.mp4`。
+
 ### 2) 真机照片：照片 → 位姿 → transforms.json
 
 ~~~powershell
