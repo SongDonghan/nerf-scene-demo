@@ -243,9 +243,27 @@ def draw_bar(snap: dict) -> str:
 
 
 def write_status(path: Path, snap: dict) -> None:
+    """原子写状态快照。
+
+    Windows 上 os.replace 需要目标文件的 FILE_SHARE_DELETE；GUI 每秒都在读
+    status.json，偶尔会撞上“另一个进程正打开着它”，于是 replace 抛
+    PermissionError 并连带把训练启动器打死（子进程变孤儿继续占显存）。
+    这里最多重试 8 次，彻底失败也只是丢一帧快照，绝不能中断训练。
+    """
+    payload = json.dumps(snap, ensure_ascii=False, indent=2)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(snap, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    for attempt in range(8):
+        try:
+            tmp.write_text(payload, encoding="utf-8")
+            tmp.replace(path)
+            return
+        except (PermissionError, OSError):
+            time.sleep(0.02 * (attempt + 1))
+    # 实在写不进去：直接用非原子写兜底，读端可能读到半个文件，但由读端容错
+    try:
+        path.write_text(payload, encoding="utf-8")
+    except OSError:
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -395,6 +413,24 @@ def main(argv: list[str] | None = None) -> int:
 
     threading.Thread(target=watch_tb, daemon=True).start()
 
+    # 优雅停止：GUI 在运行目录里放一个 stop.flag，这里轮询并终止自己的子进程。
+    # （沙箱/权限受限时 GUI 侧 taskkill 会被拒，但父杀自己的子进程永远允许）
+    stop_flag = run_dir / "stop.flag"
+
+    def watch_stop_flag() -> None:
+        while proc.poll() is None and not stop.is_set():
+            if stop_flag.exists():
+                print("\n[停止] 收到 stop.flag，正在结束训练进程 ...")
+                proc.terminate()
+                try:
+                    proc.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                return
+            time.sleep(1.0)
+
+    threading.Thread(target=watch_stop_flag, daemon=True).start()
+
     state = "running"
     last_write = 0.0
     try:
@@ -426,6 +462,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         stop.set()
 
+    if stop_flag.exists():
+        code = -2  # 被 stop.flag 请求终止：统一记成 stopped，而不是 failed
     state = "finished" if code == 0 else ("stopped" if code == -2 else "failed")
     snap = tracker.snapshot(state, config=str(config_path) if config_path else None,
                             exit_code=code, **base)

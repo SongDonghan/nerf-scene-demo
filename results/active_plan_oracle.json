@@ -1,0 +1,43 @@
+{
+  "strategy": "oracle",
+  "seed_dir": "data/subsets/sweep_06",
+  "candidates": "data/eval_grid_120",
+  "seed_azimuths": [
+    0.0,
+    12.0,
+    24.0,
+    324.0,
+    336.0,
+    348.0
+  ],
+  "added": [
+    {
+      "azimuth": 189.0,
+      "file": "eval_0063.png",
+      "score": -13.182,
+      "gap": 135.0,
+      "min_psnr_to_seed": 13.0
+    },
+    {
+      "azimuth": 270.0,
+      "file": "eval_0090.png",
+      "score": -13.338,
+      "gap": 54.0,
+      "min_psnr_to_seed": 12.88
+    },
+    {
+      "azimuth": 102.0,
+      "file": "eval_0034.png",
+      "score": -13.469,
+      "gap": 78.0,
+      "min_psnr_to_seed": 13.15
+    },
+    {
+      "azimuth": 228.0,
+      "file": "eval_0076.png",
+      "score": -13.769,
+      "gap": 39.0,
+      "min_psnr_to_seed": 13.13
+    }
+  ]
+}

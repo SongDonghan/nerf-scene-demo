@@ -1,84 +1,45 @@
-"""Streamlit 训练控制台：选数据集、启动训练、看进度条与 PSNR、渲染视频、开 viewer。
+"""NeRF 训练控制台（本地网页版）。
+
+替代原来的 Streamlit 版：自带一个零依赖的 HTTP 服务 + 手写前端，卖点是
+**训练过程中能看到画面一点点变清晰** —— 后台常驻 scripts/ns-preview.py，
+每出现一个新 checkpoint 就把固定视角渲成 PNG，前端做成时间轴。
 
 启动：
     pwsh -File scripts\start-gui.ps1
 或：
-    .venv\Scripts\streamlit.exe run scripts\ns-gui.py
+    .venv\Scripts\python.exe scripts\ns-gui.py --port 8501
+然后用浏览器打开 http://127.0.0.1:8501（start-gui.ps1 会自动打开）。
 """
 from __future__ import annotations
 
+import argparse
 import json
+import mimetypes
 import os
-import shutil
+import re
 import subprocess
 import sys
+import threading
 import time
-from datetime import datetime
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-import streamlit as st
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
+GUI_DIR = ROOT / "scripts" / "gui"
 RUNS = ROOT / "outputs" / "_runs"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+PY = Path(sys.executable)
 
-st.set_page_config(page_title="NeRF 训练控制台", page_icon="🧠", layout="wide")
-
-
-# ---------------------------------------------------------------- 环境与数据
-def datasets() -> list:
-    return sorted(str(p.parent.relative_to(ROOT)).replace("\\", "/")
-                  for p in (ROOT / "data").glob("*/transforms.json"))
-
-
-def latest_status():
-    files = sorted(RUNS.glob("*/status.json"), key=lambda p: p.stat().st_mtime)
-    if not files:
-        return None, None
-    try:
-        return files[-1], json.loads(files[-1].read_text(encoding="utf-8"))
-    except Exception:
-        return files[-1], None
-
-
-def gpu_info() -> str:
-    try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW,
-        ).stdout.strip().splitlines()
-    except Exception as exc:
-        return "GPU 信息不可用：" + str(exc)
-    if not out:
-        return "GPU 信息不可用"
-    name, used, total, util = [x.strip() for x in out[0].split(",")]
-    return f"{name} · 显存 {used}/{total} MiB · 利用率 {util}%"
-
-
-def is_alive(pid) -> bool:
-    if not pid:
-        return False
-    try:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                             capture_output=True, text=True, timeout=15,
-                             creationflags=NO_WINDOW).stdout
-        return str(pid) in out
-    except Exception:
-        return False
-
-
-def human(sec) -> str:
-    if sec is None:
-        return "--:--"
-    sec = int(sec)
-    h, rem = divmod(sec, 3600)
-    m, s = divmod(rem, 60)
-    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+WORKERS: dict[str, subprocess.Popen] = {}   # run_dir -> ns-preview 进程
+LIVE_ENABLED = True
+JOB: dict = {}                              # 长任务（渲染视频）状态
+GPU_CACHE = {"at": 0.0, "data": None}
+SAFE_NAME = re.compile(r"^[\w.\-]+$")
 
 
 def tool_env() -> dict:
-    """和 ns-run.py 一致的缓存重定向：沙箱下用户目录的缓存目录写不进去。"""
     env = dict(os.environ)
     cache = ROOT / "tools" / "cache"
     env.update({
@@ -97,180 +58,387 @@ def tool_env() -> dict:
     return env
 
 
-def spawn(cmd, log_file=None):
-    log = None
-    if log_file:
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        log = log_file.open("w", encoding="utf-8", errors="replace")
+# ------------------------------------------------------------------ 进程工具
+def spawn(cmd: list, log: Path | None = None) -> subprocess.Popen:
+    fh = None
+    if log:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        fh = log.open("ab")
     return subprocess.Popen(
-        cmd, cwd=str(ROOT),
-        stdout=log or subprocess.DEVNULL,
-        stderr=subprocess.STDOUT if log else subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, env=tool_env(),
+        [str(c) for c in cmd], cwd=str(ROOT), env=tool_env(),
+        stdout=fh or subprocess.DEVNULL, stderr=subprocess.STDOUT if fh else subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, creationflags=NO_WINDOW,
     )
 
 
-# ---------------------------------------------------------------- 侧边栏：配置
-st.sidebar.title("🧠 NeRF 训练控制台")
-st.sidebar.caption("nerfstudio · nerfacto / splatfacto")
-
-data_opts = datasets()
-st.sidebar.subheader("1. 数据集")
-if data_opts:
-    data_choice = st.sidebar.selectbox("选择 transforms.json 所在目录", data_opts,
-                                       index=max(0, len(data_opts) - 1))
-else:
-    data_choice = st.sidebar.text_input("数据目录", "data/synthetic_tex_ns")
-    st.sidebar.warning("data/ 下还没找到 transforms.json")
-
-model = st.sidebar.selectbox("2. 模型", ["splatfacto", "nerfacto"], index=0)
-if model == "nerfacto":
-    st.sidebar.caption("nerfacto 用多进程管道取数据；若 1 秒内就失败，多半是命名管道被禁，改选 splatfacto")
-    st.sidebar.caption("⚠ 本机实测：7000 迭代要 34 分钟且 PSNR 只有 17.4（同一份数据 splatfacto 2.5 分钟 / 21.5），"
-                       "M3 后已弃用，仅作原理对照")
-else:
-    st.sidebar.caption("splatfacto 单进程读图，兼容性最好；首次运行会现编译 gsplat kernel，慢几分钟")
-iters = st.sidebar.number_input("3. 迭代次数", 50, 60000, 3000, step=500)
-res_scale = st.sidebar.select_slider("4. 分辨率缩放（显存不足就调小）",
-                                     options=[0.25, 0.5, 0.75, 1.0], value=0.5)
-vis = st.sidebar.selectbox("5. 可视化后端", ["tensorboard", "none", "viewer"], index=0)
-default_exp = model + "-" + (Path(data_choice).name if data_choice else "scene")
-exp = st.sidebar.text_input("6. 实验名", default_exp)
-all_frames = st.sidebar.checkbox("所有图参与训练（推荐）", value=True,
-                                 help="默认 dataparser 会挖掉约 10% 的图做 eval，环绕视频经过这些方向会渲染成噪声")
-
-with st.sidebar.expander("环境自检"):
-    if st.button("跑一遍 check-env8.py", use_container_width=True):
-        res = subprocess.run([sys.executable, str(ROOT / "scripts" / "check-env8.py")],
-                             cwd=str(ROOT), capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
-        st.code((res.stdout or "") + (res.stderr or ""), language="text")
-
-launch = st.sidebar.button("▶ 开始训练", type="primary", use_container_width=True)
-
-if launch:
-    cmd = [sys.executable, str(ROOT / "scripts" / "ns-run.py"),
-           "--model", model, "--data", data_choice, "--iters", str(iters),
-           "--res-scale", str(res_scale), "--experiment-name", exp, "--vis", vis]
-    if all_frames:
-        cmd.append("--all-frames")
-    proc = spawn(cmd)
-    st.session_state["last_launch"] = {"pid": proc.pid,
-                                       "at": datetime.now().isoformat(timespec="seconds")}
-    time.sleep(0.6)
-    st.rerun()
-
-st.sidebar.markdown("---")
-st.sidebar.subheader("环境")
-st.sidebar.caption(gpu_info())
-if (ROOT / ".venv" / "Scripts" / "ns-train.exe").exists():
-    st.sidebar.caption("ns-train 就绪")
-else:
-    st.sidebar.caption("ns-train 未找到")
+def is_alive(pid) -> bool:
+    """进程存活探测：沙箱里 tasklist / OpenProcess 都会被拒，
+    所以改用「状态文件是否还在被刷新」判断（ns-run 每 0.4 s 写一次 status.json）。"""
+    rd = latest_run_dir()
+    if not rd:
+        return False
+    try:
+        st = read_status(rd) or {}
+        if st.get("pid") != pid:
+            return False
+        return time.time() - (rd / "status.json").stat().st_mtime < 8.0
+    except Exception:
+        return False
 
 
-# ---------------------------------------------------------------- 主面板
-@st.fragment(run_every=1.5)
-def status_panel() -> None:
-    path, s = latest_status()
-    if not s:
-        st.info("还没有训练记录。在左侧选好数据集后点「开始训练」。")
+def kill_tree(pid) -> None:
+    """结束进程树。
+
+    受限环境里 taskkill 常被拒（ERROR: Access denied），而 PowerShell 的
+    Stop-Process 往往仍可用，所以两条路都走一遍。真正属于自己的 Popen 子进程
+    优先用 p.terminate()，那条路径最稳。
+    """
+    for cmd in (
+        ["taskkill", "/PID", str(pid), "/T", "/F"],
+        ["powershell", "-NoProfile", "-Command", "Stop-Process -Id %d -Force" % pid],
+    ):
+        try:
+            subprocess.run(cmd, capture_output=True, creationflags=NO_WINDOW, timeout=20)
+        except Exception:
+            pass
+
+
+def stop_worker(p) -> None:
+    """停掉自己的 ns-preview 子进程：Popen.terminate 是父子关系内最稳的路径。"""
+    if p is None or p.poll() is not None:
         return
-
-    state = s.get("state", "?")
-    pid = s.get("pid")
-    running = state in ("starting", "running") and is_alive(pid)
-    icon = {"finished": "✅", "failed": "❌", "stopped": "⏹",
-            "running": "🏃", "starting": "⏳"}.get(state, "•")
-
-    left, right = st.columns([3, 1])
-    with left:
-        st.markdown(f"### {icon} {s.get('experiment','')} · {s.get('model','')}")
-    with right:
-        st.caption(f"pid {pid} · 更新于 {s.get('updated_at','')}")
-
-    st.progress(min(max(s.get("percent", 0.0) / 100.0, 0.0), 1.0),
-                text=f"{s.get('percent',0):.1f}% · {s.get('step',0)}/{s.get('total',0)} 迭代")
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("已用时间", human(s.get("elapsed_s")))
-    c2.metric("预计剩余", human(s.get("eta_s")) if running else "--")
-    c3.metric("测试 PSNR", f"{s['psnr']:.2f}" if s.get("psnr") else "—")
-    c4.metric("状态", {"running": "训练中", "finished": "已完成", "failed": "失败",
-                       "stopped": "已停止", "starting": "启动中"}.get(state, state))
-
-    hist = s.get("psnr_history") or []
-    if len(hist) >= 2:
-        st.line_chart({"PSNR": [h["psnr"] for h in hist]}, height=220)
-    else:
-        st.caption("等待第一条 PSNR 记录 … 当前日志：" + str(s.get("last_line", ""))[:120])
-
-    b1, b2, b3, b4 = st.columns(4)
-    if b1.button("⏹ 停止训练", disabled=not running):
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                       capture_output=True, creationflags=NO_WINDOW)
-        st.toast("已发送停止指令")
-    if b2.button("📂 打开运行目录"):
-        os.startfile(str(Path(s.get("run_dir", ROOT))))
-    if b3.button("📜 打开日志"):
-        os.startfile(str(Path(s.get("log_path", ROOT))))
-
-    cfg = s.get("config")
-    st.markdown("#### 训练产物")
-    d1, d2, d3 = st.columns(3)
-    if d1.button("🎬 渲染环绕视频", disabled=not cfg):
-        with st.spinner("正在渲染环绕视频，可能要几分钟 …"):
-            out_dir = ROOT / "renders"
-            out_dir.mkdir(exist_ok=True)
-            target = out_dir / (str(s.get("experiment", "render")) + "_orbit.mp4")
-            # 不用 ns-render spiral：它不支持 splatfacto 的 FullImageDatamanager（render.py:673 assert），
-            # 且 get_spiral_path 的半径是相机局部坐标下的绝对量，默认 0.35 会把镜头送进模型里。
-            res = subprocess.run(
-                [str(ROOT / ".venv" / "Scripts" / "python.exe"), str(ROOT / "scripts" / "ns-video.py"),
-                 "--load-config", str(cfg), "--output-path", str(target),
-                 "--num-frames", "240", "--turns", "1"],
-                cwd=str(ROOT), capture_output=True, text=True,
-                encoding="utf-8", errors="replace", creationflags=NO_WINDOW,
-                env=tool_env(),
-            )
-        if target.exists():
-            st.success("已生成 " + target.name)
-            st.video(str(target))
-        else:
-            st.error("渲染失败")
-            st.code(((res.stdout or "") + (res.stderr or ""))[-1500:])
-    if d2.button("🌐 打开 viewer", disabled=not cfg):
-        spawn([str(ROOT / ".venv" / "Scripts" / "ns-viewer.exe"),
-               "--load-config", str(cfg)])
-        st.info("viewer 启动中，约 10 秒后访问 http://localhost:7007")
-    if d3.button("📊 打开 TensorBoard"):
-        spawn([str(ROOT / ".venv" / "Scripts" / "tensorboard.exe"),
-               "--logdir", str(ROOT / "outputs" / "ns"), "--port", "6006"])
-        st.info("TensorBoard 启动中，访问 http://localhost:6006")
-
-    with st.expander("运行详情 / 日志尾部", expanded=False):
-        cmd = s.get("cmd")
-        st.code(" ".join(cmd) if isinstance(cmd, list) else str(cmd), language="bash")
-        log_path = Path(s.get("log_path", ""))
-        if log_path.exists():
-            tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
-            st.code("\n".join(tail) or "(空)", language="text")
+    try:
+        p.terminate()
+        p.wait(timeout=10)
+    except Exception:
+        try:
+            p.kill()
+        except Exception:
+            kill_tree(p.pid)
 
 
-status_panel()
+# ------------------------------------------------------------------ 状态读取
+def latest_run_dir() -> Path | None:
+    files = sorted(RUNS.glob("*/status.json"), key=lambda p: p.stat().st_mtime)
+    return files[-1].parent if files else None
 
-st.markdown("---")
-with st.expander("📚 历史运行"):
-    runs = sorted(RUNS.glob("*/status.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if not runs:
-        st.caption("暂无记录")
-    else:
-        pick = st.selectbox("选择一次运行", [p.parent.name for p in runs], index=0)
-        s = json.loads((RUNS / pick / "status.json").read_text(encoding="utf-8"))
-        st.json({k: s.get(k) for k in ("state", "model", "experiment", "percent", "step",
-                                       "total", "psnr", "elapsed_s", "exit_code", "updated_at")})
-        log_path = RUNS / pick / "train.log"
-        if log_path.exists():
-            st.code("\n".join(log_path.read_text(encoding="utf-8",
-                                                 errors="replace").splitlines()[-30:]),
-                    language="text")
+
+def read_status(run_dir: Path) -> dict | None:
+    try:
+        return json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def gpu_info() -> dict:
+    now = time.time()
+    if GPU_CACHE["data"] and now - GPU_CACHE["at"] < 2.5:
+        return GPU_CACHE["data"]
+    data = {"name": "GPU", "mem_used": 0, "mem_total": 0, "util": 0}
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=12, creationflags=NO_WINDOW,
+        ).stdout.strip().splitlines()
+        if out:
+            name, used, total, util = [x.strip() for x in out[0].split(",")]
+            data = {"name": name, "mem_used": int(float(used)),
+                    "mem_total": int(float(total)), "util": int(float(util))}
+    except Exception:
+        pass
+    GPU_CACHE.update(at=now, data=data)
+    return data
+
+
+def datasets() -> list:
+    return sorted(str(p.parent.relative_to(ROOT)).replace("\\", "/")
+                  for p in (ROOT / "data").glob("*/transforms.json"))
+
+
+def preview_state(run_dir: Path | None) -> dict:
+    if run_dir is None:
+        return {"entries": [], "base": "", "worker": False}
+    pdir = run_dir / "preview"
+    idx = pdir / "index.json"
+    entries = []
+    if idx.exists():
+        try:
+            entries = json.loads(idx.read_text(encoding="utf-8"))
+        except Exception:
+            entries = []
+    worker = run_dir.name in WORKERS and WORKERS[run_dir.name].poll() is None
+    return {
+        "entries": [e for e in entries if e.get("files")],
+        "base": "/preview?run=%s" % run_dir.name,
+        "worker": worker,
+    }
+
+
+def ensure_preview_worker(run_dir: Path, status: dict) -> None:
+    """训练跑起来、config 出现后，拉起中间产物渲染进程（每个 run 一个）。"""
+    if not LIVE_ENABLED:
+        return
+    name = run_dir.name
+    proc = WORKERS.get(name)
+    if proc and proc.poll() is None:
+        return
+    cfg = status.get("config")
+    if not cfg or not Path(cfg).exists():
+        return
+    if not is_alive(status.get("pid")):
+        return
+    log = run_dir / "preview" / "worker.log"
+    WORKERS[name] = spawn(
+        [PY, ROOT / "scripts" / "ns-preview.py", "--load-config", cfg,
+         "--out-dir", run_dir / "preview", "--views", "3", "--res-scale", "0.6"],
+        log=log,
+    )
+
+
+def watcher() -> None:
+    while True:
+        try:
+            rd = latest_run_dir()
+            if rd:
+                st = read_status(rd) or {}
+                if st.get("state") in ("running", "starting"):
+                    ensure_preview_worker(rd, st)
+                else:
+                    stop_worker(WORKERS.pop(rd.name, None))
+        except Exception:
+            pass
+        time.sleep(3.0)
+
+
+# ------------------------------------------------------------------ HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ns-gui/2.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # 静音
+        pass
+
+    # ---- helpers
+    def send_json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_file(self, path: Path, cache: str = "no-store"):
+        if not path.exists() or not path.is_file():
+            self.send_error(404)
+            return
+        data = path.read_bytes()
+        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body_json(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+        except Exception:
+            return {}
+
+    # ---- GET
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path in ("/", "/index.html"):
+            return self.send_file(GUI_DIR / "index.html")
+        if u.path == "/style.css":
+            return self.send_file(GUI_DIR / "style.css")
+        if u.path == "/app.js":
+            return self.send_file(GUI_DIR / "app.js")
+        if u.path == "/api/state":
+            return self.send_json(self.state_payload())
+        if u.path == "/api/log":
+            return self.send_json(self.log_payload())
+        if u.path == "/api/preview":
+            rd = latest_run_dir()
+            return self.send_json(preview_state(rd))
+        if u.path == "/preview":
+            run = (q.get("run") or [""])[0]
+            name = (q.get("f") or [""])[0].replace("\\", "/")
+            if not SAFE_NAME.match(run) or ".." in name:
+                return self.send_error(400)
+            f = RUNS / run / "preview" / name
+            try:
+                f.resolve().relative_to((RUNS / run / "preview").resolve())
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="public, max-age=86400")
+        self.send_error(404)
+
+    def state_payload(self) -> dict:
+        rd = latest_run_dir()
+        run = None
+        if rd:
+            st = read_status(rd) or {}
+            run = {k: st.get(k) for k in (
+                "state", "model", "experiment", "percent", "step", "total", "psnr",
+                "psnr_history", "elapsed_s", "eta_s", "updated_at", "data")}
+            run["run_dir"] = str(rd)
+            run["alive"] = is_alive(st.get("pid"))
+        job = None
+        if JOB.get("proc") is not None:
+            p = JOB["proc"]
+            tail = JOB.get("tail", [])
+            job = {"name": JOB.get("name", "任务"), "running": p.poll() is None,
+                   "ok": p.poll() == 0, "tail": tail[-12:]}
+        return {"run": run, "gpu": gpu_info(), "datasets": datasets(), "job": job}
+
+    def log_payload(self) -> dict:
+        rd = latest_run_dir()
+        if not rd:
+            return {"text": "", "size": 0, "mtime": 0, "run": ""}
+        log = rd / "train.log"
+        if not log.exists():
+            return {"text": "", "size": 0, "mtime": 0, "run": rd.name}
+        st = log.stat()
+        try:
+            with log.open("r", encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()[-220:]
+        except Exception:
+            lines = []
+        return {"text": "".join(lines), "size": st.st_size,
+                "mtime": int(st.st_mtime), "run": rd.name}
+
+    # ---- POST
+    def do_POST(self):
+        u = urlparse(self.path)
+        body = self.body_json()
+        if u.path == "/api/start":
+            return self.send_json(self.do_start(body))
+        if u.path == "/api/stop":
+            return self.send_json(self.do_stop())
+        if u.path == "/api/render_video":
+            return self.send_json(self.do_video(body))
+        if u.path == "/api/viewer":
+            return self.send_json(self.do_viewer())
+        self.send_error(404)
+
+    def do_start(self, body: dict) -> dict:
+        global LIVE_ENABLED
+        global_start = LIVE_ENABLED
+        LIVE_ENABLED = bool(body.get("live", True))
+        try:
+            data = body.get("dataset") or ""
+            if not (ROOT / data / "transforms.json").exists():
+                return {"error": "数据集不存在：" + data}
+            model = body.get("model") or "splatfacto"
+            iters = int(body.get("iters") or 30000)
+            res = float(body.get("res_scale") or 1.0)
+            exp = body.get("exp") or (model + "-" + Path(data).name)
+            cmd = [PY, ROOT / "scripts" / "ns-run.py",
+                   "--model", model, "--data", data, "--iters", str(iters),
+                   "--res-scale", str(res), "--experiment-name", exp, "--vis", "tensorboard"]
+            if body.get("all_frames", True):
+                cmd.append("--all-frames")
+            if LIVE_ENABLED:
+                cmd += ["--extra=--steps-per-save", "--extra=" + str(int(body.get("preview_every") or 1000))]
+            proc = spawn(cmd)
+            return {"ok": True, "pid": proc.pid}
+        except Exception as exc:
+            LIVE_ENABLED = global_start
+            return {"error": str(exc)}
+
+    def do_stop(self) -> dict:
+        rd = latest_run_dir()
+        if not rd:
+            return {"error": "没有正在运行的训练"}
+        st = read_status(rd) or {}
+        pid = st.get("pid")
+
+        # 首选：写 stop.flag，让 ns-run.py 自己终止子进程（父杀子永远允许，
+        # 而外部 taskkill 在受限沙箱/权限下会被拒绝，还会留下占显存的孤儿）。
+        (rd / "stop.flag").write_text(str(time.time()), encoding="utf-8")
+        deadline = time.time() + 25
+        while time.time() < deadline:
+            time.sleep(0.5)
+            if not is_alive(pid):
+                break
+
+        if is_alive(pid):  # 兜底：stop.flag 没被消费（启动器已死），硬杀
+            kill_tree(pid)
+        stop_worker(WORKERS.pop(rd.name, None))
+        return {"ok": True, "graceful": not is_alive(pid)}
+
+    def do_video(self, body: dict) -> dict:
+        if JOB.get("proc") is not None and JOB["proc"].poll() is None:
+            return {"error": "已有渲染任务在跑"}
+        rd = latest_run_dir()
+        if not rd:
+            return {"error": "还没有训练记录"}
+        st = read_status(rd) or {}
+        cfg = st.get("config")
+        if not cfg or not Path(cfg).exists():
+            return {"error": "找不到 config.yml（训练还没写出配置？）"}
+        exp = st.get("experiment") or "render"
+        out = ROOT / "renders" / (str(exp) + "_orbit.mp4")
+        log = rd / "render_video.log"
+        frames = int(body.get("frames") or 240)
+        proc = spawn([PY, ROOT / "scripts" / "ns-video.py", "--load-config", cfg,
+                      "--output-path", out, "--num-frames", str(frames), "--turns", "1"],
+                     log=log)
+        JOB.update(proc=proc, name="渲染环绕视频 → " + out.name, log=log, tail=[])
+        threading.Thread(target=self._tail_job, args=(log,), daemon=True).start()
+        return {"ok": True, "output": str(out)}
+
+    @staticmethod
+    def _tail_job(log: Path) -> None:
+        while JOB.get("proc") and JOB["proc"].poll() is None:
+            try:
+                JOB["tail"] = log.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+            except Exception:
+                pass
+            time.sleep(1.5)
+
+    def do_viewer(self) -> dict:
+        rd = latest_run_dir()
+        if not rd:
+            return {"error": "还没有训练记录"}
+        st = read_status(rd) or {}
+        cfg = st.get("config")
+        if not cfg or not Path(cfg).exists():
+            return {"error": "找不到 config.yml"}
+        exe = ROOT / ".venv" / "Scripts" / "ns-viewer.exe"
+        spawn([exe, "--load-config", cfg], log=rd / "viewer.log")
+        return {"ok": True}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8501)
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+
+    threading.Thread(target=watcher, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    url = "http://127.0.0.1:%d" % args.port
+    print("[GUI] %s（Ctrl+C 退出；训练在独立进程里跑，关掉页面不中断）" % url)
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[GUI] 退出")
+    finally:
+        for p in WORKERS.values():
+            stop_worker(p)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

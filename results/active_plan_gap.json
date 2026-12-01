@@ -1,0 +1,39 @@
+{
+  "strategy": "gap",
+  "seed_dir": "data/subsets/sweep_06",
+  "candidates": "data/eval_grid_120",
+  "seed_azimuths": [
+    0.0,
+    12.0,
+    24.0,
+    324.0,
+    336.0,
+    348.0
+  ],
+  "added": [
+    {
+      "azimuth": 174.0,
+      "file": "eval_0058.png",
+      "score": 149.833,
+      "gap": 150.0
+    },
+    {
+      "azimuth": 99.0,
+      "file": "eval_0033.png",
+      "score": 74.667,
+      "gap": 75.0
+    },
+    {
+      "azimuth": 249.0,
+      "file": "eval_0083.png",
+      "score": 74.667,
+      "gap": 75.0
+    },
+    {
+      "azimuth": 285.0,
+      "file": "eval_0095.png",
+      "score": 35.306,
+      "gap": 36.0
+    }
+  ]
+}

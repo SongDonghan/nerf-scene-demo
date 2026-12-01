@@ -1,11 +1,16 @@
-# 启动 Streamlit 训练控制台
+# 启动训练控制台（零依赖本地网页服务，替代旧的 Streamlit 版）
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
-$streamlit = Join-Path $root '.venv\Scripts\streamlit.exe'
-if (-not (Test-Path $streamlit)) {
-    Write-Host '缺少 streamlit，先执行：uv pip install streamlit' -ForegroundColor Yellow
+
+$py = Join-Path $root '.venv\Scripts\python.exe'
+if (-not (Test-Path $py)) {
+    Write-Host '缺少 .venv，先按 README 建环境' -ForegroundColor Yellow
     exit 1
 }
-Write-Host "控制台地址： http://localhost:8501" -ForegroundColor Cyan
-& $streamlit run (Join-Path $root 'scripts\ns-gui.py') --server.port 8501 --server.headless true --browser.gatherUsageStats false
+$port = 8501
+Write-Host ""
+Write-Host "  控制台地址： http://127.0.0.1:$port" -ForegroundColor Cyan
+Write-Host "  训练在独立进程里跑，关掉浏览器标签页不会中断训练。" -ForegroundColor DarkGray
+Write-Host ""
+& $py (Join-Path $root 'scripts\ns-gui.py') --port $port
