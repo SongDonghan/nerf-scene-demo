@@ -454,6 +454,8 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/ns-exp.py` | 对比实验训练器：把 nerfacto 的 `ParallelDataManager` 换成单进程 `VanillaDataManager`（绕开命名管道），并关掉训练中途的整图 eval；训完打印总耗时、s/iter、峰值显存 |
 | `scripts/ns-eval-vanilla.py` | 给 `VanillaDataManager` 训练出的 checkpoint 算指标：先改 `all_methods[method].pipeline.datamanager._target`，再调官方 `ComputePSNR` |
 | `scripts/diag-render-cams.py` | 诊断：把训练相机与 eval 相机各渲染几张存 PNG，并打印 TensorBoard 里的 train/eval PSNR，用来区分「重建坏了」和「镜头轨迹坏了」 |
+| `scripts/research-geometry-eval.py` | 几何评测：模型渲染的深度 ↔ 生成器的解析深度真值，报 abs_rel / rmse / delta1 / 法线夹角，按 seen/unseen 分组；`--save-vis` 出 2×2 对比面板 |
+| `scripts/research-pointcloud-eval.py` | 点云评测：3DGS 高斯中心 ↔ 真值深度反投影点云，报精度 / 完整度 / chamfer，支持逗号分隔多档 opacity 阈值 |
 
 **终端进度条**
 
@@ -528,6 +530,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 处置：`scripts/ns-video.py` 保留 `--mode path` 并设为默认（Catmull-Rom 沿训练相机序列插值，每帧都落在训练视角上，实测 240 帧逐帧干净、6.2 MB）；`--mode orbit` 只在「覆盖 ≥320° 且间隔 ≤5°」时用。`scripts/check-coverage.py` 的方位角公式已改为 up 轴投影版。
 
 14. **PSNR 不能单独当结论**：同一批 30 个训练视角，训练视角与插入视角差 15 dB（28.57 → 13.62），但两张 GT 相隔 3° 也只有 15.38 dB。所以评测必须同时报 seen/unseen 两组 + `--ceiling` 基线 + SSIM/LPIPS，跨技术比较只看同一套视角上的相对差。详见 `docs/RESEARCH.md` §2.4。
+
+15. **3DGS 的渲染深度不是「表面采样」**（2026-12-02，做几何评测时踩到）：
+    - 现象：拿 splatfacto 的 `outputs["depth"]` 求逐像素法线，与解析真值差 **75°**；而同一张 GT 深度做同样平滑后求法线，基线只有 **1.78°**（说明算法没问题）。
+    - 原因：3DGS 的深度是高斯中心沿光线的 alpha 加权，模型为了贴高频纹理会长出大量**薄片/浮空高斯**；874,395 个高斯里 47.6% 离场景中心超过 2 个归一化单位，`scale` 中位 0.0009（几乎不可见），但足以把导数打爆。渲染图里的黑色噪点就是它们。
+    - 口径：几何必须分开报 **完整度**（真值表面 → 最近高斯：中位 0.106 m，表面确实覆盖到了）与 **精度**（高斯中心 → 最近真值表面：中位 1.719 m，只有 10.7% 在 0.1 m 内）。只看精度会像 bug，只看完整度会掩盖离群。
+    - 反投影符号：nerfstudio 是 OpenGL 相机约定，`p_cam = ((u-cx)/fx*d, (v-cy)/fy*d, -d)`；写成 `+d` 会让法线在 z 上镜像。
+    - 相关脚本：`scripts/research-geometry-eval.py`、`scripts/research-pointcloud-eval.py`；结论与数字见 `docs/NEXT.md` §3。
 
 **实测记录（2026-11-28）**
 

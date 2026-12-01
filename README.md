@@ -185,6 +185,26 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 视频：`renders/synth-tex-30k-sweep.mp4`（240 帧 / 8 秒 / 640×480 / 6.2 MB），沿训练相机序列插值，逐帧干净。
 
+### 几何精度（同一 30k checkpoint，用生成器的解析真值）
+
+合成场景可以输出精确的深度/法线，所以除了 PSNR 还能算几何。实测（`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json`）：
+
+| 口径 | 全部 120 视角 | seen 30 | unseen 90 |
+|---|---|---|---|
+| 深度 abs_rel ↓ | 0.50 | 0.51 | 0.50 |
+| 深度 abs_rel（物体区）↓ | 0.14 | 0.14 | 0.14 |
+| 深度 abs_rel（地面区）↓ | 0.67 | 0.69 | 0.66 |
+| 法线夹角（s=10 平滑）↓ | 62.1° | 62.2° | 62.1° |
+
+点云口径（874,395 个高斯，opacity>0.1 的 769,233 个）：
+
+| 指标 | mean | median | p95 |
+|---|---|---|---|
+| 完整度（真值表面 → 最近高斯）↓ | 0.199 m | 0.106 m | 0.629 m |
+| 精度（高斯中心 → 最近真值表面，仅真值体积内）↓ | 1.323 m | 1.719 m | 2.166 m |
+
+读法：**表面覆盖到了，但高斯中心不等于表面采样**——大量看不见的小高斯浮在空处（47.6% 的高斯离场景中心超过 2 个归一化单位），这正是渲染图里黑色噪点的来源。所以本书所有几何数字都分开报「覆盖」和「精度」，跨技术只比同视角相对差。细节见 [docs/NEXT.md](docs/NEXT.md) §3。
+
 > **为什么视频仍推荐 `--mode path`（沿训练序列插值）**：`data/synthetic_tex` 的 30 台相机是**完整环拍、每 12° 一张**（`scripts/check-coverage.py` 实测覆盖 348°、半径恒 3.2、高度恒 1.392）。绕圈本身不需要穿空洞，但**两个训练视角中间（Δθ≤6°）模型插不准**：30k 模型在训练视角上 PSNR 28.57，在中间的视角上只有 13.62（SSIM 0.24），画面就是「球被切开 + 黑条纹」。
 > 所以：演示视频走 `--mode path`（每帧都落在训练视角上，逐帧干净）；`--mode orbit` 留给「覆盖够 + 采得密」的数据。更多实测见 `docs/RESEARCH.md` §2.4。
 
@@ -233,6 +253,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：目标、原理、本机实测配置、Windows 安装实录、数据规范、4 周计划、命令手册、演示脚本、风险表 |
 | [docs/INNOVATION.md](docs/INNOVATION.md) | 创新点：频谱感知评测（A）与主动采集规划器（B）——问题、定义、接口、实验协议、判据、风险、实测回填 |
+| [docs/NEXT.md](docs/NEXT.md) | 下一阶段：少图重建 + 几何真值评测（深度/法线/反照率 pass、深度与点云指标、少图实验计划、实测回填）|
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 研究管线：比较矩阵框架、技术选型与排除理由、统一评测协议（120 视角网格 / 指标口径 / 坐标一致性）、实验 E1–E7、脚本清单与判据、成本预算、交付物与章节映射、风险备选 |
 | `src/mininerf/` | 自研纯 PyTorch NeRF（dataset / model / train / render） |
 | `scripts/` | 环境搭建、CUDA 扩展编译、合成数据、COLMAP 预处理、一键训练、自检 |
@@ -256,6 +277,8 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | 跨视角评测（seen/unseen + ceiling 基线 + 存对比图） | `scripts/research-cross-eval.py` |
 | 频谱感知评测（把 PSNR 拆成结构/细节，带 ceiling 曲线） | `scripts/research-spectral.py` |
 | 主动采集规划（gap/random/oracle，直接写成可训练数据集） | `scripts/research-active-capture.py` |
+| 几何评测：渲染深度 vs 解析深度真值（abs_rel / delta1 / 法线夹角，按 seen/unseen 分组） | `scripts/research-geometry-eval.py` |
+| 几何评测：点云精度/完整度（3DGS 高斯中心 ↔ 真值表面） | `scripts/research-pointcloud-eval.py` |
 | nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
 | 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
 | 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |

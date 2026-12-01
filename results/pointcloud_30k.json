@@ -1,0 +1,63 @@
+{
+  "load_config": "D:\\Document\\Github\\nerf-scene-demo\\outputs\\ns\\synth-tex-30k-all\\splatfacto\\2026-11-29_173400\\config.yml",
+  "checkpoint_step": 29999,
+  "eval_data": "D:\\Document\\Github\\nerf-scene-demo\\data\\eval_grid_120",
+  "transform_scale": 0.3124999953433872,
+  "gt_points": 537600,
+  "runs": [
+    {
+      "opacity_threshold": 0.1,
+      "pred_points": 400000,
+      "evaluated_points": 200455,
+      "accuracy": {
+        "mean": 1.3233,
+        "median": 1.7194,
+        "p95": 2.166,
+        "std": 0.8069
+      },
+      "completeness": {
+        "mean": 0.1989,
+        "median": 0.1062,
+        "p95": 0.6286,
+        "std": 0.274
+      },
+      "chamfer": 1.5221
+    },
+    {
+      "opacity_threshold": 0.5,
+      "pred_points": 400000,
+      "evaluated_points": 184074,
+      "accuracy": {
+        "mean": 1.3442,
+        "median": 1.7245,
+        "p95": 2.1531,
+        "std": 0.7864
+      },
+      "completeness": {
+        "mean": 0.2092,
+        "median": 0.1215,
+        "p95": 0.6347,
+        "std": 0.2737
+      },
+      "chamfer": 1.5534
+    },
+    {
+      "opacity_threshold": 0.9,
+      "pred_points": 400000,
+      "evaluated_points": 183942,
+      "accuracy": {
+        "mean": 1.4262,
+        "median": 1.8093,
+        "p95": 2.1536,
+        "std": 0.7521
+      },
+      "completeness": {
+        "mean": 0.2517,
+        "median": 0.1595,
+        "p95": 0.7437,
+        "std": 0.2895
+      },
+      "chamfer": 1.6779
+    }
+  ]
+}
