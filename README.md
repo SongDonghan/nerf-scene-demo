@@ -142,20 +142,24 @@ $env:PYTHONUTF8 = "1"
 tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 ~~~
 
-### 5) 训练控制台（进度条 + 网页 GUI）
+### 5) 训练控制台（终端进度条 + 网页 GUI）
 
-不想记命令行就用这个：开一个本地网页，点几下开始训练，实时看进度条与 PSNR 曲线。
+不想记命令行就用这个：开一个本地网页，点几下开始训练；训练过程中会**反复渲染同一个机位**，画面一点点变清晰的全过程都能看见。
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
-# 然后浏览器打开 http://localhost:8501
+# 然后浏览器打开 http://127.0.0.1:8501
 ~~~
 
-- 侧栏选数据集 / 模型 / 迭代数 / 分辨率缩放，点「开始训练」；主面板显示进度条、已用/剩余时间、PSNR 曲线
+- 零依赖：`scripts\ns-gui.py` 用标准库 `http.server` 起服务（**不再需要 Streamlit**），前端是 `scripts/gui/` 里的 `index.html` + `style.css` + `app.js`，深色玻璃仪表盘
+- 首页：进度环 + 实验/已用/剩余/PSNR 四个指标 + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，下方胶片条可回看历史帧）+ PSNR 曲线 + 训练日志终端
+- 右侧面板：数据集 / 模型 / 迭代数 / 分辨率缩放 / 预览步长 / 实验名，以及「开始训练」「停止」「渲染视频」「viewer」
+- 训练与预览是**两个进程**：`ns-run.py` 负责训练，`ns-preview.py` 常驻轮询 `nerfstudio_models/*.ckpt`，一有新 checkpoint 就 `load_state_dict` 后渲染固定机位。预览约占 0.5~1 GB 显存，显存紧就在面板里关掉「训练时实时预览」
+- 停止按钮：GUI 在运行目录写 `stop.flag`，`ns-run.py` 收到后自己 `terminate()` 训练子进程（父杀子永远允许，比外部 `taskkill` 稳），最终状态记为 `stopped`
 - 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`：ns-render spiral 不支持 splatfacto 的 FullImageDatamanager，且它自带的螺旋轨迹半径太小会把镜头送进模型里，详见下面第 11 条）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
-- 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`
+- 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
 
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 
@@ -239,7 +243,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | 照片 / 视频 → 位姿 | `scripts/process-photos.ps1` |
 | 一键训练 + 环绕视频（mininerf） | `scripts/run-demo.ps1` |
 | nerfstudio 训练 + 进度条 | `scripts/ns-run.py` |
-| 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py` |
+| 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py`（+ `scripts/ns-preview.py` 预览 worker、`scripts/gui/` 前端） |
 | 视频渲染（支持 splatfacto；`--mode path` 沿训练序列 / `orbit` 绕圈 / `spiral` 原版） | `scripts/ns-video.py` |
 | 采集覆盖诊断（能不能绕 360°，先跑这个） | `scripts/check-coverage.py` |
 | 覆盖度曲线 E2（6/10/15/20/25/30 视角各训一遍并评测） | `scripts/research-run-e2.ps1` |

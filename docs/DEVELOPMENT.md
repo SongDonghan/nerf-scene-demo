@@ -444,8 +444,10 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | 文件 | 作用 |
 |---|---|
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
-| `scripts/ns-gui.py` | Streamlit 控制台：选数据/模型/迭代数 → 启动训练 → 轮询 `status.json` 显示进度条、PSNR 曲线、停止/渲染/viewer/TensorBoard 按钮 |
-| `scripts/start-gui.ps1` | 一行启动：`streamlit run scripts/ns-gui.py --server.port 8501` |
+| `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=` 与 `/api/start|stop|render_video|viewer`；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
+| `scripts/ns-preview.py` | 实时预览 worker：常驻加载 pipeline，轮询 `nerfstudio_models/*.ckpt`，有新 checkpoint 就渲染固定机位写成 PNG + `index.json` 时间轴；训练结束或状态停更自动退出 |
+| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：深色玻璃仪表盘、进度环、双图淡入预览、胶片条、canvas PSNR 曲线、日志终端 |
+| `scripts/start-gui.ps1` | 一行启动：`python scripts/ns-gui.py` 并打开 `http://127.0.0.1:8501` |
 | `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（每帧落在训练视角上，稀疏采集唯一稳的选项）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°，且间隔够密）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
 | `scripts/check-coverage.py` | 诊断采集覆盖：由相机 up 轴（`c2w` 第二列均值）求场景上方向，把相机位置投影到垂直平面、中心化后算方位角排序/最大空缺扇区/水平半径/高度范围；覆盖 ≥320° 才建议 `--mode orbit`。**2026-11-30 修过一次公式**：旧版写死 `atan2(y, x)`，在 x–z 平面的轨道上会算出假的「227° 空缺」 |
 | `scripts/ns-tool.py` | 官方 CLI 的包装器：`python scripts/ns-tool.py {eval\|viewer\|render\|export\|process-data} ...`，先跑 `ns-run.prepare_env()` 再调同一个 entrypoint，避免绕过环境准备 |
@@ -481,13 +483,25 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 # 浏览器 http://localhost:8501
 ~~~
 
-- 侧栏：数据集（自动扫 `data/*/transforms.json`）、模型（nerfacto / splatfacto）、迭代数、分辨率缩放 `[0.25, 0.5, 0.75, 1.0]`、可视化后端、实验名、环境自检按钮
-- 主面板：`st.progress` 进度条 + 已用/剩余/PSNR/状态四个指标 + PSNR 折线图 + 停止（`taskkill /PID /T /F`）/ 打开运行目录 / 打开日志
-- 训练产物：一键调 `scripts/ns-video.py` 出环绕视频（直接嵌在页面里播放）、一键起 `ns-viewer`（localhost:7007）、一键起 TensorBoard（localhost:6006）
+- 架构：`ns-gui.py` 只用标准库 `ThreadingHTTPServer`（没有 Streamlit / 没有前端构建），静态页从 `scripts/gui/` 读；状态来自 `outputs/_runs/*/status.json`，日志取同目录 `train.log` 末 220 行
+- 首页：进度环（`stroke-dashoffset` 过渡）+ 实验/已用/剩余/PSNR 四张卡 + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条）+ canvas PSNR 曲线 + 日志终端；右侧是训练表单与「开始/停止/渲染视频/viewer」
+- **中间产物时间轴**：预览由独立进程 `ns-preview.py` 做——`eval_setup` 加载一次 pipeline，轮询 `nerfstudio_models/*.ckpt` 的 mtime，发现新 checkpoint 就 `pipeline.load_state_dict(state['pipeline'])` 后渲染固定机位，写 `preview/frames/frame_%06d_%d.png` 与 `preview/latest_%d.png`，并把 `{step, ts, files}` 追加进 `preview/index.json`；GUI 每 2.5 s 拉 `/api/preview`，前端只换图片 URL，所以能顺着胶片条看「从噪声到清晰」
+- GUI 启动训练时自动追加 `--extra=--steps-per-save` `--extra=<预览步长>`，让 checkpoint 密度和预览节奏一致（默认 500 步）
+- 停止：GUI 往运行目录写 `stop.flag` → `ns-run.py` 的后台线程轮询到后 `proc.terminate()`（父杀子不受沙箱限制）→ 状态记 `stopped`；`ns-preview.py` 也在每轮循环里检查 `status.json`，训练结束即自行退出，不留占显存的孤儿
+- 预览显存：与训练同卡，额外约 0.5~1 GB；8 GB 卡建议预览分辨率 0.5~0.6，或关掉「训练时实时预览」
 - 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。
 - 为什么连 `get_spiral_path` 也不用：它的 `radius` 是相机局部坐标系下的绝对量（默认 0.1~0.35），而 dataparser 归一化后相机距原点约 1，于是相机只在原地抖一小圈、直接钻进模型内部；`ns-video.py` 现在的做法见下面第 7 条坑。取首帧相机仍是 `eval_dataset.cameras[0:1]`（splatfacto）或 `eval_dataloader.get_camera(0)`（nerfacto）。
 - 新轨迹实测：`--num-frames 24` 渲染 24s，画面是干净的环绕（球居中、地面可见）；改前的 2400 帧视频是镜头贴着球面、地面糊成黑白噪点。
-- 依赖 `streamlit>=1.37`（用了 `@st.fragment(run_every=...)` 做局部轮询），本机装的是 1.65.0
+- 早期版本是 Streamlit（`@st.fragment(run_every=...)` 局部轮询），为了「帅 + 能播中间产物」在 2026-12-01 换成自写 HTTP + 手写深色前端，`streamlit` 依赖已不再需要（`.venv` 里留着不影响）
+
+**新 GUI 调试踩的 6 个坑**
+
+1. **--extra 的写法**：`ns-run.py ... --extra --steps-per-save` 会被 argparse 当成「--extra 缺少参数」。必须写成 `--extra=--steps-per-save` 与 `--extra=500`（等号形式，GUI 拼命令时已按此处理）。
+2. **判断训练是否还活着不能用 tasklist**：受限沙箱里 `tasklist` / `Get-CimInstance` / Python `os.kill` 都会 Access denied。改成「`status.json` 的 mtime 在 8 秒内且 pid 对得上」就算存活；但注意这个信号只反映启动器是否还在写状态，启动器挂了而训练子进程还活着就会显示「训练中（进程已退出）」。
+3. **write_status 的 os.replace 会撞上读端**：Windows 上 `os.replace` 要求目标文件可 FILE_SHARE_DELETE，GUI 每秒读 `status.json` 时偶尔正好打开着它 → PermissionError 直接把启动器打死，训练子进程变孤儿继续占显存（现象：status.json 停在 2520 步、train.log 却写到了 2550）。修法是重试 8 次 + 最后退化为非原子写，绝不因为写状态而中断训练；`ns-preview.py` 写 `index.json` 也加了同样的重试。
+4. **Cameras.rescale_output_resolution 是原地修改、返回 None**（`nerfstudio/cameras/cameras.py:987`）：写 `cam = cam.rescale_output_resolution(...)` 会得到 None，后面渲染报 `must provide camera to gaussian model`（`splatfacto.py:753` 的 assert）。
+5. **写 emoji 会 GBK 炸**：`ns-preview.py` 打印勾号字符抛 UnicodeEncodeError（gbk 无法编码 U+2705），且是在退出时由 rich 的 `_win32_console.write_text` 抛出，看起来像渲染失败。修法：`sys.stdout.reconfigure(encoding=utf-8, errors=replace)` + `nerfstudio.utils.rich_utils.CONSOLE.legacy_windows = False`（直接给 `Console.legacy_windows` 赋 property 会炸构造）。
+6. **预览帧的相对路径**：`index.json` 里存 `frames/xxx.png` 而不是裸文件名，否则前端拼 `?f=xxx.png` 会 404；同一 checkpoint 被重复写入时按 step 去重，胶片条才不会出现重复帧。
 
 **十四个必须知道的新坑**
 

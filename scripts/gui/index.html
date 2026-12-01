@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>NeRF 训练控制台</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<div class="aurora"></div>
+<header class="topbar">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 32 32" fill="none">
+      <defs><linearGradient id="g1" x1="0" y1="0" x2="32" y2="32">
+        <stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#818cf8"/><stop offset="1" stop-color="#c084fc"/>
+      </linearGradient></defs>
+      <path d="M16 2 28 9v14L16 30 4 23V9z" stroke="url(#g1)" stroke-width="1.6" opacity=".9"/>
+      <circle cx="16" cy="16" r="4.2" stroke="url(#g1)" stroke-width="1.6"/>
+      <path d="M16 2v5M16 25v5M4 9l5 3M23 20l5 3M28 9l-5 3M9 20l-5 3" stroke="url(#g1)" stroke-width="1.2" opacity=".55"/>
+    </svg>
+    <div>
+      <h1>NeRF <span>训练控制台</span></h1>
+      <p class="sub">nerfstudio · splatfacto / nerfacto · 实时中间产物</p>
+    </div>
+  </div>
+  <div class="topright">
+    <div class="gpu">
+      <div class="gpu-line"><span id="gpuName">GPU</span><span id="gpuText" class="mono">--</span></div>
+      <div class="bar"><i id="gpuBar"></i></div>
+    </div>
+    <div id="statePill" class="pill idle"><i></i><span>空闲</span></div>
+  </div>
+</header>
+
+<main>
+  <section class="card hero">
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 200 200">
+        <defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#818cf8"/><stop offset="1" stop-color="#c084fc"/>
+        </linearGradient></defs>
+        <circle cx="100" cy="100" r="86" class="ring-bg"/>
+        <circle cx="100" cy="100" r="86" class="ring-fg" id="ringFg"/>
+      </svg>
+      <div class="ring-label">
+        <b id="pct">0.0<span>%</span></b>
+        <em class="mono" id="stepText">step 0 / 0</em>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><label>实验</label><b id="expName" class="clip">--</b><em id="modelTag" class="tag">--</em></div>
+      <div class="stat"><label>已用</label><b id="elapsed" class="mono">--:--</b><em>训练时长</em></div>
+      <div class="stat"><label>剩余</label><b id="eta" class="mono">--:--</b><em>预计</em></div>
+      <div class="stat accent"><label>测试 PSNR</label><b id="psnr" class="mono">--</b><em>越高越清晰</em></div>
+    </div>
+  </section>
+
+  <section class="card preview">
+    <div class="card-head">
+      <h2>实时预览</h2>
+      <div class="head-right">
+        <span class="mono dim" id="previewStep">等待 checkpoint …</span>
+        <span class="dot" id="liveDot"></span>
+      </div>
+    </div>
+    <div class="stage">
+      <img id="imgA" class="shot" alt="" />
+      <img id="imgB" class="shot" alt="" />
+      <div class="empty" id="stageEmpty">
+        <div class="pulse"></div>
+        <p>训练开始后，这里会每 1000 步刷新一次当前渲染</p>
+        <small>checkpoint → 固定视角 → PNG，能看到画面一点点变清晰</small>
+      </div>
+      <div class="stage-foot"><span id="shotLabel" class="mono"></span></div>
+    </div>
+    <div class="strip" id="strip"></div>
+  </section>
+
+  <section class="card curve">
+    <div class="card-head"><h2>PSNR 曲线</h2><span class="mono dim" id="curveHint">每 500 步记录一次</span></div>
+    <canvas id="chart" height="180"></canvas>
+  </section>
+
+  <aside class="card panel">
+    <div class="card-head"><h2>发起训练</h2></div>
+    <div class="field"><label>数据集</label><select id="fData"></select></div>
+    <div class="row2">
+      <div class="field"><label>模型</label><select id="fModel"><option value="splatfacto">splatfacto</option><option value="nerfacto">nerfacto</option></select></div>
+      <div class="field"><label>迭代</label><input id="fIters" type="number" value="30000" min="50" step="500" /></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>分辨率</label><select id="fRes"><option>0.25</option><option>0.5</option><option selected>1.0</option></select></div>
+      <div class="field"><label>预览步长</label><select id="fPrev"><option value="500" selected>500</option><option value="1000">1000</option><option value="2000">2000</option></select></div>
+    </div>
+    <div class="field"><label>实验名</label><input id="fExp" type="text" value="splatfacto-synthetic_tex" /></div>
+    <label class="check"><input id="fAll" type="checkbox" checked /><span>所有图参与训练（推荐）</span></label>
+    <label class="check"><input id="fLive" type="checkbox" checked /><span>训练时实时预览（多占约 0.5~1 GB 显存）</span></label>
+    <button id="btnStart" class="btn primary">▶ 开始训练</button>
+    <div class="row3">
+      <button id="btnStop" class="btn ghost">⏹ 停止</button>
+      <button id="btnVideo" class="btn ghost">🎬 渲染视频</button>
+      <button id="btnViewer" class="btn ghost">🌐 viewer</button>
+    </div>
+    <div class="hint" id="hint">训练在独立进程里跑，关掉这个页面不会中断。</div>
+    <div class="job" id="jobBox" hidden>
+      <div class="job-title"><span id="jobName">渲染视频</span><span class="mono dim" id="jobState"></span></div>
+      <pre id="jobLog"></pre>
+    </div>
+  </aside>
+
+  <section class="card logcard">
+    <div class="card-head">
+      <h2>训练日志</h2>
+      <div class="head-right">
+        <label class="check mini"><input id="fFollow" type="checkbox" checked /><span>跟随</span></label>
+        <span class="mono dim" id="logRun"></span>
+      </div>
+    </div>
+    <pre id="log" class="terminal">(等待训练启动)</pre>
+  </section>
+</main>
+
+<footer>
+  <span class="mono dim">scripts/ns-gui.py · 本地控制台 · 数据不出机器</span>
+  <span class="mono dim" id="clock"></span>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
