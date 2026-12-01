@@ -28,6 +28,7 @@
 | 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
 | 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云四个页签，直接读 `results/*.json` 与 `results/renders/`，不占 GPU（见下方 §5 第二张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
+| 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
 
 > 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
@@ -315,8 +316,9 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | M0 | 环境可用 | 八项自检全绿（`scripts/check-env8.py`）**已达成** |
 | M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 **已达成**（2026-11-29） |
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
-| M3 | 对比实验 | nerfacto vs splatfacto 指标表 |
+| M3 | 对比实验 | nerfacto vs splatfacto 指标表 **已达成**（见「两种表示方式的对照」） |
 | M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份；训练控制台（网页 GUI + 中间产物时间轴）**已完成**（2026-12-02） |
+| M5 | 交互式证据 | 评测区四页签 + 点云查看器 + 代表视角图入库 **已完成**（2026-12-02），PSNR 28.7 与 unseen 13.6 能当场点出来 |
 
 ## Windows 上的坑（都已在文档里写清）
 

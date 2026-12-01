@@ -1021,6 +1021,8 @@ nerfacto 默认的 `ParallelDataManager` 靠 `multiprocess.Queue` 在进程间�
 | scene_a 训练过程录屏 | 现场训练失败时替代"从模糊到清晰" |
 | 对比并排视频 / 截图 | 对比页兜底 |
 | 指标表截图 | 网络/字体异常时兜底 |
+| 评测区 / 点云查看器截图 | GUI 起不来时兜底；`docs/images/gui-eval-2026-12-02.png`、`docs/images/gui-pointcloud-2026-12-02.png` 已在库里 |
+| `results/renders/*/repr/` 的 16 张 JPEG | 演示机无法重跑评测时，直接讲「训练视角 30 dB、中间 12 dB」 |
 | 全套 PPT（含原理图） | 一切电子设备异常时口述也能讲完 |
 
 ---
