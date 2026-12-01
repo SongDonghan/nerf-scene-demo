@@ -175,6 +175,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 - **点云查看器**（点云页签内）：`scripts/export-pointcloud.py` 把 30k checkpoint 的 874,395 个高斯按不透明度过滤、降采样到 30 万点导出成 5.7 MB 二进制，同时用 `data/eval_grid_120` 的解析深度反投影出 239,760 点真值点云，每个预测点带一条「到真值表面最近距离」通道；`scripts/gui/pointcloud.js` 用原生 WebGL1 渲染，拖拽旋转、滚轮缩放、双击复位
 - 四种着色：`真值` 只有球壳与条纹地面；`预测` 是高斯中心的点云（默认只画误差 ≤0.35 m 的 9.8%，其余是漂浮的雾）；`误差` 按距离上色——球顶平均 0.19 m（灰），4 m 外地面平均 1.74 m（砖红），全场 75% 的点误差 >1.5 m。这就是「PSNR 28.70 但几何是雾」的直观证据
+- 跨视角 / 几何的渲染对照图原始尺寸共 197 MB，不入库；仓库里带了 16 张代表视角的 800px JPEG（`results/renders/grid120_30k/repr/`、`results/renders/geometry_30k/repr/`）与 `index.json`（每个方位角的 seen / PSNR / SSIM）：训练视角 az 0° 30.08 dB、中间 63° 只剩 12.2 dB、最好的中间视角 333° 14.67 dB、最差 69° 11.97 dB
 - 点云只在本地生成、不入库：`results/pointcloud_scene/` 下 `pred.bin`、`gt.bin`、`meta.json`（`python scripts/export-pointcloud.py --load-config <config.yml>` 重跑）
 
 ![点云查看器：真值（球壳 + 条纹地面）](docs/images/gui-pointcloud-2026-12-02.png)
