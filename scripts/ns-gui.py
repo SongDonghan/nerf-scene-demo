@@ -71,10 +71,14 @@ def spawn(cmd: list, log: Path | None = None) -> subprocess.Popen:
     )
 
 
-def is_alive(pid) -> bool:
+def is_alive(pid, run_dir: Path | None = None) -> bool:
     """进程存活探测：沙箱里 tasklist / OpenProcess 都会被拒，
-    所以改用「状态文件是否还在被刷新」判断（ns-run 每 0.4 s 写一次 status.json）。"""
-    rd = latest_run_dir()
+    所以改用「状态文件是否还在被刷新」判断（ns-run 每 0.4 s 写一次 status.json）。
+
+    必须传入 run_dir：latest_run_dir() 在切换实验的一瞬间可能指向旧 run，
+    会导致 pid 对不上、预览工作进程永远起不来。
+    """
+    rd = run_dir or latest_run_dir()
     if not rd:
         return False
     try:
@@ -186,7 +190,7 @@ def ensure_preview_worker(run_dir: Path, status: dict) -> None:
     cfg = status.get("config")
     if not cfg or not Path(cfg).exists():
         return
-    if not is_alive(status.get("pid")):
+    if not is_alive(status.get("pid"), run_dir):
         return
     log = run_dir / "preview" / "worker.log"
     WORKERS[name] = spawn(
@@ -367,10 +371,10 @@ class Handler(BaseHTTPRequestHandler):
         deadline = time.time() + 25
         while time.time() < deadline:
             time.sleep(0.5)
-            if not is_alive(pid):
+            if not is_alive(pid, rd):
                 break
 
-        if is_alive(pid):  # 兜底：stop.flag 没被消费（启动器已死），硬杀
+        if is_alive(pid, rd):  # 兜底：stop.flag 没被消费（启动器已死），硬杀
             kill_tree(pid)
         stop_worker(WORKERS.pop(rd.name, None))
         return {"ok": True, "graceful": not is_alive(pid)}
