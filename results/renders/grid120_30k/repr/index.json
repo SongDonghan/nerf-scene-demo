@@ -1,0 +1,85 @@
+{
+  "note": "cross/geometry 评测的代表视角（原图 1280x480 / 1280x960，这里缩到 800px JPEG 便于入库）",
+  "grid": [
+    {
+      "azimuth": 0.0,
+      "seen": true,
+      "psnr": 30.075,
+      "ssim": 0.9467
+    },
+    {
+      "azimuth": 3.0,
+      "seen": false,
+      "psnr": 12.727,
+      "ssim": 0.1614
+    },
+    {
+      "azimuth": 60.0,
+      "seen": true,
+      "psnr": 28.195,
+      "ssim": 0.9157
+    },
+    {
+      "azimuth": 63.0,
+      "seen": false,
+      "psnr": 13.523,
+      "ssim": 0.2149
+    },
+    {
+      "azimuth": 69.0,
+      "seen": false,
+      "psnr": 11.974,
+      "ssim": 0.1456
+    },
+    {
+      "azimuth": 120.0,
+      "seen": true,
+      "psnr": 29.443,
+      "ssim": 0.9109
+    },
+    {
+      "azimuth": 123.0,
+      "seen": false,
+      "psnr": 13.882,
+      "ssim": 0.2685
+    },
+    {
+      "azimuth": 180.0,
+      "seen": true,
+      "psnr": 26.271,
+      "ssim": 0.8957
+    },
+    {
+      "azimuth": 183.0,
+      "seen": false,
+      "psnr": 13.456,
+      "ssim": 0.2735
+    },
+    {
+      "azimuth": 240.0,
+      "seen": true,
+      "psnr": 29.641,
+      "ssim": 0.9175
+    },
+    {
+      "azimuth": 243.0,
+      "seen": false,
+      "psnr": 13.542,
+      "ssim": 0.2837
+    },
+    {
+      "azimuth": 300.0,
+      "seen": true,
+      "psnr": 29.971,
+      "ssim": 0.9166
+    },
+    {
+      "azimuth": 333.0,
+      "seen": false,
+      "psnr": 14.673,
+      "ssim": 0.2395
+    }
+  ],
+  "best_unseen_azimuth": 333.0,
+  "worst_unseen_azimuth": 69.0
+}
