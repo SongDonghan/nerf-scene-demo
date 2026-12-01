@@ -15,6 +15,7 @@
 |---|---|
 | 方案与开发文档 | 已完成，见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（含原理、环境、数据规范、4 周计划、命令手册、演示脚本、风险表） |
 | 研究管线（比较与应用） | 已定稿，见 [docs/RESEARCH.md](docs/RESEARCH.md)（技术选型与排除理由、统一评测协议、实验矩阵 E1–E7、脚本清单、判据、交付物） |
+| 创新点 A/B（已实测） | 见 [docs/INNOVATION.md](docs/INNOVATION.md)：**A 频谱感知评测**已跑通（unseen 只剩 0.022 cycles/px ≈ 45 像素尺度的结构可靠）；**B 主动采集规划器**已完整闭环，但在旋转对称合成场景上三策略无显著差异（诚实结论，见文档 §5.2） |
 | 环境自检（八项） | **8/8 通过**：GPU / MSVC cl / nvcc 12.8 / torch CUDA / tinycudann / ns-train / COLMAP / ffmpeg |
 | nerfstudio 原生链 | **可训练**：nerfacc CUDA 扩展已编译并 GPU 验证、gsplat 可 import、tiny-cuda-nn 自建 wheel 且 GPU 前向反向通过、`ns-train --help` 正常 |
 | 自研 mininerf | **已跑通**：纯 PyTorch NeRF，零编译零下载，能训练并渲染环绕视频 |
@@ -195,11 +196,34 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 结论：本机 8 GB 卡上，**演示用 splatfacto**（又快又准）。**nerfacto 已弃用**——整图评测连跑两次都在第 35~40 分钟被打断（单张 60~80 秒），训练也要 34 分钟才到 17.4；它的数字留在文档里，只用于讲"连续场表示 vs 显式高斯基元"的时间/质量 trade-off。复现命令与踩坑见 [DEVELOPMENT.md 8.4](docs/DEVELOPMENT.md)。
 
+### 创新点实测（2026-12-01）
+
+**A 频谱感知评测**：把 splatfacto 30k 在 120 视角网格上的 PSNR 按八度带拆开（带内 PSNR 按该带能量归一）。
+
+| | seen 30 视角 | unseen 90 视角 | ceiling（最近训练图）|
+|---|---|---|---|
+| 全频 PSNR | 28.57 | 13.62 | — |
+| BL-PSNR（能量加权）| 28.38 | **9.13** | 12.97 |
+| f_eff20（能分辨到多细）| 0.500（Nyquist）| **0.022 cycles/px** | 0.059 |
+
+unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量），只有 < 0.0156 cycles/px 那一带还剩 9.99 dB ⇒ **未观测方向上只有约 45 像素以上的结构是可靠的**，「13.6 dB」不是模型崩了，而是这套高频纹理场景的跨视角评测本来就这个量级。
+
+**B 主动采集规划器**：从 6 张挤在 60° 弧内的 seed 出发，三种策略各补 4 张、各训 7000 迭代：
+
+| 策略 | 最大角空缺 | unseen PSNR | unseen SSIM |
+|---|---|---|---|
+| G-Gap（几何空隙）| 75.0° | 12.02 ± 1.14 | 0.154 |
+| Random | 78.0° | 11.91 ± 0.98 | 0.141 |
+| O-Gap（oracle 上界）| 87.0° | 11.93 ± 0.91 | 0.132 |
+
+差异 0.11 dB，落在噪声内 —— **判据「规划比随机高 ≥1 dB」未达成**。但 SSIM 与最大角空缺严格单调（75°→0.154、78°→0.141、87°→0.132），说明覆盖均匀性对结构一致性有方向一致但量级很小的作用。原因是这个场景**旋转对称**：6 张 seed 已经把球体几何定死，新视角带来的都是同分布的高频细节。要让 B 成立，需要真实桌面场景或带遮挡的合成场景（详见 [INNOVATION §5.3](docs/INNOVATION.md)）。
+
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：目标、原理、本机实测配置、Windows 安装实录、数据规范、4 周计划、命令手册、演示脚本、风险表 |
+| [docs/INNOVATION.md](docs/INNOVATION.md) | 创新点：频谱感知评测（A）与主动采集规划器（B）——问题、定义、接口、实验协议、判据、风险、实测回填 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 研究管线：比较矩阵框架、技术选型与排除理由、统一评测协议（120 视角网格 / 指标口径 / 坐标一致性）、实验 E1–E7、脚本清单与判据、成本预算、交付物与章节映射、风险备选 |
 | `src/mininerf/` | 自研纯 PyTorch NeRF（dataset / model / train / render） |
 | `scripts/` | 环境搭建、CUDA 扩展编译、合成数据、COLMAP 预处理、一键训练、自检 |
@@ -219,6 +243,10 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 | 视频渲染（支持 splatfacto；`--mode path` 沿训练序列 / `orbit` 绕圈 / `spiral` 原版） | `scripts/ns-video.py` |
 | 采集覆盖诊断（能不能绕 360°，先跑这个） | `scripts/check-coverage.py` |
 | 覆盖度曲线 E2（6/10/15/20/25/30 视角各训一遍并评测） | `scripts/research-run-e2.ps1` |
+| 生成 120 视角评测网格（3° 步长，与训练集同源） | `scripts/research-evalgrid.py` |
+| 跨视角评测（seen/unseen + ceiling 基线 + 存对比图） | `scripts/research-cross-eval.py` |
+| 频谱感知评测（把 PSNR 拆成结构/细节，带 ceiling 曲线） | `scripts/research-spectral.py` |
+| 主动采集规划（gap/random/oracle，直接写成可训练数据集） | `scripts/research-active-capture.py` |
 | nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
 | 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
 | 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |
