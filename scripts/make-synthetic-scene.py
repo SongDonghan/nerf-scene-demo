@@ -35,18 +35,27 @@ def speckle(p, freq=45.0):
     return v - np.floor(v)
 
 
-def fbm(p, seed=0.0):
+# 纹理档位：rich = 原版 45/25 高频（SIFT 好用，但像素级 PSNR 对这种纹理会“失明”，
+# 见 docs/RESEARCH.md §2.4「纹理混叠天花板」）；smooth = 低频纹理，跨视角 PSNR 才有区分度。
+TEXTURES = {
+    "rich": {"speckle": 45.0, "sphere_speckle": 25.0, "octaves": (3.0, 7.0, 15.0, 31.0)},
+    "smooth": {"speckle": 6.0, "sphere_speckle": 5.0, "octaves": (1.5, 3.0, 6.0)},
+}
+
+
+def fbm(p, seed=0.0, octaves=(3.0, 7.0, 15.0, 31.0)):
     """Cheap multi-octave sine noise -> high-frequency texture SIFT can lock onto."""
     v = np.zeros(len(p))
     amp = 0.5
-    for k, freq in enumerate((3.0, 7.0, 15.0, 31.0)):
+    for k, freq in enumerate(octaves):
         v += amp * np.sin(p[:, 0] * freq * 1.7 + p[:, 1] * freq * 1.1 + p[:, 2] * freq * 0.9 + seed + k)
         amp *= 0.5
     return v
 
 
-def render(w, h, focal, c2w, light_dir):
+def render(w, h, focal, c2w, light_dir, texture="rich"):
     """Ray cast a checker sphere on a checker floor with a gradient sky."""
+    tex_profile = TEXTURES.get(texture, TEXTURES["rich"])
     ys, xs = np.meshgrid(np.arange(h), np.arange(w), indexing="ij")
     dirs_cam = np.stack([(xs - w / 2 + 0.5) / focal, (ys - h / 2 + 0.5) / focal, -np.ones_like(xs, dtype=np.float64)], -1)
     dirs = dirs_cam.reshape(-1, 3) @ c2w[:3, :3].T
@@ -65,8 +74,8 @@ def render(w, h, focal, c2w, light_dir):
     point = origin + dirs * np.where(valid, t_plane, 0.0)[:, None]
     checker = ((np.floor(point[:, 0]) + np.floor(point[:, 2])) % 2)[:, None]
     floor_color = np.where(checker > 0, np.array([[0.72, 0.72, 0.74]]), np.array([[0.35, 0.36, 0.40]]))
-    tex = fbm(point, 1.3)[:, None]
-    floor_color = floor_color * (0.55 + 0.9 * tex) * (0.5 + 0.9 * speckle(point)[:, None])
+    tex = fbm(point, 1.3, tex_profile["octaves"])[:, None]
+    floor_color = floor_color * (0.55 + 0.9 * tex) * (0.5 + 0.9 * speckle(point, tex_profile["speckle"])[:, None])
     shade = 0.55 + 0.45 * np.clip(-dirs[:, 1], 0, 1)[:, None]
     color = np.where(valid[:, None], floor_color * shade, color)
     hit |= valid
@@ -82,7 +91,7 @@ def render(w, h, focal, c2w, light_dir):
     lam = np.clip(normal @ (np.asarray(light_dir, dtype=np.float64) / np.linalg.norm(light_dir)), 0, 1)
     band = ((np.floor((np.arctan2(normal[:, 2], normal[:, 0]) / (2 * math.pi) + 0.5) * 12)) % 2)[:, None]
     base = np.where(band > 0, np.array([[0.95, 0.55, 0.25]]), np.array([[0.20, 0.55, 0.90]]))
-    tex_s = fbm(normal * 2.0, 4.1)[:, None] * (0.4 + 1.2 * speckle(normal * 6.0, 25.0)[:, None])
+    tex_s = fbm(normal * 2.0, 4.1, tex_profile["octaves"])[:, None] * (0.4 + 1.2 * speckle(normal * 6.0, tex_profile["sphere_speckle"])[:, None])
     sphere_color = base * (0.25 + 0.85 * lam[:, None]) * (0.7 + 0.7 * tex_s) + 0.12 * np.clip(normal[:, 1], 0, 1)[:, None]
     color = np.where(ok[:, None], sphere_color, color)
     return (color.reshape(h, w, 3).clip(0, 1) * 255).astype(np.uint8)
@@ -96,6 +105,7 @@ def main():
     p.add_argument("--height", type=int, default=240)
     p.add_argument("--radius", type=float, default=3.2)
     p.add_argument("--elevation", type=float, default=0.45)
+    p.add_argument("--texture", choices=sorted(TEXTURES), default="rich", help="rich=高频纹理（原版）；smooth=低频纹理（跨视角 PSNR 有区分度）")
     args = p.parse_args()
 
     out = Path(args.out)
@@ -107,7 +117,7 @@ def main():
         angle = 2 * math.pi * i / args.frames
         pos = np.array([args.radius * math.cos(angle), args.radius * math.sin(args.elevation), args.radius * math.sin(angle)])
         c2w = look_at(pos, (0.0, -0.15, 0.0))
-        img = render(args.width, args.height, focal, c2w, light)
+        img = render(args.width, args.height, focal, c2w, light, texture=args.texture)
         rel = "images/frame_" + str(i).zfill(3) + ".png"
         Image.fromarray(img).save(out / rel)
         frames.append({"file_path": rel, "transform_matrix": c2w.tolist()})

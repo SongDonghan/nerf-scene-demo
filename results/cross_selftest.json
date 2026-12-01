@@ -1,0 +1,265 @@
+{
+  "load_config": "D:\\Document\\Github\\nerf-scene-demo\\outputs\\ns\\synth-tex-30k-all\\splatfacto\\2026-11-29_173400\\config.yml",
+  "checkpoint_step": 29999,
+  "eval_data": "D:\\Document\\Github\\nerf-scene-demo\\data\\synthetic_tex",
+  "train_data": "D:\\Document\\Github\\nerf-scene-demo\\data\\synthetic_tex",
+  "train_meta": null,
+  "transform_scale": 0.3124999953433872,
+  "summary": {
+    "n": 30,
+    "psnr": 28.7044,
+    "psnr_std": 1.3805,
+    "ssim": 0.9149,
+    "ssim_std": 0.0125
+  },
+  "summary_seen": {
+    "n": 30,
+    "psnr": 28.7044,
+    "psnr_std": 1.3805,
+    "ssim": 0.9149,
+    "ssim_std": 0.0125
+  },
+  "summary_unseen": {},
+  "views": [
+    {
+      "index": 0,
+      "file": "frame_000.png",
+      "azimuth": 0.0,
+      "seen": true,
+      "psnr": 30.075,
+      "ssim": 0.9467
+    },
+    {
+      "index": 1,
+      "file": "frame_001.png",
+      "azimuth": 12.0,
+      "seen": true,
+      "psnr": 27.465,
+      "ssim": 0.9122
+    },
+    {
+      "index": 2,
+      "file": "frame_002.png",
+      "azimuth": 24.0,
+      "seen": true,
+      "psnr": 26.449,
+      "ssim": 0.9018
+    },
+    {
+      "index": 3,
+      "file": "frame_003.png",
+      "azimuth": 36.0,
+      "seen": true,
+      "psnr": 25.34,
+      "ssim": 0.8953
+    },
+    {
+      "index": 4,
+      "file": "frame_004.png",
+      "azimuth": 48.0,
+      "seen": true,
+      "psnr": 27.329,
+      "ssim": 0.9065
+    },
+    {
+      "index": 5,
+      "file": "frame_005.png",
+      "azimuth": 60.0,
+      "seen": true,
+      "psnr": 28.195,
+      "ssim": 0.9157
+    },
+    {
+      "index": 6,
+      "file": "frame_006.png",
+      "azimuth": 72.0,
+      "seen": true,
+      "psnr": 29.448,
+      "ssim": 0.9393
+    },
+    {
+      "index": 7,
+      "file": "frame_007.png",
+      "azimuth": 84.0,
+      "seen": true,
+      "psnr": 28.372,
+      "ssim": 0.9115
+    },
+    {
+      "index": 8,
+      "file": "frame_008.png",
+      "azimuth": 96.0,
+      "seen": true,
+      "psnr": 29.612,
+      "ssim": 0.9123
+    },
+    {
+      "index": 9,
+      "file": "frame_009.png",
+      "azimuth": 108.0,
+      "seen": true,
+      "psnr": 28.923,
+      "ssim": 0.9047
+    },
+    {
+      "index": 10,
+      "file": "frame_010.png",
+      "azimuth": 120.0,
+      "seen": true,
+      "psnr": 29.443,
+      "ssim": 0.9109
+    },
+    {
+      "index": 11,
+      "file": "frame_011.png",
+      "azimuth": 132.0,
+      "seen": true,
+      "psnr": 30.053,
+      "ssim": 0.9144
+    },
+    {
+      "index": 12,
+      "file": "frame_012.png",
+      "azimuth": 144.0,
+      "seen": true,
+      "psnr": 29.54,
+      "ssim": 0.9095
+    },
+    {
+      "index": 13,
+      "file": "frame_013.png",
+      "azimuth": 156.0,
+      "seen": true,
+      "psnr": 29.442,
+      "ssim": 0.908
+    },
+    {
+      "index": 14,
+      "file": "frame_014.png",
+      "azimuth": 168.0,
+      "seen": true,
+      "psnr": 27.0,
+      "ssim": 0.9039
+    },
+    {
+      "index": 15,
+      "file": "frame_015.png",
+      "azimuth": 180.0,
+      "seen": true,
+      "psnr": 26.367,
+      "ssim": 0.8993
+    },
+    {
+      "index": 16,
+      "file": "frame_016.png",
+      "azimuth": 192.0,
+      "seen": true,
+      "psnr": 26.446,
+      "ssim": 0.9041
+    },
+    {
+      "index": 17,
+      "file": "frame_017.png",
+      "azimuth": 204.0,
+      "seen": true,
+      "psnr": 27.783,
+      "ssim": 0.9054
+    },
+    {
+      "index": 18,
+      "file": "frame_018.png",
+      "azimuth": 216.0,
+      "seen": true,
+      "psnr": 28.17,
+      "ssim": 0.9104
+    },
+    {
+      "index": 19,
+      "file": "frame_019.png",
+      "azimuth": 228.0,
+      "seen": true,
+      "psnr": 29.008,
+      "ssim": 0.9224
+    },
+    {
+      "index": 20,
+      "file": "frame_020.png",
+      "azimuth": 240.0,
+      "seen": true,
+      "psnr": 29.641,
+      "ssim": 0.9175
+    },
+    {
+      "index": 21,
+      "file": "frame_021.png",
+      "azimuth": 252.0,
+      "seen": true,
+      "psnr": 28.154,
+      "ssim": 0.9096
+    },
+    {
+      "index": 22,
+      "file": "frame_022.png",
+      "azimuth": 264.0,
+      "seen": true,
+      "psnr": 28.967,
+      "ssim": 0.9092
+    },
+    {
+      "index": 23,
+      "file": "frame_023.png",
+      "azimuth": 276.0,
+      "seen": true,
+      "psnr": 29.926,
+      "ssim": 0.9143
+    },
+    {
+      "index": 24,
+      "file": "frame_024.png",
+      "azimuth": 288.0,
+      "seen": true,
+      "psnr": 30.317,
+      "ssim": 0.9174
+    },
+    {
+      "index": 25,
+      "file": "frame_025.png",
+      "azimuth": 300.0,
+      "seen": true,
+      "psnr": 29.971,
+      "ssim": 0.9166
+    },
+    {
+      "index": 26,
+      "file": "frame_026.png",
+      "azimuth": 312.0,
+      "seen": true,
+      "psnr": 29.887,
+      "ssim": 0.9271
+    },
+    {
+      "index": 27,
+      "file": "frame_027.png",
+      "azimuth": 324.0,
+      "seen": true,
+      "psnr": 30.474,
+      "ssim": 0.9364
+    },
+    {
+      "index": 28,
+      "file": "frame_028.png",
+      "azimuth": 336.0,
+      "seen": true,
+      "psnr": 29.419,
+      "ssim": 0.9234
+    },
+    {
+      "index": 29,
+      "file": "frame_029.png",
+      "azimuth": 348.0,
+      "seen": true,
+      "psnr": 29.917,
+      "ssim": 0.9409
+    }
+  ]
+}
