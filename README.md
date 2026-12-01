@@ -14,14 +14,16 @@
 | 环节 | 状态 |
 |---|---|
 | 方案与开发文档 | 已完成，见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（含原理、环境、数据规范、4 周计划、命令手册、演示脚本、风险表） |
+| 研究管线（比较与应用） | 已定稿，见 [docs/RESEARCH.md](docs/RESEARCH.md)（技术选型与排除理由、统一评测协议、实验矩阵 E1–E7、脚本清单、判据、交付物） |
 | 环境自检（八项） | **8/8 通过**：GPU / MSVC cl / nvcc 12.8 / torch CUDA / tinycudann / ns-train / COLMAP / ffmpeg |
 | nerfstudio 原生链 | **可训练**：nerfacc CUDA 扩展已编译并 GPU 验证、gsplat 可 import、tiny-cuda-nn 自建 wheel 且 GPU 前向反向通过、`ns-train --help` 正常 |
 | 自研 mininerf | **已跑通**：纯 PyTorch NeRF，零编译零下载，能训练并渲染环绕视频 |
 | 照片 → 位姿 | **已跑通**：`ns-process-data` + COLMAP 4.2.1（参数垫片见下） |
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
+| 训练成本（实测） | splatfacto：7k 迭代 **4 分钟**（640×480 / 30 视角，实测 36 ms/iter），30k ≈ 20 分钟；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 
-> 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。nerfacto 默认是 tcnn 编码 + torch MLP，不受影响；只有 `--pipeline.model.implementation=cutlass_fp16` 这条不可用。
+> 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
 ## 三条可选路线
 
@@ -58,17 +60,23 @@ powershell -ExecutionPolicy Bypass -File scripts\process-photos.ps1 -Images D:\n
 powershell -ExecutionPolicy Bypass -File scripts\run-demo.ps1 -Data data\scene -Out outputs\scene -Render
 ~~~
 
-### 3) nerfstudio 原生训练（nerfacto / splatfacto）
+### 3) nerfstudio 原生训练（主推 splatfacto）
 
 ~~~powershell
 # COLMAP 4.2.1 的参数名与 nerfstudio 预期不一致，必须先挂垫片
 $env:PATH = "D:\Document\Github\nerf-scene-demo\tools\colmap-shim;$env:PATH"
 $env:PYTHONUTF8 = "1"
 
-.venv\Scripts\ns-train.exe nerfacto --data data\synthetic_tex_ns --max-num-iterations 20000
-.venv\Scripts\ns-train.exe splatfacto --data data\synthetic_tex_ns --max-num-iterations 7000
+.venv\Scripts\ns-train.exe splatfacto --data data\synthetic_tex_ns --max-num-iterations 7000 nerfstudio-data --eval-mode all
+# nerfacto 已弃用（7000 迭代 34 分钟，PSNR 仍只有 17.4），仅作原理对照时用，见文末「结果与指标」
 .venv\Scripts\ns-viewer.exe --load-config outputs\...\config.yml
 ~~~
+
+> **实测耗时，别按官方 README 估（本机 RTX 5060 Laptop 8GB，命令与数据见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md)）**
+> - nerfacto：**2.49 秒/迭代**（4096 rays，torch MLP）→ 20000 迭代约 **14 小时**；官方默认 30000 迭代约 **21 小时** —— 本机已弃用，理由见下面「两种表示方式的对照」
+> - splatfacto：**0.036 秒/迭代**（640×480 / 30 视角 / `num_downscales 0`，实测 7000 迭代 4 分 06 秒）→ 30000 迭代约 **20 分钟**；`bench-splatfacto.py` 给的 0.242 秒/迭代含启动与每 100 步 eval 开销，当作上限看
+> - 峰值显存：nerfacto 4096 rays 2.17 GB / 8192 rays 4.01 GB（顶满 8GB 卡）；splatfacto res-scale 1.0 3.19 GB
+> - **训练前先关浏览器**：实测桌面程序空闲就占 6.6GB / 8.2GB，不关会直接 OOM 或整机卡顿
 
 ### 4) 3DGS 对照（零编译）
 
@@ -76,13 +84,65 @@ $env:PYTHONUTF8 = "1"
 tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 ~~~
 
+### 5) 训练控制台（进度条 + 网页 GUI）
+
+不想记命令行就用这个：开一个本地网页，点几下开始训练，实时看进度条与 PSNR 曲线。
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
+# 然后浏览器打开 http://localhost:8501
+~~~
+
+- 侧栏选数据集 / 模型 / 迭代数 / 分辨率缩放，点「开始训练」；主面板显示进度条、已用/剩余时间、PSNR 曲线
+- 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`：ns-render spiral 不支持 splatfacto 的 FullImageDatamanager，且它自带的螺旋轨迹半径太小会把镜头送进模型里，详见下面第 11 条）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
+- 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
+- 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
+- 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`
+
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
+
+## 结果与指标（本机实测，2026-11-29）
+
+样例数据 `data/synthetic_tex`（30 张 640×480 合成图：蓝橙条纹球 + 黑白格地面）。`splatfacto` 全帧参与、`num_downscales 0`、`--all-frames`：
+
+| 迭代数 | 耗时 | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---|---|---|---|
+| 7000 | 4 分 06 秒 | 23.98 | 0.816 | 0.211 |
+| **30000** | **17.3 分钟**（1037 秒） | **28.70** | **0.917** | **0.082** |
+
+指标来源：`scripts/ns-tool.py eval` → `outputs/eval-synth-tex-all7k.json` / `outputs/eval-synth-tex-30k.json`（30 张整图 640×480）。
+30k 的 checkpoint 在 `outputs/ns/synth-tex-30k-all/splatfacto/2026-11-29_173400/`，高斯数随迭代增长（7k 时 673k）。
+实时漫游：viewer `512×395px` 实时出图（`scripts/ns-tool.py viewer` → localhost:7007）。
+
+![viewer 实时漫游：蓝橙条纹球与训练相机视锥](docs/images/viewer-2026-11-29.png)
+
+视频：`renders/synth-tex-30k-sweep.mp4`（240 帧 / 8 秒 / 640×480 / 6.2 MB），沿训练相机序列插值，逐帧干净。
+
+> **别对这组数据用「绕圈」**：`data/synthetic_tex` 的 30 台相机方位角只覆盖 23.5°~156.5°（**空缺 227°**），是扫掠式采集而不是环拍。绕 360° 会穿过没有训练视角的扇区，渲出来就是「球被切开 + 黑条纹拖影」。`scripts/ns-video.py` 现在默认 `--mode path`（沿训练序列插值）；想确认自己的数据能不能绕圈，先跑 `scripts/check-coverage.py <数据集>`，覆盖 ≥320° 才用 `--mode orbit`。
+
+### 两种表示方式的对照（M3，2026-11-29）
+
+同一个数据集、同一套位姿、30 张全参与训练，只换"表示方式"，各跑 7000 迭代：
+
+| | nerfacto（连续场 + tcnn 哈希编码） | splatfacto（3D 高斯） |
+|---|---|---|
+| 训练耗时 | 34.00 分钟（0.291 s/iter） | **2.48 分钟**（0.021 s/iter） |
+| 峰值显存 | 2.75 GB | **0.96 GB** |
+| PSNR（6 图子集 @320×240，同口径） | 17.39 | **21.46** |
+| SSIM（同上） | 0.345 | **0.742** |
+| 整图 30 张 @640×480 | >35 分钟没跑完 | **PSNR 23.98 / SSIM 0.816 / LPIPS 0.211** |
+| 观感 | 轮廓正确但整体偏糊，7000 迭代远未收敛 | 条纹锐利、地面格纹清晰 |
+
+![同一视角上下对照：上 nerfacto-7k，下 splatfacto-7k](docs/images/compare-nerfacto-splatfacto.png)
+
+结论：本机 8 GB 卡上，**演示用 splatfacto**（又快又准）。**nerfacto 已弃用**——整图评测连跑两次都在第 35~40 分钟被打断（单张 60~80 秒），训练也要 34 分钟才到 17.4；它的数字留在文档里，只用于讲"连续场表示 vs 显式高斯基元"的时间/质量 trade-off。复现命令与踩坑见 [DEVELOPMENT.md 8.4](docs/DEVELOPMENT.md)。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：目标、原理、本机实测配置、Windows 安装实录、数据规范、4 周计划、命令手册、演示脚本、风险表 |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | 研究管线：比较矩阵框架、技术选型与排除理由、统一评测协议（120 视角网格 / 指标口径 / 坐标一致性）、实验 E1–E7、脚本清单与判据、成本预算、交付物与章节映射、风险备选 |
 | `src/mininerf/` | 自研纯 PyTorch NeRF（dataset / model / train / render） |
 | `scripts/` | 环境搭建、CUDA 扩展编译、合成数据、COLMAP 预处理、一键训练、自检 |
 | `tools/` | 本地二进制与工具链（不入库）：`colmap/`、`colmap-shim/`、`brush/`、`cuda-12.8/`、`VS2022/` |
@@ -95,8 +155,21 @@ tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 | 扩展是否可用 | `scripts/check-exts.py`、`scripts/test-tcnn.py` |
 | 生成合成场景 | `scripts/make-synthetic-scene.py` |
 | 照片 / 视频 → 位姿 | `scripts/process-photos.ps1` |
-| 一键训练 + 环绕视频 | `scripts/run-demo.ps1` |
-| 训练速度基准 | `scripts/bench-speed.py` |
+| 一键训练 + 环绕视频（mininerf） | `scripts/run-demo.ps1` |
+| nerfstudio 训练 + 进度条 | `scripts/ns-run.py` |
+| 训练控制台（网页 GUI） | `scripts/start-gui.ps1` → `scripts/ns-gui.py` |
+| 视频渲染（支持 splatfacto；`--mode path` 沿训练序列 / `orbit` 绕圈 / `spiral` 原版） | `scripts/ns-video.py` |
+| 采集覆盖诊断（能不能绕 360°，先跑这个） | `scripts/check-coverage.py` |
+| nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
+| 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
+| 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |
+| 快速子集指标（30 张里取 N 张，比官方整图 eval 快一个数量级） | `scripts/ns-eval-quick.py` |
+| 同视角并排对比图（nerfacto / splatfacto） | `scripts/compare-models.py` |
+| 渲染质量诊断（训练相机 / eval 相机对比） | `scripts/diag-render-cams.py` |
+| 训练速度基准（mininerf） | `scripts/bench-speed.py` |
+| 显存/速度基准（nerfacto 模型侧） | `scripts/bench-nerfacto.py` |
+| 显存/速度基准（splatfacto 真实训练） | `scripts/bench-splatfacto.py` |
+| 任意命令的显存峰值采样 | `scripts/measure-vram.py` |
 | 编译 nerfacc / gsplat / tcnn | `scripts/build-nerfacc-manual.bat`、`build-gsplat.bat`、`build-tcnn.bat` |
 | 组装 CUDA 12.8 + 补头文件 | `scripts/assemble-cuda128.py`、`download-cuda-redist.py`、`graft-*.py`、`get-nvrtc.py` |
 
@@ -105,7 +178,7 @@ tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 | 里程碑 | 目标 | 验收物 |
 |---|---|---|
 | M0 | 环境可用 | 八项自检全绿（`scripts/check-env8.py`）**已达成** |
-| M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 |
+| M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 **已达成**（2026-11-29） |
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
 | M3 | 对比实验 | nerfacto vs splatfacto 指标表 |
 | M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份 |
@@ -118,6 +191,14 @@ tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 4. **COLMAP 4.x 参数改名** → `tools/colmap-shim/colmap.cmd` 把 `--SiftExtraction.*` 映射到 `--FeatureExtraction.*`。
 5. **Windows 控制台 GBK** → 训练前设 `PYTHONUTF8=1`，否则 emoji 日志会 `UnicodeEncodeError`。
 6. **pip 的 Windows 轮子不带 .lib** → 只抽 CUDA 头文件，链接只需要 `cudart.lib` / `nvrtc.lib`。
+7. **torch 默认往 `C:\Users\<你>\.cache\torch` 下权重**（splatfacto 的 LPIPS 要下 AlexNet）→ 受限账户写不进去，`ns-run.py` 已把 `TORCH_HOME` / `HF_HOME` 重定向到 `tools\cache\`。
+8. **nerfacto 依赖多进程命名管道** → 在某些受沙箱/受限令牌约束的终端里会 `PermissionError: [WinError 5]`；换 `splatfacto`（单进程读图）或在普通 PowerShell 窗口里跑即可。
+9. **CUDA_HOME 会被两处悄悄改写** → ①用户环境变量里 `CUDA_HOME` 指向 `C:\Program Files\...\v12.8`（带空格，nvcc 路径一空格就编不了）②`vcvars64.bat` 会按注册表探测系统 CUDA 再覆盖一次 ③`sitecustomize` 比 `prepare_env` 更早导入 torch，`cpp_extension.CUDA_HOME` 已被固化。`ns-run.py` 现在三处都强制改回 `tools\cuda-12.8`。
+10. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`** → nerfstudio 1.1.5 的 checkpoint 会加载失败（`Unsupported global: numpy...`）。已在 `sitecustomize.py` 里把默认值改回 `False`，所有 `ns-render` / `ns-eval` 才能用。
+11. **环绕视频不能直接用 `ns-render spiral`**，有两个独立原因：①`render.py:673` 的 `assert isinstance(datamanager, ...)` 只允许 Vanilla/Parallel/RandomCameras，splatfacto 的 `FullImageDatamanager` 直接 `AssertionError`；②`nerfstudio/cameras/camera_paths.py:55` 的 `get_spiral_path(radius=...)` 里半径是**相机局部坐标系下的绝对量**（默认 0.1~0.35），对归一化后的场景（相机距原点约 1）太小，相机只会在原地抖一小圈、直接钻进模型内部（渲染出来是球体占满画面、地面糊成黑白噪点）；它还把 `camera_to_worlds[0,:3,2]`（相机 +z，实际朝后）当 up 轴。→ `scripts/ns-video.py` 改成自研环绕轨迹：目标点取所有训练相机朝向射线的最小二乘交点，轨迹平面取相机中心点云的拟合平面，半径/高度取训练相机的平均值（`--radius 0` 即自动），再逐帧 `pipeline.model.get_outputs_for_camera` + ffmpeg 编码。
+12. **tiny-cuda-nn 没有融合 MLP** → `nerfstudio/models/nerfacto.py:125` 默认 `implementation: "tcnn"`，走到 `nerfstudio/field_components/mlp.py:252` 的 `tcnn.NetworkWithInputEncoding` 就抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`。`scripts/ns-run.py` 已自动给 nerfacto 系列补 `--pipeline.model.implementation torch`，手写 `ns-train` 时要自己加（`splatfacto` 不受影响）。
+13. **3DGS 的 eval PSNR 会低得吓人，不代表重建坏了** → 本机 `data/synthetic_tex` 训练到 30k 迭代：TensorBoard 里 `Train Metrics Dict/psnr` = **30.97**，但 `Eval Images Metrics/psnr` 只有 **13.33**（held-out 的 3 张图完全没被覆盖，高斯在无约束方向长出大团噪声）。判断重建好坏要看**训练视角渲染 + 环绕视频**，不要只看 eval 指标；`scripts/diag-render-cams.py` 会把训练/评测相机的渲染图都存下来做对照。更要紧的是这些 held-out 图会在环绕视频里留下**空洞扇区**：本机 `eval_mode: fraction`（`train_split_fraction` 默认 0.9）挖掉的是索引 0/10/20，正好是 0°/120°/240°，渲染到那儿球会被切开、糊成黑条纹。重训时把 dataparser 子命令放到命令最后并加 `--eval-mode all`（`ns-train splatfacto --data ... nerfstudio-data --eval-mode all`；`nerfstudio/data/dataparsers/nerfstudio_dataparser.py:62`，:215 走 `get_train_eval_split_all`，所有图都参与训练）即可消除——注意写成 `--pipeline.datamanager.dataparser.eval-mode all` 会被 tyro 判为 Unrecognized options，因为 dataparser 在 CLI 上是**位置子命令**；`scripts/ns-video.py` 现在会先打印覆盖检查（本机实测 240 帧里 21 帧离最近训练相机超过 6°、最差 12°）；用 `scripts/ns-run.py --all-frames` 也可以，它会在命令末尾替你补上这个子命令——实测重训 7000 迭代（640×480、30 图）只花 **4 分 06 秒**，重渲的环绕视频抽帧全干净。但**更根本的一条**：本数据集采集本身就是扫掠（方位角 23.5°~156.5°、空缺 227°），所以 30k 全帧重训后绕圈到末段依然会切球；这类数据请用 `scripts/ns-video.py --mode path`（默认值，沿训练相机序列插值），先跑 `scripts/check-coverage.py data\synthetic_tex` 看覆盖再决定要不要绕圈。
+14. **直接跑 `ns-eval.exe` / `ns-viewer.exe` 会绕开环境准备** → 这些 `.exe` 不走 `scripts/ns-run.py` 的 `prepare_env()`，于是 `TORCH_EXTENSIONS_DIR` 退回 `C:\Users\<你>\AppData\Local\torch_extensions`（gsplat 发现没有现成 kernel 就重新编译，并在 `gsplat/cuda/_backend.py:125` 的 `shutil.rmtree(build_dir)` 撞 `PermissionError: [WinError 5]`），`CUDA_HOME` 也会退回系统路径。→ 统一改用 `python scripts\ns-tool.py {eval|viewer|render|export|process-data} ...`，它会先 `prepare_env()` 再调用同一个 `nerfstudio` 入口（`[jit] cached (gsplat_cuda.pyd), skip rebuild` 会正常命中）。
 
 ## 许可协议
 

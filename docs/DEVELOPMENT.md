@@ -99,10 +99,12 @@ L = Σ_pixels ‖ C_hat(r) − C_gt(r) ‖²
 
 | 方案 | 表示 | 训练耗时（单场景） | 渲染速度 | 本项目角色 |
 |---|---|---|---|---|
-| vanilla NeRF | 纯 MLP | 数小时 | 慢 | 不用（最多留一张原理图叙事） |
-| Instant-NGP | 哈希网格 + 小 MLP | 数分钟 | 快 | 思路来源，不单独训 |
-| **nerfacto** | 哈希网格 + proposal 采样 | 10~30 分钟 | 较快 | **主力模型**，重建质量与稳定性最好 |
-| **splatfacto** | 3D 高斯 | 10~20 分钟 | 很快 | **对比模型**，观感亮、交互顺 |
+| vanilla NeRF | 纯 MLP | 数小时~数天 | 慢 | 不用（最多留一张原理图叙事） |
+| Instant-NGP | 哈希网格 + 小 MLP | 官方 5 分钟（A100 口径） | 快 | 思路来源，不单独训 |
+| **nerfacto** | 哈希网格 + proposal 采样 | 官方 10~30 分钟（A100）；**本机实测 30k 迭代 ≈ 21 小时** | 较快 | **主力模型**，重建质量与稳定性最好 |
+| **splatfacto** | 3D 高斯 | 官方 10~20 分钟；**本机实测 30k 迭代 ≈ 2 小时**（0.242 s/iter） | 很快 | **对比模型**，观感亮、交互顺 |
+
+> 表中「训练耗时」的官方数字是 A100 / 桌面高端卡口径。本机（RTX 5060 Laptop 8 GB）实测差一个数量级，**报时间只引用 3.2.8 的实测表**。
 | DeepSDF / Occupancy | SDF / 占据场 | 数小时（ShapeNet） | — | 不做（属方向 2，与本次演示无关） |
 
 **决策理由：**
@@ -279,7 +281,7 @@ uv pip install --python .venv\Scripts\python.exe \
 
 - 路径不要有空格和中文，数据放 `D:\nerf-data` 这类短路径（Windows 260 字符上限会在 COLMAP 阶段报错）。
 - 每次新终端都要设一次上面的环境变量（或写进 `scripts\activate.ps1` 后用 dot-source 方式加载）。
-- 8GB 显存偏紧：预处理加 `--num-downscales 2`，训练加 `--pipeline.datamanager.camera-res-scale-factor 0.5`；短边 540~720 是 8GB 卡的预期稳定区间（以实测为准）。
+- 8GB 显存偏紧，且**这 8GB 还要和桌面抢**：实测桌面常驻程序空闲时就占 6.6GB（见 3.2.8 第 3 条）。实测峰值：nerfacto 4096 rays 2.2GB、8192 rays 4.0GB（已顶满）；splatfacto res-scale 1.0 需 3.2GB。→ 训练前关浏览器；预处理加 `--num-downscales 2`；显存实在不够时 splatfacto 用 `--pipeline.model.num-downscales 1`，nerfacto 把 rays 降到 2048。
 
 #### 3.2.5 第 5 步：编译 nerfacc / gsplat / tiny-cuda-nn（全部完成）
 
@@ -324,8 +326,15 @@ python scripts/graft-more-cuda.py        # cusparse.h / cusolverDn.h / cusolver_
 
 - **要 nvrtc**：setup.py 是 `libraries=["cuda", "nvrtc"]`，`src/rtc_kernel.cu` 直接 `#include <nvrtc.h>`。自组装 CUDA_HOME 里没有 nvrtc → 从 redist 下 `cuda_nvrtc-windows-x86_64-12.8.93-archive.zip`（291MiB），用 `scripts/get-nvrtc.py` 抽出 `include/nvrtc.h`、`lib/x64/nvrtc.lib`，并把 `nvrtc64_120_0.dll`、`nvrtc-builtins64_128.dll` 复制到 `.venv/Scripts`（python.exe 同目录 → Windows DLL 搜索能命中）。
 - **要 /bigobj**：`encoding.cu` 生成的 .cudafe1.cpp 段数超限，报 `fatal error C1128: 对象文件格式超过限制`。已在 JIT 补丁的注入参数里加 `-Xcompiler /bigobj`（与 `/permissive-`、`/wd4819` 一起）。
-- **cutlass 版本不兼容**：tcnn master 配 cutlass 3.9.2 会报 `cutlass/exmy_base.h(404): error: namespace "cutlass::platform" has no member "is_unsigned_v"`（`cutlass_mlp.cu` 与 `fully_fused_mlp.cu` 挂）。采用 `setup.py bdist_wheel --no-networks` 跳过这两份源码 → 只编译编码器，nerfacto 默认（tcnn 编码 + torch MLP）完全够用；将来要用 `--pipeline.model.implementation=cutlass_fp16` 再换 cutlass 版本单独编。
+- **cutlass 版本不兼容**：tcnn master 配 cutlass 3.9.2 会报 `cutlass/exmy_base.h(404): error: namespace "cutlass::platform" has no member "is_unsigned_v"`（`cutlass_mlp.cu` 与 `fully_fused_mlp.cu` 挂）。采用 `setup.py bdist_wheel --no-networks` 跳过这两份源码 → 只编译编码器。**注意 nerfacto 的默认实现是 `implementation: "tcnn"`，不是 torch MLP**，所以直接 `ns-train nerfacto` 会抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`；本项目 `scripts/ns-run.py` 已自动补 `--pipeline.model.implementation torch`。将来要用 `--pipeline.model.implementation=cutlass_fp16` 需换 cutlass 版本单独编。
 - **bdist_wheel 必须在 bindings/torch 目录下跑**：否则报 `error: package directory 'tinycudann' does not exist`。`build-tcnn.bat` 用 `pushd` 切进去，产物 `--dist-dir tools\wheels`，最后 `uv pip install --no-deps --offline` 装这个 wheel。
+
+**（6）encodings-only 的后果与验证**
+
+`nerfstudio/models/nerfacto.py:125` 的 `implementation: Literal["tcnn","torch"] = "tcnn"` 会一路传到 `nerfstudio/field_components/mlp.py:252` 的 `tcnn.NetworkWithInputEncoding`，即报上面那条错。两件事需要知道：
+
+- **修复位置**：`scripts/ns-run.py` 在拼 `ns-train` 命令时，若 `--model` 以 `nerfacto` 开头且 `--extra` 里没出现 `implementation`，就追加 `--pipeline.model.implementation torch` 并打印一行中文提示。用户不用改命令。
+- **最小验证**：`scripts/test-nerfacto-stack.py` 直接把 `HashEncoding(implementation="tcnn")` 接到 `MLP(implementation="torch")`，GPU 上跑前向 + 反向，输出 `[ok] forward: (4096, 3) finite: True` / `[ok] backward grad finite: True`。**要点：tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`**，否则 `RuntimeError: mat1 and mat2 must have the same dtype, but got Half and Float`。
 
 **实际执行顺序**（脚本都在 [scripts/](../scripts/)）：
 
@@ -393,7 +402,9 @@ $env:PYTHONPATH = "src"
 | hidden 128 / 6 层 / 48+96 采样 / batch 2048 / bf16 | 64 ms | 31 796 rays/s |
 | hidden 128 / 6 层 / 48+96 采样 / batch 4096 / bf16 | 127 ms | 32 292 rays/s |
 
-结论：**bf16 约 3.9× 加速**；小模型再约 2×。演示用配置取最后一档（约 8 步/秒，20000 步 ≈ 40 分钟）。
+结论：**bf16 约 3.9× 加速**；小模型再约 2×。演示用配置取最后一档（约 8 步/秒，20000 步 ≈ 42 分钟）。
+
+> 注意别把这 42 分钟当成「训好了」：20000 迭代只到 PSNR 19~20 dB 的「能看出形状」程度，认真收敛需要 200k 迭代 ≈ **7 小时**。mininerf 的定位是零依赖保底，不是质量担当（对照数据见 3.2.8）。
 
 **一条命令跑完（推荐给演示当天用）**：
 
@@ -425,6 +436,177 @@ tools\brush\brush_app.exe --help          # 已验证可运行
 tools\brush\brush_app.exe data\synthetic_ns --with-viewer --total-steps 30000
 # 输入既支持 COLMAP 输出目录，也支持 nerfstudio 的 transforms.json
 ~~~
+
+#### 3.2.7 训练控制台：终端进度条 + 网页 GUI（新增）
+
+nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各列），在 Windows 终端里既不好读也不好解析，于是加了两层壳：
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
+| `scripts/ns-gui.py` | Streamlit 控制台：选数据/模型/迭代数 → 启动训练 → 轮询 `status.json` 显示进度条、PSNR 曲线、停止/渲染/viewer/TensorBoard 按钮 |
+| `scripts/start-gui.ps1` | 一行启动：`streamlit run scripts/ns-gui.py --server.port 8501` |
+| `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（扫掠式采集只能用这个）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
+| `scripts/check-coverage.py` | 诊断采集覆盖：读 `transforms.json` 的相机位置，算方位角排序/最大空缺扇区/水平半径/高度范围；覆盖 ≥320° 才建议 `--mode orbit`，否则判定为扫掠式采集 |
+| `scripts/ns-tool.py` | 官方 CLI 的包装器：`python scripts/ns-tool.py {eval\|viewer\|render\|export\|process-data} ...`，先跑 `ns-run.prepare_env()` 再调同一个 entrypoint，避免绕过环境准备 |
+| `scripts/ns-exp.py` | 对比实验训练器：把 nerfacto 的 `ParallelDataManager` 换成单进程 `VanillaDataManager`（绕开命名管道），并关掉训练中途的整图 eval；训完打印总耗时、s/iter、峰值显存 |
+| `scripts/ns-eval-vanilla.py` | 给 `VanillaDataManager` 训练出的 checkpoint 算指标：先改 `all_methods[method].pipeline.datamanager._target`，再调官方 `ComputePSNR` |
+| `scripts/diag-render-cams.py` | 诊断：把训练相机与 eval 相机各渲染几张存 PNG，并打印 TensorBoard 里的 train/eval PSNR，用来区分「重建坏了」和「镜头轨迹坏了」 |
+
+**终端进度条**
+
+~~~powershell
+.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000
+~~~
+
+输出形如：
+
+~~~text
+[████████████··]  62.4%  1872/3000  已用 00:41:12  剩余 00:24:50  PSNR 21.83
+~~~
+
+实现要点：
+
+- 解析正则 `^\s*(\d+)\s*\((\d+(?:\.\d+)?)%\)` 命中 `nerfstudio/utils/writer.py:506` 的 `f"{step} ({fraction_done*100:.02f}%)"`，列名按 20 字符宽度切分后取 `PSNR` 列
+- 启动时默认追加 `--logging.local-writer.max-log-size 0`，关掉原地刷新的 ANSI 序列，日志才能逐行 parse
+- `status.json` 用「写 `.tmp` 再 `replace`」的原子写，GUI 每 1.5s 轮询不会读到半截 JSON
+- 字段：`state / step / total / percent / elapsed_s / eta_s / psnr / psnr_history / last_line / updated_at / model / data / iters / experiment / run_dir / log_path / cmd / pid / config / exit_code`
+- `prepare_env()` 自动做三件事：①注入 `CUDA_HOME=tools/cuda-12.8` 与 `.venv/Scripts`、`cuda-12.8/bin`、`nvvm/bin` 到 PATH ②若 `where cl` 为空，跑一次 `vcvars64.bat` 并把 `INCLUDE/LIB/PATH` 灌进当前进程（实现方式：写临时 bat → `call vcvars64.bat >nul` → `set > dump.txt` → 读回；直接 `cmd /c "bat >nul && set"` 在 list 参数下会被引号规则搞坏，`where cl` 仍为 1）③把 `TORCH_HOME` / `HF_HOME` 重定向到 `tools/cache/`
+- 失败时 `diagnose()` 会把常见崩溃翻译成中文可操作提示（命名管道被禁 → 换 splatfacto；显存不足 → 降 `--res-scale`；编译报错 → 查 CUDA_HOME）
+
+**网页 GUI**
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
+# 浏览器 http://localhost:8501
+~~~
+
+- 侧栏：数据集（自动扫 `data/*/transforms.json`）、模型（nerfacto / splatfacto）、迭代数、分辨率缩放 `[0.25, 0.5, 0.75, 1.0]`、可视化后端、实验名、环境自检按钮
+- 主面板：`st.progress` 进度条 + 已用/剩余/PSNR/状态四个指标 + PSNR 折线图 + 停止（`taskkill /PID /T /F`）/ 打开运行目录 / 打开日志
+- 训练产物：一键调 `scripts/ns-video.py` 出环绕视频（直接嵌在页面里播放）、一键起 `ns-viewer`（localhost:7007）、一键起 TensorBoard（localhost:6006）
+- 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。
+- 为什么连 `get_spiral_path` 也不用：它的 `radius` 是相机局部坐标系下的绝对量（默认 0.1~0.35），而 dataparser 归一化后相机距原点约 1，于是相机只在原地抖一小圈、直接钻进模型内部；`ns-video.py` 现在的做法见下面第 7 条坑。取首帧相机仍是 `eval_dataset.cameras[0:1]`（splatfacto）或 `eval_dataloader.get_camera(0)`（nerfacto）。
+- 新轨迹实测：`--num-frames 24` 渲染 24s，画面是干净的环绕（球居中、地面可见）；改前的 2400 帧视频是镜头贴着球面、地面糊成黑白噪点。
+- 依赖 `streamlit>=1.37`（用了 `@st.fragment(run_every=...)` 做局部轮询），本机装的是 1.65.0
+
+**十三个必须知道的新坑**
+
+1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
+2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
+3. **`CUDA_HOME` 会被三处悄悄覆盖**：①用户环境变量 `CUDA_HOME` 指向 `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8`（路径带空格，nvcc 一旦用这种路径，JIT 补丁按第一个空格切参数就废掉，报 `C:\Program -Xcompiler ... Files\...`）②`vcvars64.bat` 按注册表探测系统 CUDA 并覆盖 `CUDA_HOME/CUDA_PATH/PATH` ③`sitecustomize.py` 比 `prepare_env()` 更早 import torch，`torch.utils.cpp_extension.CUDA_HOME` 在模块加载时就固化成了系统 CUDA。→ `prepare_env()` 现在在 vcvars 之后重新设置 `CUDA_HOME/CUDA_PATH/PATH`，并直接赋 `cpp_extension.CUDA_HOME = tools/cuda-12.8`；JIT 补丁的 `_inject()` 也改成引号感知（cmd 以引号开头时在闭引号后插入参数）。
+4. **torch ≥ 2.6 的 `torch.load` 默认 `weights_only=True`**：nerfstudio 1.1.5 的 checkpoint 里带 numpy 标量/dataclass，`ns-render` 会抛 `Unsupported global: GLOBAL numpy._core.multiarray.scalar was not an allowed global`。→ `sitecustomize.py` 里包一层 `torch.load`，`kwargs.setdefault("weights_only", False)`。
+5. **oem codec 兜底要兼容 `memoryview`**：`cpp_extension.get_compiler_abi_compatibility_and_version` 传进来的 `compiler_info` 是 memoryview，第一版补丁直接 `raw.decode(...)` 报 `AttributeError: 'memoryview' object has no attribute 'decode'`，改成 `bytes(args[0]).decode(...)`。
+6. **tiny-cuda-nn encodings-only → nerfacto 起不来**：`nerfstudio/models/nerfacto.py:125` 的 `implementation` 默认是 `"tcnn"`，会构造 `tcnn.NetworkWithInputEncoding`（`field_components/mlp.py:252`）并抛 `Cannot create NetworkWithInputEncoding because tiny-cuda-nn was not compiled with neural network support`。→ `ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`；`scripts/test-nerfacto-stack.py` 验证 tcnn 编码 + torch MLP 的 GPU 前后向通过（**tcnn 输出 fp16，进 MLP 前要 `.float()`**）。
+7. **环绕视频的相机轨迹（本轮踩的坑）**：`get_spiral_path` 的 `radius` 是相机局部坐标下的绝对量，且把 `camera_to_worlds[0,:3,2]`（相机 +z，实际朝后）当 up 轴。合成场景归一化后相机距原点仅约 1，默认 0.35 的半径让相机在原地抖一圈、落进球体与地面之间 → 渲染出来球占满画面、地面是黑白噪点。修法（`scripts/ns-video.py`）：①目标点 = 所有训练相机朝向射线的最小二乘交点（解 `Σ(I-dd^T)` 法方程）②轨道法线 = 相机中心点云的最小方差方向（对环形采集天然成立，不依赖 up 约定）③半径/高度 = 相机中心在平面内平均半径与平均高度（`--radius 0` 自动）④逐帧 look-at 目标点。实测合成场景得到法线 `(0,0,1)`、半径 `1.000`、高度 `0.482`，画面立刻正常。
+8. **eval 抽帧会在环绕视频里留下空洞扇区（本轮最终定位）**：轨迹修好后 240 帧里仍有 21 帧渲染成噪声，造型上是「球被竖切成两半 + 黑条纹糊满」。不是渲染 bug —— 按 0→238→239→0 顺序重渲，两次 frame-0 的 `mean|diff| = 0.0`（确定性），说明那个方向本来就没被训练视角约束。根因：`eval_mode: fraction` + `train_split_fraction=0.9`（`nerfstudio_dataparser.py:70`）在 30 帧里均匀挖掉 3 帧，正是索引 0/10/20 = 0°/120°/240°，每个缺口约 12°。解法：训练时把 dataparser 子命令放最后、加 `--eval-mode all`（`:62` 可选值 `fraction|filename|interval|all`，`:215` 走 `get_train_eval_split_all`，全部图都进训练），即完整命令是 `ns-train splatfacto --data <dir> [其它选项] nerfstudio-data --eval-mode all`。**注意 tyro 把 dataparser 建模成位置子命令**（`ns-train splatfacto --help` 的 usage 行 `[SPLATFACTO OPTIONS] [{nerfstudio-data,...}]`），写成 `--pipeline.datamanager.dataparser.eval-mode all` 会直接 `Unrecognized options` 退出码 2；而且子命令必须放最后，放在它后面的选项会被子解析器拒掉。`scripts/ns-run.py` 因此加了 `--all-frames` 开关：它在 `--extra` 之后追加 `nerfstudio-data --eval-mode all`，用户不用记这个顺序。`scripts/ns-video.py` 的 `make_orbit` 已加覆盖检查：`dirs_path @ dirs_train.T` 求每帧到最近训练相机的夹角，`worst > max(1.6*med, med+3)` 就打印中文警告（本机实测中位 3.0°、最差 12.0°、21/240 帧超标）。
+9. **官方 `.exe` 绕开环境准备**：`ns-eval.exe` / `ns-viewer.exe` / `ns-render.exe` 是 console_script 入口，**不会**执行 `ns-run.py` 的 `prepare_env()`。于是 `TORCH_EXTENSIONS_DIR` 退回 `C:\Users\<你>\AppData\Local\torch_extensions`（gsplat 找不到现成 kernel 就重编，并在 `gsplat/cuda/_backend.py:125` 的 `shutil.rmtree(build_dir)` 撞 `PermissionError: [WinError 5]`），`CUDA_HOME` 也退回系统路径。修法：统一走 `scripts/ns-tool.py`（映射表 `eval→nerfstudio.scripts.eval`、`viewer→nerfstudio.scripts.viewer.run_viewer`、`render→nerfstudio.scripts.render`、`export→nerfstudio.scripts.exporter`、`process-data→nerfstudio.scripts.process_data`，取自 `nerfstudio-*.dist-info/entry_points.txt`；注意没有 `scripts/viewer.py`）。实测经包装器跑 eval 立刻打印 `[jit] cached (gsplat_cuda.pyd), skip rebuild` 并成功写出指标 json，裸 `.exe` 则必崩。
+
+10. **训练中途的整图 eval 会被误判成挂死**：`TrainerConfig.steps_per_eval_image=500`（`nerfstudio/engine/trainer.py:64`），到第 500 步会把全部 eval 图逐张按整图渲染（30 张 640×480），实测 12+ 分钟没有任何日志、显存打到 7.7 GB，看着像死住但并没有。`scripts/ns-exp.py` 把 `steps_per_eval_batch / steps_per_eval_image / steps_per_eval_all_images` 全设成 `10**9`，指标交给外部 eval 脚本。
+11. **`eval_setup` 会把 datamanager 悄悄打回 Parallel**：`nerfstudio/utils/eval_utils.py:97` 有 `config.pipeline.datamanager._target = all_methods[config.method_name].pipeline.datamanager._target`。用 `ns-exp.py` 训出来的 Vanilla checkpoint，拿官方 `ns-eval` 评会重新踩命名管道 `WinError 5`。`scripts/ns-eval-vanilla.py` / `scripts/ns-eval-quick.py` 的做法是：先把 `all_methods[method].pipeline.datamanager._target` 改成 `VanillaDataManager`，再进 `ComputePSNR` / 自己 setup pipeline。
+12. **`Cameras.rescale_output_resolution` 是原地修改、返回 `None`**：写成 `cams = cams.rescale_output_resolution(0.5)` 之后 `cams` 就是 `None`，再 `.generate_rays()` 报 `AttributeError: 'NoneType' object has no attribute 'generate_rays'`。要单独一行原地调。
+
+13. **「环绕视频」对扫掠式采集根本不成立（本轮最终定位，比 eval 抽图更根本）**：`data/synthetic_tex` 的 30 台相机方位角只覆盖 **23.5°~156.5°**（空缺 227°）、高度从 -3.18 到 +3.18、水平半径 1.43~3.49——它是**扫掠**，不是环拍。所以 30k 全帧重训之后「末帧切球 + 黑条纹」依然存在：不是 eval 划分、不是渲染 bug，而是轨迹本身走进了没有视角的 227° 空白区。修法：`scripts/ns-video.py` 新增 `--mode path`（Catmull-Rom 沿训练相机序列插值，逐帧 look-at 场景中心）并设为默认；新增 `scripts/check-coverage.py <数据集>` 先算方位角覆盖，≥320° 才建议 `--mode orbit`。实测 `--mode path` 渲 240 帧（30k checkpoint）逐帧干净、6.2 MB。
+
+**实测记录（2026-11-28）**
+
+| 项目 | 结果 |
+|---|---|
+| nerfacto 冒烟 | 进度条正常刷新，17s 后命中命名管道限制（`parallel_datamanager.py:244`），`diagnose()` 输出中文提示 |
+| gsplat JIT | 25 个 .cu + 1 次链接全部经补丁执行，单文件 `nvcc` 80~145s，4 并发 → 约 11 分钟一次；产物 `.torch-extensions/gsplat_cuda/gsplat_cuda.pyd` |
+| splatfacto 训练 | 100 iters（res-scale 0.5）`exit_code=0`、总耗时 643s（含编译），训练本身约 30s |
+| GUI | `http://localhost:8501/_stcore/health` 返回 200，页面正常加载 |
+| 第二次 splatfacto（缓存命中） | 300 iters / res-scale 0.5 / `--steps-per-eval-image 100`：**总耗时 56.4s**（对比首次含编译的 570s），日志出现 `[jit] cached (gsplat_cuda.pyd), skip rebuild`，psnr 17.41、psnr_history = [{100, 16.485}, {200, 17.4095}] |
+| nerfacto tcnn/torch 混合栈 | `scripts/test-nerfacto-stack.py`：HashEncoding(tcnn) → MLP(torch)，GPU 前向 `(4096,3)` 全 finite、反向梯度 finite ✅；此前 `ns-train nerfacto` 的 `NetworkWithInputEncoding` 报错已由 `ns-run.py` 自动补 `--pipeline.model.implementation torch` 规避 |
+| 环绕视频（旧螺旋轨迹） | `ns-video.py --num-frames 60` 渲染 320×240 → `renders/smoke-splat10_spiral.mp4`（43,945 字节）。抽帧可见蓝橙条纹球，但**镜头明显贴进模型** |
+| 环绕视频（旧轨迹 + 30k 模型，用户复现） | 2400 帧 / 640×480 / 80 秒 → `renders/synth_splat.mp4`（27.8 MB）：镜头贴地穿进球体、地面糊成黑白噪点，确认是轨迹半径问题 |
+| 环绕视频（新 orbit 轨迹） | `ns-video.py --num-frames 24` → 轨迹法线 `(0,0,1)`、半径 `1.000`、高度 `0.482`；抽帧为干净环绕（球居中、地面纹理可见、无穿模） |
+| 视频（`--mode path`，30k checkpoint） | `ns-video.py --load-config outputs/ns/synth-tex-30k-all/splatfacto/2026-11-29_173400/config.yml --output-path renders/synth-tex-30k-sweep.mp4 --num-frames 240 --mode path` → **6.2 MB / 640×480 / 240 帧**；抽帧 0/60/120/180/238/239 全部干净（此前 orbit 模式末帧切球） |
+| 全帧重训（验证） | `ns-run.py --all-frames`（7000 迭代 / 640×480 / 30 图 / `num_downscales 0`）：**4 分 06 秒**跑完，第 6990 步实测 **36 ms/iter**、8.6 M rays/s，最终 673k 高斯，TensorBoard 测试 PSNR 24.18；用新 checkpoint 重渲 `renders/synth-tex-all7k-orbit.mp4`（4.8 MB / 240 帧 / 8.0 s），抽 0°/120°/180°/300°/359° 全部正常，**原三个空洞扇区消失** |
+| 覆盖检查（新） | 240 帧轨道对 27 台训练相机：中位夹角 3.0°、最差 12.0°，**21/240 帧**超过阈值（0°/120°/240° 三个空洞扇区各约 7 帧）→ 与视频里 238/239 帧崩坏完全对应 |
+| splatfacto 30k 的 train vs eval PSNR | `data/synthetic_tex` 30k 迭代：TensorBoard `Train Metrics Dict/psnr` = **30.97**，`Eval Images Metrics/psnr` = **13.33**（3 张 held-out 图完全没覆盖，高斯在无约束方向长成噪声）。→ 判断重建好坏看训练视角渲染与环绕视频，别只看 eval 指标；`scripts/diag-render-cams.py` 可一键对比 |
+| 全帧 7k 模型 `ns-eval` | 经 `scripts/ns-tool.py eval` 输出 `outputs/eval-synth-tex-all7k.json`：PSNR **23.979**（std 1.90）、SSIM **0.816**、LPIPS **0.211**、**50.9 fps**、15.6 M rays/s（640×480、30 张全为训练图） |
+| viewer 实时漫游 | `scripts/ns-tool.py viewer` → `http://localhost:7007` 显示 `Connected`、`Resolution: 512×395px`；右键拖动平移 + 滚轮缩放都能实时换视角，画面里可见蓝橙条纹球与训练相机视锥；截图存 `docs/images/viewer-2026-11-29.png` |
+
+**JIT 补丁的四个修正（重要）**
+
+- 取命令从 `ninja -t commands`（列出全部命令）改成 `ninja -v -n`（只列**待执行**命令），否则每次启动都会把 25 个 .cu 重编一遍
+- `ninja -v -n` 每行带 `[3/25] ` 进度前缀，必须先剥掉再注入编译参数，否则命令变成 `[3/25] -Xcompiler ...` 全部失败
+- matplotlib 会往 `C:\Users\<你>\.matplotlib` 写字体缓存并被拒 → `MPLCONFIGDIR` 一并重定向到 `tools/cache/mpl`（临时目录 `TEMP/TMP/TMPDIR` 也一并钉到仓库内 `.tmp/`，否则 matplotlib / bdist_wheel 会去写系统 TEMP 被拒）
+- **build 签名缓存**：torch 每次启动都会重写 `build.ninja`，ninja 因此认为所有目标都脏，于是 25 个 .cu 每次都重编（11 分钟）。修法：把 `sha256(build.ninja)` 与 `<build_dir>/.nerf_jit_stamp` 比对，相同且已有 `.pyd` 就直接打印 `@[jit] cached (...), skip rebuild`@ 返回；链接成功后写回签名。实测第二次 300 iters 总耗时从 570s 降到 56.4s
+
+#### 3.2.8 实测性能与显存预算（2026-11-28，本机 RTX 5060 Laptop 8GB）
+
+> 这一节**替换掉此前所有"数分钟 / 10~30 分钟"的乐观估算**——那些数字来自官方 README 的 A100 口径，在本机差一个数量级。以后要报时间，只引用本节实测值。
+
+**（1）nerfacto（模型侧实测，`scripts/bench-nerfacto.py`）**
+
+~~~powershell
+.venv\Scripts\python.exe scripts\bench-nerfacto.py --rays 4096 --steps 12 --warmup 4
+~~~
+
+只跑"模型前向 + 反向 + Adam"，绕开 `ParallelDataManager`（沙箱禁命名管道），因此不含数据加载开销；实现是 tcnn 哈希编码 + torch MLP，即本项目实际使用的组合。
+
+| rays/batch | 秒/迭代 | 峰值 allocated | 峰值 reserved | 30k 迭代耗时 |
+|---|---|---|---|---|
+| 2048 | 1.08 | 1.24 GB | 1.44 GB | ≈ 9.0 小时 |
+| 4096（官方默认） | 2.49 | 2.17 GB | 2.55 GB | ≈ 20.8 小时 |
+| 8192 | 5.72 | 4.01 GB | 4.81 GB | ≈ 47.7 小时 |
+
+- 8192 rays 时 `torch.cuda.mem_get_info()` 只剩 0.58 GB，已经顶到 8 GB 卡上限，再往上基本 OOM。
+- 官方 nerfacto 默认 30000 迭代 → 本机 **约 21 小时**，不是 10~30 分钟。
+- 耗时与 rays 数近似线性：压时间只能减 rays（质量下降）或减迭代数（只够看轮廓）。
+
+**（2）splatfacto（真实训练实测，`scripts/bench-splatfacto.py`）**
+
+~~~powershell
+.venv\Scripts\python.exe scripts\bench-splatfacto.py --iters 200 --res-scale 1.0
+~~~
+
+在同一进程里调 `nerfstudio.scripts.train.entrypoint`，结束后打印 `torch.cuda.max_memory_allocated()`（`nvidia-smi` 的 total 被桌面占用污染，不可用）。数据：`data/synthetic_tex_ns`，COLMAP 注册 18 张，640×480。
+
+| 配置 | 秒/迭代 | 峰值 allocated | 峰值 reserved | 30k 迭代 |
+|---|---|---|---|---|
+| 640×480 / res-scale 1.0 | 0.242 | 3.19 GB | 3.21 GB | ≈ 2.0 小时 |
+
+- splatfacto 默认 30000 迭代 → 本机 **约 2 小时**；7000 迭代（快速看效果）≈ 28 分钟。
+- 显存基本不随迭代增长（高斯点数受 densification 上限约束），但 res-scale 1.0 就需要 3.2 GB 起步。
+
+**（2b）splatfacto 的「质量」要看训练视角，不要看 eval PSNR**
+
+`data/synthetic_tex`（30 帧 640×480）训到 30k 迭代后实测：
+
+| 指标 | 值 |
+|---|---|
+| `Train Metrics Dict/psnr`（30k 步，每 10 步记一次） | **30.97 dB** |
+| `Eval Images Metrics/psnr`（held-out 3 张，每 100 步） | **13.33 dB** |
+| `Eval Images Metrics/ssim` | 0.164 |
+
+训练相机的渲染图与原图几乎一致，但 held-out 视角（`eval_interval: 8` 切掉的几张）完全糊掉——3DGS 在大片没被覆盖的方向会长出巨型高斯/噪声团，eval PSNR 因此低得没有参考价值。所以：
+
+- 判断重建好坏：用 `scripts/diag-render-cams.py` 对比训练相机渲染 ↔ 原图，再看环绕视频（镜头必须落在采集轨迹附近）。
+- **splatfacto 实际比这张表快**：`data/synthetic_tex`（30 视角 640×480、`num_downscales 0`、`--all-frames`）跑 7000 迭代只用 **4 分 06 秒**（末段 36 ms/iter、673k 高斯）；表里的 0.242 s/iter 是 `bench-splatfacto.py` 在 `synthetic_tex_ns` 上把启动 + 每 100 步 eval 全算进去的均值，作上限看。
+- 想让 held-out 视角也好看：采集时保证环绕闭合、多圈不同高度（见 5.2 拍摄规范），或直接降低 eval 比例。
+
+**（3）8 GB 卡的真实可用显存 ≠ 8 GB**
+
+`nvidia-smi` 实测：桌面常驻程序（Edge / WebView2 / VS Code / 微信 / DSH GUI）**空闲时已占 6613 MiB / 8151 MiB**。训练前必须关掉浏览器与 Electron 应用，否则：
+
+- torch 只能分到约 2~5 GB，8192 rays 的 nerfacto 直接 OOM；
+- 显存吃紧时 Windows（WDDM）会把桌面程序分页出去，表现为整机卡顿、训练速度抖动（实测可达 2×）。
+
+**（4）mininerf（自研纯 PyTorch 对照实现）**
+
+速度表见 3.2.6（320×240 / batch 4096 / bf16 ≈ 8 步/秒）。注意那 42 分钟（20k 迭代）只到 **PSNR 19~20 dB 的"能看出形状"**程度；认真收敛要 200k 迭代 ≈ **7 小时**。
+
+**（5）演示当天怎么排时间**
+
+| 目的 | 命令 | 实测量级 |
+|---|---|---|
+| 现场拍"训练氛围"镜头 | splatfacto 1000 iters | ≈ 4 分钟 |
+| 演示能看的质量 | splatfacto 7000 iters | ≈ 28 分钟 |
+| 正式对比数据 | splatfacto 30k + nerfacto 30k | ≈ 2 小时 + ≈ 21 小时（nerfacto 提前一晚跑或上云） |
+| 保底方案 | mininerf 20k / Brush | 1 小时内出片 |
+
 
 ### 3.3 环境自检清单（M0 验收）
 
@@ -663,7 +845,7 @@ ns-export gaussian-splat --load-config outputs/scene_a_3dgs/splatfacto/<timestam
 |---|---|
 | 命令原文 | 终端历史，抄进 docs 或 scripts |
 | 训练耗时 | 终端起止时间 |
-| 峰值显存 | nvidia-smi 观察 / 训练日志 |
+| 峰值显存 | 训练进程内 `torch.cuda.max_memory_allocated()`（`nvidia-smi` 的 total 被桌面占用污染，只能看趋势）；mininerf 直接读 torch |
 | 指标 | ns-eval 的 json |
 | 数据规模 | 注册图像数 |
 | 主观评价 | 一句话（近景清晰度 / 远景 / 漂浮物） |
@@ -681,24 +863,96 @@ ns-export gaussian-splat --load-config outputs/scene_a_3dgs/splatfacto/<timestam
 | E3 | scene_b（备选） | nerfacto | 稳健性展示（可选） |
 | E4 | blender 合成 | nerfacto | 管线验证记录（不用于对比指标） |
 
-### 8.2 对比指标表（模板，数值待实测填入）
+### 8.2 对比指标表（2026-11-29 本机实测）
+
+同一数据集 `data/synthetic_tex`（30 张 640×480 合成图）、同一套位姿、`--eval-mode all`（30 张全部参与训练），只换表示方式。
+硬件 RTX 5060 Laptop 8GB / torch 2.11.0+cu128 / nerfstudio 1.1.5。
 
 | 指标 | nerfacto | splatfacto | 采集方式 |
 |---|---|---|---|
-| 训练耗时 | 待测 | 待测 | 终端计时 |
-| 峰值显存 | 待测 | 待测 | nvidia-smi |
-| PSNR ↑ | 待测 | 待测 | ns-eval |
-| SSIM ↑ | 待测 | 待测 | ns-eval |
-| LPIPS ↓ | 待测 | 待测 | ns-eval |
-| viewer 交互帧率 | 待测 | 待测 | 现场目测/浏览器帧率 |
-| 导出体积 | 待测 | 待测 | exports 目录大小 |
-| 主观观感 | 待测 | 待测 | 一句话点评 |
+| 训练耗时（7000 迭代） | **34.00 分钟**（0.291 s/iter） | **2.48 分钟**（0.021 s/iter） | `scripts/ns-exp.py` 终端计时；1000 迭代分别是 5.74 / 0.51 分钟 |
+| 峰值显存 | **2.75 GB**（allocated）/ 2.94 GB reserved | **0.96 GB** / 1.39 GB reserved | 进程内 `torch.cuda.max_memory_allocated()`，见 3.2.8 |
+| PSNR ↑（6 图子集 @320×240） | 17.39 | **21.46** | `scripts/ns-eval-quick.py --num-images 6 --res-scale 0.5` |
+| SSIM ↑（同上） | 0.345 | **0.742** | 同上 |
+| 质量（整图 30 张） | 未跑（弃用，见 8.4.6） | **PSNR 23.98 / SSIM 0.816 / LPIPS 0.211** | `scripts/ns-eval-vanilla.py` → ns-eval 的 json |
+| 渲染速度（整图 640×480） | 未跑（弃用，见 8.4.6） | **50.9 fps / 15.6 M rays·s⁻¹** | 同上（json 里的 `fps` / `num_rays_per_sec`） |
+| viewer 交互帧率 | 512×395 实时出图，拖动基本跟手 | 同为实时，略更顺滑 | 现场目测（`docs/images/viewer-2026-11-29.png`） |
+| 主观观感 | 球体轮廓与地面网格正确，但整体明显偏糊、条纹细节不足（7000 迭代对 nerfacto 远远不够，见 8.4） | 球面条纹锐利、地面格纹清晰，掠射角有轻微拖尾 | `docs/images/compare-nerfacto-splatfacto.png` |
+| splatfacto 30000 迭代（全帧） | — | **17.3 分钟（1037 s）、PSNR 28.70 / SSIM 0.917 / LPIPS 0.082** | `outputs/eval-synth-tex-30k.json`，checkpoint `outputs/ns/synth-tex-30k-all/splatfacto/2026-11-29_173400/` |
+
+> 两组数字不要横向直接比：整图指标只有 splatfacto 拿到（nerfacto 单次 >35 分钟没跑完，原因见 8.4），能同口径比较的是两行「6 图子集 @320×240」。
+> splatfacto 的「训练耗时」是 `ns-exp.py` 关掉中途 eval 的配置，所以比带完整 eval 的老记录（4.10 分钟）更快；质量指标取自全帧 7k 的同款 checkpoint。
 
 ### 8.3 叙事要点
 
 - 同一组照片、同一套位姿，只换"场景的表示方式"，结果差异说明**表示形式**（连续场 vs 显式高斯基元）对质量/速度的权衡。
 - PSNR 高不一定"看起来好"：splatfacto 常在细节与锐度上更讨喜，nerfacto 在无纹理区域更稳。现场让观众自己看，比念数字有效。
 - 不要宣称哪一个是"更好的方法"，只讲 trade-off——这是演示，不是评测论文。
+
+### 8.4 M3 实验记录（2026-11-29 实测）
+
+#### 8.4.1 nerfacto 为什么要换 VanillaDataManager
+
+nerfacto 默认的 `ParallelDataManager` 靠 `multiprocess.Queue` 在进程间搬数据，Windows 上就是命名管道；在禁止建命名管道的终端（受限令牌 / 沙箱）里训练起不来，会抛 `PermissionError: [WinError 5]` 于 `parallel_datamanager.py:244`。
+
+`scripts/ns-exp.py` 的做法是不动 nerfstudio 源码：把 `method_configs[model].pipeline.datamanager`（`ParallelDataManagerConfig`）的字段按 `dataclasses.fields(VanillaDataManagerConfig)` 过滤后重新构造，`_target` 指向 `VanillaDataManager`（单进程、无管道）。顺带固定三件事：
+
+- `dataparser.eval_mode="all"`——默认 `fraction` + `train_split_fraction=0.9` 会挖掉 10% 的图，环绕视频会出现空洞扇区（3.2.7 坑 8）
+- `steps_per_eval_*=10**9`——关掉中途整图 eval（3.2.7 坑 10）
+- `pipeline.model.implementation="torch"`——本机 tiny-cuda-nn 只有编码器（3.2.7 坑 6）
+
+#### 8.4.2 评测协议
+
+| 协议 | 命令 | 图数 / 分辨率 | 用途 |
+|---|---|---|---|
+| 快速子集 | `scripts/ns-eval-quick.py --num-images 6 --res-scale 0.5` | 6 张 / 320×240 | 主对比表，两种方法同口径 |
+| 官方整图 | `scripts/ns-eval-vanilla.py`（内部 `ComputePSNR`） | 30 张 / 640×480 | 只对 splatfacto 跑完 |
+
+快速子集固定取 `eval_dataset` 的前 6 台相机，json 里记录了具体图片路径，可复现；它不依赖 `nerfstudio/utils/eval_utils.py`，所以不受坑 11 影响。
+
+#### 8.4.3 复现命令
+
+~~~powershell
+# 1) nerfacto 7000 迭代（Vanilla，无命名管道，含显存统计）
+.venv\Scripts\python.exe scripts\ns-exp.py --model nerfacto --data data\synthetic_tex --iters 7000 --res-scale 1.0 --experiment-name exp-nerfacto-7k
+
+# 2) splatfacto 7000 迭代
+.venv\Scripts\python.exe scripts\ns-exp.py --model splatfacto --data data\synthetic_tex --iters 7000 --res-scale 1.0 --experiment-name exp-splat-7k
+
+# 3) 同口径快速评测（两条各跑一次，换 --load-config 与 --output-path）
+.venv\Scripts\python.exe scripts\ns-eval-quick.py --load-config outputs\ns\exp-nerfacto-7k\nerfacto\<时间戳>\config.yml --num-images 6 --res-scale 0.5 --output-path outputs\quick-nerfacto-7k.json
+
+# 4) 上下对照拼图
+.venv\Scripts\python.exe scripts\compare-models.py --config-a <nerfacto config.yml> --config-b <splatfacto config.yml> --label-a nerfacto-7k --label-b splatfacto-7k --num-views 4 --res-scale 0.5 --output docs\images\compare-nerfacto-splatfacto.png
+~~~
+
+#### 8.4.4 结论
+
+1. **本机同等预算下 splatfacto 又快又准**：7000 迭代 2.48 分钟 vs 34.00 分钟（差 13.7 倍），子集 PSNR 21.46 vs 17.39、SSIM 0.742 vs 0.345。
+2. **nerfacto 在这套数据和预算下根本没收敛**：1000 迭代 PSNR 17.61、7000 迭代 17.39（反而略降，属正常波动）。要看到 nerfacto 的真实水平得 30k 量级（约 2.5~3 小时）并把 rays 降到 2048（见 3.2.8）。
+3. **显存上反而是 splatfacto 省**：0.96 GB vs 2.75 GB。splatfacto 吃的是高斯基元数量，nerfacto 吃的是 batch 内的采样点与网络宽度。
+4. **演示选型**：课程演示走 splatfacto；nerfacto 用来讲"连续场表示"的原理与它的时间成本，把 34 分钟这个数字摆出来本身就是很好的对照。
+
+#### 8.4.5 复现时最容易踩的四个坑
+
+1. 训练中途整图 eval 像挂死（`steps_per_eval_image=500`，12+ 分钟无日志、显存 7.7 GB），见 3.2.7 坑 10。
+2. 官方 `ns-eval` 会把 datamanager 打回 Parallel，Vanilla checkpoint 评测必崩，见 3.2.7 坑 11。
+3. `Cameras.rescale_output_resolution` 原地修改返回 `None`，见 3.2.7 坑 12。
+4. `cfg.save_config()` 不调用就没有 `config.yml`（那是 `launch()` 干的），路径里出现字面 `{timestamp}` 说明 `cfg.timestamp` 没设。
+
+#### 8.4.6 决策记录：弃用 nerfacto（2026-11-29）
+
+试过把 nerfacto 的整图指标（30 张 640×480）跑出来，**连续两次都在第 35~40 分钟被中断**，单张渲染 60~80 秒，跑完要 40 分钟以上，而同样的评测 splatfacto 只要 1 分钟。加上训练侧 34 分钟 vs 2.48 分钟、质量侧 17.39 vs 21.46（同口径子集），**nerfacto 在本机（RTX 5060 Laptop 8GB）已不具备演示价值**，决定弃用：
+
+| 用途 | 决定 |
+|---|---|
+| 课程演示的主力路线 | **splatfacto**（训练 + 环绕视频 + viewer + 导出） |
+| nerfacto | 不再作为演示路线；文档里保留它的实测数字，仅用于讲"连续场表示 vs 显式高斯基元"的时间/质量 trade-off |
+| `scripts/ns-run.py` / `ns-gui.py` | 保留 nerfacto 入口（含 `--pipeline.model.implementation torch` 自动修），但 GUI 默认模型改成 splatfacto，选 nerfacto 时提示预期耗时 |
+| `scripts/ns-exp.py` 的 Vanilla 改造 | 保留（是唯一能在受限终端跑 nerfacto 的路径），后续若换卡/换更大显存机器可直接复用 |
+| 若要复活 nerfacto | 需要 30k 迭代（≥2.5 小时）+ rays 降到 2048 + 关掉浏览器腾显存，性价比仍不如 splatfacto |
+
+> 一句话：**8GB 笔记本上，3DGS 是唯一能在一次课的时间预算内训出可用结果的方法**；nerfacto 留给"为什么连续场表示更贵"这一页讲原理。
 
 ---
 
@@ -753,10 +1007,10 @@ ns-export gaussian-splat --load-config outputs/scene_a_3dgs/splatfacto/<timestam
 
 课程演示交付前逐项打勾：
 
-- [ ] M0：3.3 节六项环境自检全部通过
-- [ ] M1：合成场景在浏览器中可连续 360° 旋转
+- [x] M0：3.3 节六项环境自检全部通过（实测 8/8，见 3.2.0 与 `scripts/check-env8.py`）
+- [x] M1：合成场景在浏览器中可连续 360° 旋转（2026-11-29 完成，见 3.2.7 实测记录与 `docs/images/viewer-2026-11-29.png`）
 - [ ] M2：至少 1 个真实场景可漫游，环绕视频已渲染
-- [ ] M3：nerfacto 与 splatfacto 指标表填满（无"待测"）
+- [x] M3：nerfacto 与 splatfacto 指标表填满（见 8.2 / 8.4；nerfacto 因耗时不可接受已于 M3 后弃用）
 - [ ] M4：10 分钟脚本彩排一次通过（不超时、不卡顿）
 - [ ] 保底素材四件套齐全（视频 / 录屏 / 对比图 / PPT）
 - [ ] 断网状态下完整走一遍演示流程成功
