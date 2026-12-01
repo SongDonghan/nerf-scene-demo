@@ -16,6 +16,8 @@
 | 方案与开发文档 | 已完成，见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（含原理、环境、数据规范、4 周计划、命令手册、演示脚本、风险表） |
 | 研究管线（比较与应用） | 已定稿，见 [docs/RESEARCH.md](docs/RESEARCH.md)（技术选型与排除理由、统一评测协议、实验矩阵 E1–E7、脚本清单、判据、交付物） |
 | 创新点 A/B（已实测） | 见 [docs/INNOVATION.md](docs/INNOVATION.md)：**A 频谱感知评测**已跑通（unseen 只剩 0.022 cycles/px ≈ 45 像素尺度的结构可靠）；**B 主动采集规划器**已完整闭环，但在旋转对称合成场景上三策略无显著差异（诚实结论，见文档 §5.2） |
+| 几何真值评测（步骤 1–2） | 已完成，见 [docs/NEXT.md](docs/NEXT.md) §3：生成器输出 depth/normal/albedo，splatfacto 30k 深度 abs_rel 0.50、点云完整度中位 0.11 m / 精度中位 1.72 m |
+| 展示层创新方案 | 已定稿，见 [docs/PRESENTATION.md](docs/PRESENTATION.md)：六条方案各自标了「挂 GUI 哪里」，P0 = 浏览器实时漫游 + 训练生长时间轴 |
 | 环境自检（八项） | **8/8 通过**：GPU / MSVC cl / nvcc 12.8 / torch CUDA / tinycudann / ns-train / COLMAP / ffmpeg |
 | nerfstudio 原生链 | **可训练**：nerfacc CUDA 扩展已编译并 GPU 验证、gsplat 可 import、tiny-cuda-nn 自建 wheel 且 GPU 前向反向通过、`ns-train --help` 正常 |
 | 自研 mininerf | **已跑通**：纯 PyTorch NeRF，零编译零下载，能训练并渲染环绕视频 |
@@ -253,6 +255,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：目标、原理、本机实测配置、Windows 安装实录、数据规范、4 周计划、命令手册、演示脚本、风险表 |
 | [docs/INNOVATION.md](docs/INNOVATION.md) | 创新点：频谱感知评测（A）与主动采集规划器（B）——问题、定义、接口、实验协议、判据、风险、实测回填 |
+| [docs/PRESENTATION.md](docs/PRESENTATION.md) | 展示层创新：浏览器实时漫游、训练生长时间轴、频域对照图、采集选点动画、单图 3D、三技术同屏——每条都标了「挂 GUI 哪里」；含立项硬规则与演示验收清单 |
 | [docs/NEXT.md](docs/NEXT.md) | 下一阶段：少图重建 + 几何真值评测（深度/法线/反照率 pass、深度与点云指标、少图实验计划、实测回填）|
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 研究管线：比较矩阵框架、技术选型与排除理由、统一评测协议（120 视角网格 / 指标口径 / 坐标一致性）、实验 E1–E7、脚本清单与判据、成本预算、交付物与章节映射、风险备选 |
 | `src/mininerf/` | 自研纯 PyTorch NeRF（dataset / model / train / render） |
