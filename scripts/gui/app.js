@@ -271,6 +271,321 @@
     if ($("fFollow").checked && near) el.scrollTop = el.scrollHeight;
   }
 
+  /* ---------------------------------------------------------------- eval */
+
+  var EV = { data: null, tab: "cross", idx: 0, loaded: false };
+
+  var EV_IMG = { cross: "grid120_30k", geometry: "geometry_30k" };
+
+  function num(v, d) {
+    if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "—";
+    return Number(v).toFixed(d === undefined ? 2 : d);
+  }
+
+  function evalSet() {
+    var d = EV.data;
+    if (!d) return null;
+    return EV.tab === "cross" ? d.cross : (EV.tab === "geometry" ? d.geometry : null);
+  }
+
+  function drawEvalChart() {
+    var c = $("evalChart");
+    if (!c) return;
+    var dpr = window.devicePixelRatio || 1;
+    var w = c.clientWidth || 640;
+    var h = 300;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    var ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var ink3 = cssVar("--ink-3") || "#9a9387";
+    var rule = cssVar("--rule") || "#ddd7ca";
+    var accent = cssVar("--accent") || "#b8401f";
+    var wash = cssVar("--accent-wash") || "rgba(184,64,31,.1)";
+    var mono = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    var d = EV.data;
+    if (!d) return;
+
+    var pad = { l: 46, r: 14, t: 18, b: 34 };
+    var iw = w - pad.l - pad.r;
+    var ih = h - pad.t - pad.b;
+
+    function frame(lo, hi, xlabels, yfmt) {
+      ctx.strokeStyle = rule;
+      ctx.lineWidth = 1;
+      ctx.fillStyle = ink3;
+      ctx.font = mono;
+      ctx.textAlign = "right";
+      for (var g = 0; g <= 4; g++) {
+        var gy = pad.t + ih * g / 4;
+        ctx.beginPath(); ctx.moveTo(pad.l, gy + 0.5); ctx.lineTo(w - pad.r, gy + 0.5); ctx.stroke();
+        ctx.fillText(yfmt(hi - (hi - lo) * g / 4), pad.l - 10, gy + 3.6);
+      }
+      ctx.textAlign = "left";
+      xlabels.forEach(function (x) {
+        ctx.fillText(x[1], pad.l + iw * x[0], h - 12);
+      });
+    }
+
+    function series(vals, marks, cur) {
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      if (hi - lo < 1e-6) { hi += 0.5; lo -= 0.5; }
+      var padv = (hi - lo) * 0.16;
+      lo -= padv; hi += padv;
+      var n = vals.length;
+      function X(i) { return pad.l + iw * (n > 1 ? i / (n - 1) : 0.5); }
+      function Y(v) { return pad.t + ih * (1 - (v - lo) / (hi - lo)); }
+
+      ctx.beginPath();
+      ctx.moveTo(X(0), h - pad.b);
+      for (var i = 0; i < n; i++) ctx.lineTo(X(i), Y(vals[i]));
+      ctx.lineTo(X(n - 1), h - pad.b);
+      ctx.closePath();
+      ctx.fillStyle = wash;
+      ctx.fill();
+
+      ctx.beginPath();
+      for (i = 0; i < n; i++) { if (i) ctx.lineTo(X(i), Y(vals[i])); else ctx.moveTo(X(i), Y(vals[i])); }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      ctx.fillStyle = accent;
+      (marks || []).forEach(function (i) { ctx.fillRect(X(i) - 1.8, Y(vals[i]) - 1.8, 3.6, 3.6); });
+
+      if (cur !== null && cur !== undefined) {
+        ctx.strokeStyle = ink3;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(X(cur) + 0.5, pad.t); ctx.lineTo(X(cur) + 0.5, h - pad.b); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.arc(X(cur), Y(vals[cur]), 3.4, 0, Math.PI * 2); ctx.fill();
+      }
+      frame(lo, hi, [[0.02, "0°"], [0.26, "90°"], [0.51, "180°"], [0.76, "270°"], [0.97, "357°"]], function (v) { return v.toFixed(1); });
+      return { X: X, Y: Y };
+    }
+
+    if (EV.tab === "spectral" && d.spectral) {
+      var s = d.spectral;
+      var keys = Object.keys(s.summary || {}).filter(function (k) { return k.indexOf("psnr_f_") === 0; });
+      keys.sort(function (a, b) { return parseFloat(b.slice(7)) - parseFloat(a.slice(7)); });
+      var freqs = keys.map(function (k) { return parseFloat(k.slice(7)); });
+      var vals = keys.map(function (k) { return (s.summary[k] || {}).mean || 0; });
+      var hi2 = Math.max.apply(null, vals) * 1.12 || 1;
+      var bw = iw / Math.max(1, vals.length);
+      ctx.font = mono;
+      for (var i = 0; i < vals.length; i++) {
+        var bh = ih * (vals[i] / hi2);
+        ctx.fillStyle = accent;
+        ctx.fillRect(pad.l + bw * i + bw * 0.18, pad.t + ih - bh, bw * 0.64, bh);
+        ctx.fillStyle = cssVar("--ink") || "#1b1a17";
+        ctx.textAlign = "center";
+        ctx.fillText(vals[i].toFixed(1), pad.l + bw * i + bw * 0.5, pad.t + ih - bh - 6);
+        ctx.fillStyle = ink3;
+        ctx.fillText(String(freqs[i]), pad.l + bw * i + bw * 0.5, h - 12);
+        ctx.textAlign = "left";
+      }
+      frame(0, hi2, [], function (v) { return v.toFixed(0); });
+      return;
+    }
+
+    if (EV.tab === "pointcloud" && d.pointcloud) {
+      var runs = d.pointcloud.runs || [];
+      if (!runs.length) return;
+      var lo3 = 0, hi3 = 3;
+      var bw2 = iw / runs.length;
+      ctx.font = mono;
+      for (var j = 0; j < runs.length; j++) {
+        var acc = (runs[j].accuracy || {}).mean || 0;
+        var com = (runs[j].completeness || {}).mean || 0;
+        var x0 = pad.l + bw2 * j;
+        var h1 = ih * (acc / hi3), h2 = ih * (com / hi3);
+        ctx.fillStyle = accent;
+        ctx.fillRect(x0 + bw2 * 0.16, pad.t + ih - h1, bw2 * 0.26, h1);
+        ctx.fillStyle = (cssVar("--ink-2") || "#6b655a");
+        ctx.fillRect(x0 + bw2 * 0.5, pad.t + ih - h2, bw2 * 0.26, h2);
+        ctx.fillStyle = cssVar("--ink") || "#1b1a17";
+        ctx.textAlign = "center";
+        ctx.fillText(acc.toFixed(2), x0 + bw2 * 0.29, pad.t + ih - h1 - 6);
+        ctx.fillText(com.toFixed(2), x0 + bw2 * 0.63, pad.t + ih - h2 - 6);
+        ctx.fillStyle = ink3;
+        ctx.fillText("阈值 " + runs[j].opacity_threshold, x0 + bw2 * 0.5, h - 12);
+        ctx.textAlign = "left";
+      }
+      ctx.fillStyle = accent; ctx.fillRect(pad.l, pad.t - 4, 8, 4);
+      ctx.fillStyle = ink3; ctx.fillText("精度", pad.l + 12, pad.t);
+      ctx.fillStyle = cssVar("--ink-2") || "#6b655a"; ctx.fillRect(pad.l + 48, pad.t - 4, 8, 4);
+      ctx.fillStyle = ink3; ctx.fillText("完整度", pad.l + 60, pad.t);
+      frame(0, hi3, [], function (v) { return v.toFixed(1); });
+      return;
+    }
+
+    var set = evalSet();
+    if (!set || !set.views || !set.views.length) return;
+    var key = EV.tab === "cross" ? "psnr" : "abs_rel";
+    var vs = set.views.map(function (v) { return v[key]; });
+    var marks = [];
+    set.views.forEach(function (v, k) { if (v.seen) marks.push(k); });
+    series(vs, marks, Math.min(EV.idx, vs.length - 1));
+  }
+
+  function evalFig(dt, dd) {
+    var div = document.createElement("div");
+    var t = document.createElement("dt"); t.textContent = dt;
+    var v = document.createElement("dd"); v.textContent = dd;
+    div.appendChild(v); div.appendChild(t);
+    return div;
+  }
+
+  function renderEvalSide() {
+    var d = EV.data;
+    var figs = $("evalFigs");
+    var list = $("evalList");
+    var img = $("evalImg");
+    var nav = $("evalNav");
+    var shotEl = $("evalShot");
+    var body = $("evalBody");
+    figs.innerHTML = "";
+    list.innerHTML = "";
+    figs.classList.remove("stacked");
+    function bare(on) {
+      shotEl.hidden = on;
+      body.classList.toggle("bare", on);
+    }
+    function rows(items) {
+      items.forEach(function (it) {
+        var li = document.createElement("li");
+        var s = document.createElement("span");
+        s.textContent = it[0];
+        var b = document.createElement("b");
+        b.textContent = it[1];
+        li.appendChild(s);
+        li.appendChild(b);
+        list.appendChild(li);
+      });
+    }
+    if (!d) {
+      $("evalMeta").textContent = "暂无结果";
+      img.classList.remove("on");
+      bare(true);
+      nav.hidden = true;
+      return;
+    }
+    if (EV.tab === "cross" || EV.tab === "geometry") {
+      var set = EV.tab === "cross" ? d.cross : d.geometry;
+      var names = (d.images && d.images[EV.tab === "cross" ? "grid" : "geometry"]) || [];
+      if (!set || !set.views || !set.views.length || !names.length) {
+        $("evalMeta").textContent = "暂无结果";
+        img.classList.remove("on");
+        bare(true);
+        nav.hidden = true;
+        return;
+      }
+      bare(false);
+      shotEl.classList.toggle("wide", EV.tab === "cross");
+      nav.hidden = false;
+      EV.idx = Math.max(0, Math.min(EV.idx, names.length - 1));
+      var v = set.views[EV.idx];
+      img.onload = function () { img.classList.add("on"); };
+      img.src = "/results/renders/" + EV_IMG[EV.tab] + "/" + names[EV.idx];
+      $("evalRange").max = String(names.length - 1);
+      $("evalRange").value = String(EV.idx);
+      if (EV.tab === "cross") {
+        $("evalMeta").textContent = names.length + " 视角 · 训练 " + num(d.cross.seen && d.cross.seen.psnr, 1) + " / 中间 " + num(d.cross.unseen && d.cross.unseen.psnr, 1) + " dB";
+        figs.appendChild(evalFig("PSNR", num(v.psnr, 2)));
+        figs.appendChild(evalFig("SSIM", num(v.ssim, 3)));
+        figs.appendChild(evalFig("方位", num(v.az, 1) + "°"));
+      } else {
+        $("evalMeta").textContent = names.length + " 视角 · 训练 " + num(set.seen && set.seen.abs_rel, 3) + " / 中间 " + num(set.unseen && set.unseen.abs_rel, 3);
+        figs.appendChild(evalFig("绝对相对误差", num(v.abs_rel, 3)));
+        figs.appendChild(evalFig("δ<1.25", num(v.delta1, 3)));
+        figs.appendChild(evalFig("法线误差", num(v.normal, 1) + "°"));
+      }
+      return;
+    }
+
+    nav.hidden = true;
+    bare(true);
+
+    if (EV.tab === "spectral" && d.spectral) {
+      var sum = d.spectral.summary || {};
+      var seen = d.spectral.seen || {};
+      var unseen = d.spectral.unseen || {};
+      $("evalMeta").textContent = "全部 " + sum.n + " 视角 · 训练 " + seen.n + " / 中间 " + unseen.n;
+      figs.appendChild(evalFig("BL-PSNR", num((sum.bl_psnr || {}).mean, 2)));
+      figs.appendChild(evalFig("f_eff20", num((sum.f_eff20 || {}).mean, 3)));
+      figs.appendChild(evalFig("全频 PSNR", num((sum.full_psnr || {}).mean, 2)));
+      var keys = Object.keys(sum).filter(function (k) { return k.indexOf("psnr_f_") === 0; });
+      keys.sort(function (a, b) { return parseFloat(b.slice(7)) - parseFloat(a.slice(7)); });
+      keys.forEach(function (k, ki) {
+        var band = sum["psnr_band_" + ki] || {};
+        rows([["低通 " + parseFloat(k.slice(7)) + " · 训练 / 中间",
+          num(sum[k].mean, 1) + " · " + num(seen[k] && seen[k].mean, 1) + " / " + num(unseen[k] && unseen[k].mean, 1)]]);
+      });
+      return;
+    }
+
+    if (EV.tab === "pointcloud" && d.pointcloud) {
+      var runs = d.pointcloud.runs || [];
+      $("evalMeta").textContent = "真值 " + (d.pointcloud.gt_points || 0) + " 点 · " + runs.length + " 档不透明度";
+      runs.forEach(function (r) {
+        figs.appendChild(evalFig("阈值 " + r.opacity_threshold,
+          num((r.accuracy || {}).mean, 2) + " / " + num((r.completeness || {}).mean, 2)));
+        rows([["阈值 " + r.opacity_threshold + " · 中位精度 / 中位完整度",
+          num((r.accuracy || {}).median, 2) + " / " + num((r.completeness || {}).median, 2)],
+          ["阈值 " + r.opacity_threshold + " · P95 精度 / P95 完整度 · Chamfer",
+          num((r.accuracy || {}).p95, 2) + " / " + num((r.completeness || {}).p95, 2) + " · " + num(r.chamfer, 2)]]);
+      });
+      return;
+    }
+
+    $("evalMeta").textContent = "暂无结果";
+  }
+
+  function renderEval() {
+    drawEvalChart();
+    renderEvalSide();
+    Array.prototype.forEach.call($("evalTabs").children, function (b) {
+      b.setAttribute("aria-selected", b.dataset.tab === EV.tab ? "true" : "false");
+    });
+  }
+
+  function loadEval() {
+    api("/api/eval").then(function (d) {
+      EV.data = d || null;
+      EV.loaded = true;
+      renderEval();
+    }).catch(function () {
+      EV.loaded = true;
+      renderEval();
+    });
+  }
+
+  Array.prototype.forEach.call($("evalTabs").children, function (b) {
+    b.onclick = function () {
+      EV.tab = b.dataset.tab;
+      EV.idx = 0;
+      renderEval();
+    };
+  });
+
+  function stepEval(delta) {
+    EV.idx = Math.max(0, EV.idx + delta);
+    renderEval();
+  }
+
+  $("evalPrev").onclick = function () { stepEval(-1); };
+  $("evalNext").onclick = function () { stepEval(1); };
+  $("evalRange").oninput = function () {
+    EV.idx = Number(this.value) || 0;
+    renderEval();
+  };
+
+  setInterval(function () { if (!EV.loaded) return; loadEval(); }, 20000);
+
   /* ---------------------------------------------------------------- poll */
 
   function fillDatasets(list) {
@@ -383,7 +698,8 @@
   setInterval(pollLog, 1500);
   window.addEventListener("resize", function () {
     drawChart((state.run && state.run.psnr_history) || []);
+    drawEvalChart();
   });
 
-  pollState(); pollPreview(); pollLog();
+  pollState(); pollPreview(); pollLog(); loadEval();
 })();

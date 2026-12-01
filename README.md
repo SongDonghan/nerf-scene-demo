@@ -26,6 +26,7 @@
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 | 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
+| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云四个页签，直接读 `results/*.json` 与 `results/renders/`，不占 GPU（见下方 §5 第二张图） |
 
 > 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
@@ -167,6 +168,9 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
+- 页面底部的**评测区**把已有实验变成可点的证据，四个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化。后端只多了两个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越）
+
+![评测区：跨视角 PSNR 曲线与 GT/预测并排图](docs/images/gui-eval-2026-12-02.png)
 
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 

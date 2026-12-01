@@ -444,9 +444,9 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | 文件 | 作用 |
 |---|---|
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
-| `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=` 与 `/api/start|stop|render_video|viewer`；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
+| `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=`、`/api/eval`、`/results/<path>` 与 `/api/start|stop|render_video|viewer`；`/api/eval` 聚合 `results/*.json` 并把 `Infinity` 清成 `null`（否则前端 `JSON.parse` 直接炸），`/results/<path>` 只服务 `results/` 目录内文件（`resolve()` 后校验前缀，防目录穿越）；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
 | `scripts/ns-preview.py` | 实时预览 worker：常驻加载 pipeline，轮询 `nerfstudio_models/*.ckpt`，有新 checkpoint 就渲染固定机位写成 PNG + `index.json` 时间轴；训练结束或状态停更自动退出 |
-| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口 |
+| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口、底部评测区（四页签 + 视角滑块 + canvas 图） |
 | `scripts/start-gui.ps1` | 一行启动：`python scripts/ns-gui.py` 并打开 `http://127.0.0.1:8501` |
 | `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（每帧落在训练视角上，稀疏采集唯一稳的选项）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°，且间隔够密）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
 | `scripts/check-coverage.py` | 诊断采集覆盖：由相机 up 轴（`c2w` 第二列均值）求场景上方向，把相机位置投影到垂直平面、中心化后算方位角排序/最大空缺扇区/水平半径/高度范围；覆盖 ≥320° 才建议 `--mode orbit`。**2026-11-30 修过一次公式**：旧版写死 `atan2(y, x)`，在 x–z 平面的轨道上会算出假的「227° 空缺」 |
@@ -486,6 +486,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ~~~
 
 - 架构：`ns-gui.py` 只用标准库 `ThreadingHTTPServer`（没有 Streamlit / 没有前端构建），静态页从 `scripts/gui/` 读；状态来自 `outputs/_runs/*/status.json`，日志取同目录 `train.log` 末 220 行
+- 评测区（页面底部整行）：四个页签 `跨视角` / `频谱` / `几何` / `点云`，数据全部来自 `results/cross_30k_grid120.json`、`results/spectral_30k.json`、`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json` 与 `results/renders/{grid120_30k,geometry_30k}/`；无图页签（频谱/点云）走 `evalbody.bare` 单列布局，把数字摊在图表下方；图像缺失时隐藏 `evalshot` 而不是留黑块
 - 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条）+ canvas PSNR 折线（y 轴 4 条网格线与数值、x 轴首尾步数）+ 日志窗口；右侧是训练表单与「开始/停止/渲染视频/viewer」
 - 设计约束（Hallmark 技能）：颜色与字体全部走 `:root` token、只用一种强调色、标签全部 sentence case 且不加字距、卡片不套卡片、每个可交互元素有 `:focus-visible`、`html,body { overflow-x: clip }`；界面里不放任何小字提示语。`node <hallmark>/scripts/sloplint.mjs scripts/gui/index.html` 当前 0 FAIL
 - **中间产物时间轴**：预览由独立进程 `ns-preview.py` 做——`eval_setup` 加载一次 pipeline，轮询 `nerfstudio_models/*.ckpt` 的 mtime，发现新 checkpoint 就 `pipeline.load_state_dict(state['pipeline'])` 后渲染固定机位，写 `preview/frames/frame_%06d_%d.png` 与 `preview/latest_%d.png`，并把 `{step, ts, files}` 追加进 `preview/index.json`；GUI 每 2.5 s 拉 `/api/preview`，前端只换图片 URL，所以能顺着胶片条看「从噪声到清晰」
