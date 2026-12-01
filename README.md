@@ -22,7 +22,8 @@
 | 照片 → 位姿 | **已跑通**：`ns-process-data` + COLMAP 4.2.1（参数垫片见下） |
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
-| 训练成本（实测） | splatfacto：7k 迭代 **4 分钟**（640×480 / 30 视角，实测 36 ms/iter），30k ≈ 20 分钟；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
+| 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
+| 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
 
 > 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
@@ -132,7 +133,7 @@ $env:PYTHONUTF8 = "1"
 
 > **实测耗时，别按官方 README 估（本机 RTX 5060 Laptop 8GB，命令与数据见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md)）**
 > - nerfacto：**2.49 秒/迭代**（4096 rays，torch MLP）→ 20000 迭代约 **14 小时**；官方默认 30000 迭代约 **21 小时** —— 本机已弃用，理由见下面「两种表示方式的对照」
-> - splatfacto：**0.036 秒/迭代**（640×480 / 30 视角 / `num_downscales 0`，实测 7000 迭代 4 分 06 秒）→ 30000 迭代约 **20 分钟**；`bench-splatfacto.py` 给的 0.242 秒/迭代含启动与每 100 步 eval 开销，当作上限看
+> - splatfacto：**0.036 秒/迭代**（640×480 / 30 视角 / `num_downscales 0`）→ 7000 迭代实测 **4 分 06 秒**、30000 迭代实测 **17.3 分钟**；`bench-splatfacto.py` 给的 0.242 秒/迭代含启动与每 100 步 eval 开销，当作上限看
 > - 峰值显存：nerfacto 4096 rays 2.17 GB / 8192 rays 4.01 GB（顶满 8GB 卡）；splatfacto res-scale 1.0 3.19 GB
 > - **训练前先关浏览器**：实测桌面程序空闲就占 6.6GB / 8.2GB，不关会直接 OOM 或整机卡顿
 
@@ -146,13 +147,17 @@ tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
 
 不想记命令行就用这个：开一个本地网页，点几下开始训练；训练过程中会**反复渲染同一个机位**，画面一点点变清晰的全过程都能看见。
 
+![训练控制台：大号进度、实时预览时间轴、PSNR 曲线与训练日志](docs/images/gui-2026-12-02.png)
+
+> 上图是 2500 迭代跑完的状态：进度 100.0%、PSNR 16.58、胶片条里 1500/2000/2499 三帧能明显看出球体从噪声里长出来。
+
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 # 然后浏览器打开 http://127.0.0.1:8501
 ~~~
 
-- 零依赖：`scripts\ns-gui.py` 用标准库 `http.server` 起服务（**不再需要 Streamlit**），前端是 `scripts/gui/` 里的 `index.html` + `style.css` + `app.js`，深色玻璃仪表盘
-- 首页：进度环 + 实验/已用/剩余/PSNR 四个指标 + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，下方胶片条可回看历史帧）+ PSNR 曲线 + 训练日志终端
+- 零依赖：`scripts\ns-gui.py` 用标准库 `http.server` 起服务（**不再需要 Streamlit**），前端是 `scripts/gui/` 里的 `index.html` + `style.css` + `app.js`，浅色工作台（暖纸底、单一朱红强调、等宽数字）
+- 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，下方胶片条可回看历史帧）+ 带坐标刻度的 PSNR 折线 + 训练日志窗口
 - 右侧面板：数据集 / 模型 / 迭代数 / 分辨率缩放 / 预览步长 / 实验名，以及「开始训练」「停止」「渲染视频」「viewer」
 - 训练与预览是**两个进程**：`ns-run.py` 负责训练，`ns-preview.py` 常驻轮询 `nerfstudio_models/*.ckpt`，一有新 checkpoint 就 `load_state_dict` 后渲染固定机位。预览约占 0.5~1 GB 显存，显存紧就在面板里关掉「训练时实时预览」
 - 停止按钮：GUI 在运行目录写 `stop.flag`，`ns-run.py` 收到后自己 `terminate()` 训练子进程（父杀子永远允许，比外部 `taskkill` 稳），最终状态记为 `stopped`
@@ -272,7 +277,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 **已达成**（2026-11-29） |
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
 | M3 | 对比实验 | nerfacto vs splatfacto 指标表 |
-| M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份 |
+| M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份；训练控制台（网页 GUI + 中间产物时间轴）**已完成**（2026-12-02） |
 
 ## Windows 上的坑（都已在文档里写清）
 

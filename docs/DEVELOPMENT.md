@@ -446,7 +446,7 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
 | `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=` 与 `/api/start|stop|render_video|viewer`；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
 | `scripts/ns-preview.py` | 实时预览 worker：常驻加载 pipeline，轮询 `nerfstudio_models/*.ckpt`，有新 checkpoint 就渲染固定机位写成 PNG + `index.json` 时间轴；训练结束或状态停更自动退出 |
-| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：深色玻璃仪表盘、进度环、双图淡入预览、胶片条、canvas PSNR 曲线、日志终端 |
+| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口 |
 | `scripts/start-gui.ps1` | 一行启动：`python scripts/ns-gui.py` 并打开 `http://127.0.0.1:8501` |
 | `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（每帧落在训练视角上，稀疏采集唯一稳的选项）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°，且间隔够密）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
 | `scripts/check-coverage.py` | 诊断采集覆盖：由相机 up 轴（`c2w` 第二列均值）求场景上方向，把相机位置投影到垂直平面、中心化后算方位角排序/最大空缺扇区/水平半径/高度范围；覆盖 ≥320° 才建议 `--mode orbit`。**2026-11-30 修过一次公式**：旧版写死 `atan2(y, x)`，在 x–z 平面的轨道上会算出假的「227° 空缺」 |
@@ -484,7 +484,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ~~~
 
 - 架构：`ns-gui.py` 只用标准库 `ThreadingHTTPServer`（没有 Streamlit / 没有前端构建），静态页从 `scripts/gui/` 读；状态来自 `outputs/_runs/*/status.json`，日志取同目录 `train.log` 末 220 行
-- 首页：进度环（`stroke-dashoffset` 过渡）+ 实验/已用/剩余/PSNR 四张卡 + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条）+ canvas PSNR 曲线 + 日志终端；右侧是训练表单与「开始/停止/渲染视频/viewer」
+- 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条）+ canvas PSNR 折线（y 轴 4 条网格线与数值、x 轴首尾步数）+ 日志窗口；右侧是训练表单与「开始/停止/渲染视频/viewer」
+- 设计约束（Hallmark 技能）：颜色与字体全部走 `:root` token、只用一种强调色、标签全部 sentence case 且不加字距、卡片不套卡片、每个可交互元素有 `:focus-visible`、`html,body { overflow-x: clip }`；界面里不放任何小字提示语。`node <hallmark>/scripts/sloplint.mjs scripts/gui/index.html` 当前 0 FAIL
 - **中间产物时间轴**：预览由独立进程 `ns-preview.py` 做——`eval_setup` 加载一次 pipeline，轮询 `nerfstudio_models/*.ckpt` 的 mtime，发现新 checkpoint 就 `pipeline.load_state_dict(state['pipeline'])` 后渲染固定机位，写 `preview/frames/frame_%06d_%d.png` 与 `preview/latest_%d.png`，并把 `{step, ts, files}` 追加进 `preview/index.json`；GUI 每 2.5 s 拉 `/api/preview`，前端只换图片 URL，所以能顺着胶片条看「从噪声到清晰」
 - GUI 启动训练时自动追加 `--extra=--steps-per-save` `--extra=<预览步长>`，让 checkpoint 密度和预览节奏一致（默认 500 步）
 - 停止：GUI 往运行目录写 `stop.flag` → `ns-run.py` 的后台线程轮询到后 `proc.terminate()`（父杀子不受沙箱限制）→ 状态记 `stopped`；`ns-preview.py` 也在每轮循环里检查 `status.json`，训练结束即自行退出，不留占显存的孤儿
@@ -492,7 +493,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 为什么不用 `ns-render spiral`：它 `render.py:673` 的 `assert isinstance(pipeline.datamanager, (VanillaDataManager, ParallelDataManager, RandomCamerasDataManager))` 把 splatfacto 的 `FullImageDatamanager` 挡在外面，直接 `AssertionError`。
 - 为什么连 `get_spiral_path` 也不用：它的 `radius` 是相机局部坐标系下的绝对量（默认 0.1~0.35），而 dataparser 归一化后相机距原点约 1，于是相机只在原地抖一小圈、直接钻进模型内部；`ns-video.py` 现在的做法见下面第 7 条坑。取首帧相机仍是 `eval_dataset.cameras[0:1]`（splatfacto）或 `eval_dataloader.get_camera(0)`（nerfacto）。
 - 新轨迹实测：`--num-frames 24` 渲染 24s，画面是干净的环绕（球居中、地面可见）；改前的 2400 帧视频是镜头贴着球面、地面糊成黑白噪点。
-- 早期版本是 Streamlit（`@st.fragment(run_every=...)` 局部轮询），为了「帅 + 能播中间产物」在 2026-12-01 换成自写 HTTP + 手写深色前端，`streamlit` 依赖已不再需要（`.venv` 里留着不影响）
+- 早期版本是 Streamlit（`@st.fragment(run_every=...)` 局部轮询），为了「帅 + 能播中间产物」在 2026-12-01 换成自写 HTTP + 手写前端（2026-12-02 由深色仪表盘改为浅色工作台），`streamlit` 依赖已不再需要（`.venv` 里留着不影响）
 
 **新 GUI 调试踩的 6 个坑**
 
