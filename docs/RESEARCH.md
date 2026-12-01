@@ -16,6 +16,7 @@
 「应用」的落点是一条**可执行的选型决策树** + 一份**采集指南**（拍多少度、每多少度一张、缺口怎么定位补拍）。
 
 > 在这套横向比较之上还有两条纵向推进（见 [INNOVATION.md](INNOVATION.md)）：**A 频谱感知评测**（解决跨视角 PSNR 不可比）与 **B 主动采集规划器**（给定预算选下一张该拍哪）。
+> 再往下一阶段的路线（少图重建 + 用解析几何真值评深度/点云）见 [NEXT.md](NEXT.md)，其中步骤 1、2 已实测：splatfacto 30k 深度 abs_rel 0.50、点云完整度中位 0.11 m 但精度中位 1.72 m。
 >
 > **两条都已跑出实测（2026-12-01）**：A 给出 splatfacto 30k 的分频曲线 —— unseen 视角前五个频带 PSNR 全为负，只有 ≈45 像素以上的结构可靠（`f_eff20 = 0.022 cycles/px`）；B 的闭环在旋转对称合成场景上三策略差异 0.11 dB（噪声内），结论与失败原因见 INNOVATION §5.2。数字与命令都在 INNOVATION §5。
 
@@ -200,6 +201,9 @@
 | 视频 3：三种技术并排转一圈 | `renders/e7_side_by_side.mp4` | 现场演示（最直观） |
 | 资产：高斯点云 / 网格 | `exports/splat.ply`、`exports/mininerf_mesh.obj` | 「应用：可交付性」 |
 | 选型决策树 + 采集指南 | `docs/GUIDE.md`（待写） | 「应用」落脚点 |
+| 跨视角评测（120 视角 + seen/unseen + ceiling） | `results/cross_30k_grid120.json`、`results/renders/grid120_30k/repr/`（16 张代表视角） | 「PSNR 会骗人」核心证据 |
+| 频谱 / 几何 / 点云三份口径 | `results/spectral_30k.json`、`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json` | 「几何与表示方式的差异」 |
+| 交互式证据页（GUI 评测区 + 点云查看器） | `scripts/ns-gui.py`、`scripts/gui/`、`scripts/export-pointcloud.py` | 现场演示（断网可用） |
 
 ---
 

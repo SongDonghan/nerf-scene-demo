@@ -18,6 +18,9 @@ renders/
 *.pt
 *.jsonl
 
+# 点云查看器导出的二进制（本地生成，约 11 MB）
+results/pointcloud_scene/
+
 # 构建日志 / 临时目录
 *.log
 .tmp/

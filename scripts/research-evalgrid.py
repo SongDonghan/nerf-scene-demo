@@ -43,11 +43,20 @@ def main() -> int:
     ap.add_argument("--y-jitter", type=float, default=0.0, help="相机高度抖动，默认 0：只让方位角成为新变量")
     ap.add_argument("--cycles", type=float, default=2.0, help="半径起伏周期数")
     ap.add_argument("--texture", choices=["rich", "smooth"], default="rich", help="必须与训练集一致，否则 GT 与模型看到的纹理不是一回事")
+    ap.add_argument("--passes", default="rgb", help="逗号分隔：rgb,depth,normal,albedo（深度/法线存 .npy，供几何评测）")
     args = ap.parse_args()
+
+    passes = tuple(x.strip() for x in args.passes.split(",") if x.strip())
+    bad = [x for x in passes if x not in ("rgb", "depth", "normal", "albedo")]
+    if bad:
+        raise SystemExit("[错误] 未知 pass：%s" % bad)
 
     gen = load_generator()
     out = Path(args.out)
     (out / "images").mkdir(parents=True, exist_ok=True)
+    for name in ("depth", "normal", "albedo"):
+        if name in passes:
+            (out / name).mkdir(parents=True, exist_ok=True)
     target = (0.0, -0.15, 0.0)
     light = (0.6, 1.0, 0.4)
 
@@ -62,9 +71,16 @@ def main() -> int:
         y = base_y + args.y_jitter * math.sin(3.0 * az)
         pos = np.array([radius * math.cos(az), y, radius * math.sin(az)])
         c2w = gen.look_at(pos, target)
-        img = gen.render(args.width, args.height, args.focal, c2w, light, texture=args.texture)
-        rel = "images/eval_" + str(i).zfill(4) + ".png"
-        Image.fromarray(img).save(out / rel)
+        res = gen.render_pass(args.width, args.height, args.focal, c2w, light, args.texture, passes)
+        stem = "eval_" + str(i).zfill(4)
+        rel = "images/" + stem + ".png"
+        Image.fromarray(res["rgb"]).save(out / rel)
+        if "depth" in passes:
+            np.save(out / "depth" / (stem + ".npy"), res["depth"])
+        if "normal" in passes:
+            np.save(out / "normal" / (stem + ".npy"), res["normal"])
+        if "albedo" in passes:
+            np.save(out / "albedo" / (stem + ".npy"), res["albedo"])
         frames.append({"file_path": rel, "transform_matrix": c2w.tolist()})
         grid.append({"index": i, "file": rel, "azimuth_deg": round(az_deg, 3),
                      "radius": round(radius, 4), "camera_y": round(y, 4)})
@@ -74,11 +90,13 @@ def main() -> int:
         "cx": args.width / 2.0, "cy": args.height / 2.0,
         "w": args.width, "h": args.height,
         "camera_model": "OPENCV",
+        "texture": args.texture,
+        "passes": list(passes),
         "frames": frames,
         "eval_grid": grid,
     }
     (out / "transforms.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    print("[evalgrid] %d 个视角 -> %s" % (args.views, out))
+    print("[evalgrid] %d 个视角 -> %s（passes=%s）" % (args.views, out, ",".join(passes)))
     print("[evalgrid] 方位角 0~360 步长 %.2f deg，半径 %.2f~%.2f，仰角 %.3f rad（y = radius*sin(elev)），抖动 %.2f" % (
         360.0 / args.views, args.radius_min, args.radius_max, args.elevation, args.y_jitter))
     return 0

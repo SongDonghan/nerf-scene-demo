@@ -24,11 +24,13 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 GUI_DIR = ROOT / "scripts" / "gui"
 RUNS = ROOT / "outputs" / "_runs"
+RESULTS = ROOT / "results"
+RENDERS = RESULTS / "renders"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 PY = Path(sys.executable)
 
@@ -255,6 +257,82 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    # ---- 评测数据（只读 results/，不需要 GPU）
+    def eval_payload(self) -> dict:
+        def load(name):
+            p = RESULTS / name
+            try:
+                return json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                return None
+
+        def clean(o):
+            if isinstance(o, float):
+                return o if o == o and abs(o) != float("inf") else None
+            if isinstance(o, dict):
+                return {k: clean(v) for k, v in o.items()}
+            if isinstance(o, list):
+                return [clean(v) for v in o]
+            return o
+
+        def summary(d, key):
+            return clean((d or {}).get(key))
+
+        def names(sub):
+            p = RENDERS / sub
+            try:
+                return sorted(x.name for x in p.iterdir() if x.suffix == ".png")
+            except Exception:
+                return []
+
+        cross = load("cross_30k_grid120.json")
+        spectral = load("spectral_30k.json")
+        geo = load("geometry_30k_grid120.json")
+        pc = load("pointcloud_30k.json")
+
+        out = {"images": {"grid": names("grid120_30k"), "geometry": names("geometry_30k")}}
+
+        if cross:
+            out["cross"] = {
+                "summary": clean(cross.get("summary")),
+                "seen": clean(cross.get("summary_seen")),
+                "unseen": clean(cross.get("summary_unseen")),
+                "views": [
+                    {"az": v.get("azimuth"), "psnr": v.get("psnr"),
+                     "ssim": v.get("ssim"), "seen": bool(v.get("seen"))}
+                    for v in cross.get("views") or []
+                ],
+            }
+
+        if spectral:
+            out["spectral"] = {
+                "band_freqs": spectral.get("band_freqs"),
+                "summary": clean(spectral.get("summary")),
+                "seen": clean(spectral.get("summary_seen")),
+                "unseen": clean(spectral.get("summary_unseen")),
+            }
+
+        if geo:
+            out["geometry"] = {
+                "summary": clean(geo.get("summary")),
+                "seen": clean(geo.get("summary_seen")),
+                "unseen": clean(geo.get("summary_unseen")),
+                "views": [
+                    {"az": v.get("azimuth"), "abs_rel": v.get("abs_rel"),
+                     "delta1": v.get("delta1"), "normal": v.get("normal_deg_s2"),
+                     "seen": abs((v.get("azimuth") or 0.0) % 12.0) < 1e-6}
+                    for v in geo.get("views") or []
+                ],
+            }
+
+        if pc:
+            out["pointcloud"] = {
+                "gt_points": pc.get("gt_points"),
+                "runs": clean(pc.get("runs")),
+            }
+
+        return out
+
     # ---- GET
     def do_GET(self):
         u = urlparse(self.path)
@@ -265,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "style.css")
         if u.path == "/app.js":
             return self.send_file(GUI_DIR / "app.js")
+        if u.path == "/pointcloud.js":
+            return self.send_file(GUI_DIR / "pointcloud.js")
         if u.path == "/api/state":
             return self.send_json(self.state_payload())
         if u.path == "/api/log":
@@ -272,6 +352,18 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/preview":
             rd = latest_run_dir()
             return self.send_json(preview_state(rd))
+        if u.path == "/api/eval":
+            return self.send_json(self.eval_payload())
+        if u.path.startswith("/results/"):
+            rel = unquote(u.path[len("/results/"):]).replace("\\", "/")
+            if ".." in rel:
+                return self.send_error(400)
+            f = (RESULTS / rel).resolve()
+            try:
+                f.relative_to(RESULTS.resolve())
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="no-store")
         if u.path == "/preview":
             run = (q.get("run") or [""])[0]
             name = (q.get("f") or [""])[0].replace("\\", "/")

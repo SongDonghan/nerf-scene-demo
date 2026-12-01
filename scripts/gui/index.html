@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>nerf-scene-demo 训练控制台</title>
 <meta name="description" content="在本地浏览器里启动、监控并回看 nerf-scene-demo 的 3D 重建训练。" />
-<link rel="stylesheet" href="/style.css?v=10" />
+<link rel="stylesheet" href="/style.css?v=19" />
 <style>
   /* Hallmark · 2026-12-02 · scope: app screen · critical states */
   html, body { overflow-x: clip; }
@@ -116,8 +116,45 @@
     <pre id="log"></pre>
   </section>
   </div>
+  <div class="row">
+  <section class="eval" aria-label="评测">
+    <div class="evalhead">
+      <h2>评测</h2>
+      <div class="tabs" role="tablist" id="evalTabs">
+        <button class="tab is-on" type="button" role="tab" aria-selected="true" data-tab="cross">跨视角</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="spectral">频谱</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="geometry">几何</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pointcloud">点云</button>
+      </div>
+      <span class="evalmeta num" id="evalMeta"></span>
+    </div>
+    <div class="evalbody" id="evalBody">
+      <div class="evalchart"><canvas id="evalChart"></canvas><canvas id="pcCanvas" hidden></canvas></div>
+      <aside class="evalside">
+        <div class="evalshot" id="evalShot">
+          <img id="evalImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
+          <div class="efill" id="evalEmpty" hidden></div>
+        </div>
+        <div class="pcctl" id="pcCtl" hidden>
+          <button class="btn is-on" type="button" data-pc="pred">预测</button>
+          <button class="btn" type="button" data-pc="gt">真值</button>
+          <button class="btn" type="button" data-pc="both">叠合</button>
+          <button class="btn" type="button" data-pc="err">误差</button>
+        </div>
+        <dl class="evalfigs" id="evalFigs"></dl>
+        <ul class="evallist" id="evalList"></ul>
+        <div class="evalnav" id="evalNav">
+          <button class="btn" id="evalPrev" type="button">上一个</button>
+          <input id="evalRange" type="range" min="0" max="0" value="0" />
+          <button class="btn" id="evalNext" type="button">下一个</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+  </div>
 </main>
 
-<script src="/app.js?v=10"></script>
+<script src="/pointcloud.js?v=19"></script>
+<script src="/app.js?v=19"></script>
 </body>
 </html>

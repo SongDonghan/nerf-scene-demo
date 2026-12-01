@@ -16,6 +16,8 @@
 | 方案与开发文档 | 已完成，见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（含原理、环境、数据规范、4 周计划、命令手册、演示脚本、风险表） |
 | 研究管线（比较与应用） | 已定稿，见 [docs/RESEARCH.md](docs/RESEARCH.md)（技术选型与排除理由、统一评测协议、实验矩阵 E1–E7、脚本清单、判据、交付物） |
 | 创新点 A/B（已实测） | 见 [docs/INNOVATION.md](docs/INNOVATION.md)：**A 频谱感知评测**已跑通（unseen 只剩 0.022 cycles/px ≈ 45 像素尺度的结构可靠）；**B 主动采集规划器**已完整闭环，但在旋转对称合成场景上三策略无显著差异（诚实结论，见文档 §5.2） |
+| 几何真值评测（步骤 1–2） | 已完成，见 [docs/NEXT.md](docs/NEXT.md) §3：生成器输出 depth/normal/albedo，splatfacto 30k 深度 abs_rel 0.50、点云完整度中位 0.11 m / 精度中位 1.72 m |
+| 展示层创新方案 | 已定稿，见 [docs/PRESENTATION.md](docs/PRESENTATION.md)：六条方案各自标了「挂 GUI 哪里」，P0 = 浏览器实时漫游 + 训练生长时间轴 |
 | 环境自检（八项） | **8/8 通过**：GPU / MSVC cl / nvcc 12.8 / torch CUDA / tinycudann / ns-train / COLMAP / ffmpeg |
 | nerfstudio 原生链 | **可训练**：nerfacc CUDA 扩展已编译并 GPU 验证、gsplat 可 import、tiny-cuda-nn 自建 wheel 且 GPU 前向反向通过、`ns-train --help` 正常 |
 | 自研 mininerf | **已跑通**：纯 PyTorch NeRF，零编译零下载，能训练并渲染环绕视频 |
@@ -24,6 +26,9 @@
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 | 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
+| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云四个页签，直接读 `results/*.json` 与 `results/renders/`，不占 GPU（见下方 §5 第二张图） |
+| 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
+| 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
 
 > 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
 
@@ -165,6 +170,16 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
+- 页面底部的**评测区**把已有实验变成可点的证据，四个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）。后端只多了两个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
+
+![评测区：跨视角 PSNR 曲线与 GT/预测并排图](docs/images/gui-eval-2026-12-02.png)
+
+- **点云查看器**（点云页签内）：`scripts/export-pointcloud.py` 把 30k checkpoint 的 874,395 个高斯按不透明度过滤、降采样到 30 万点导出成 5.7 MB 二进制，同时用 `data/eval_grid_120` 的解析深度反投影出 239,760 点真值点云，每个预测点带一条「到真值表面最近距离」通道；`scripts/gui/pointcloud.js` 用原生 WebGL1 渲染，拖拽旋转、滚轮缩放、双击复位
+- 四种着色：`真值` 只有球壳与条纹地面；`预测` 是高斯中心的点云（默认只画误差 ≤0.35 m 的 9.8%，其余是漂浮的雾）；`误差` 按距离上色——球顶平均 0.19 m（灰），4 m 外地面平均 1.74 m（砖红），全场 75% 的点误差 >1.5 m。这就是「PSNR 28.70 但几何是雾」的直观证据
+- 跨视角 / 几何的渲染对照图原始尺寸共 197 MB，不入库；仓库里带了 16 张代表视角的 800px JPEG（`results/renders/grid120_30k/repr/`、`results/renders/geometry_30k/repr/`）与 `index.json`（每个方位角的 seen / PSNR / SSIM）：训练视角 az 0° 30.08 dB、中间 63° 只剩 12.2 dB、最好的中间视角 333° 14.67 dB、最差 69° 11.97 dB
+- 点云只在本地生成、不入库：`results/pointcloud_scene/` 下 `pred.bin`、`gt.bin`、`meta.json`（`python scripts/export-pointcloud.py --load-config <config.yml>` 重跑）
+
+![点云查看器：真值（球壳 + 条纹地面）](docs/images/gui-pointcloud-2026-12-02.png)
 
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 
@@ -184,6 +199,26 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ![viewer 实时漫游：蓝橙条纹球与训练相机视锥](docs/images/viewer-2026-11-29.png)
 
 视频：`renders/synth-tex-30k-sweep.mp4`（240 帧 / 8 秒 / 640×480 / 6.2 MB），沿训练相机序列插值，逐帧干净。
+
+### 几何精度（同一 30k checkpoint，用生成器的解析真值）
+
+合成场景可以输出精确的深度/法线，所以除了 PSNR 还能算几何。实测（`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json`）：
+
+| 口径 | 全部 120 视角 | seen 30 | unseen 90 |
+|---|---|---|---|
+| 深度 abs_rel ↓ | 0.50 | 0.51 | 0.50 |
+| 深度 abs_rel（物体区）↓ | 0.14 | 0.14 | 0.14 |
+| 深度 abs_rel（地面区）↓ | 0.67 | 0.69 | 0.66 |
+| 法线夹角（s=10 平滑）↓ | 62.1° | 62.2° | 62.1° |
+
+点云口径（874,395 个高斯，opacity>0.1 的 769,233 个）：
+
+| 指标 | mean | median | p95 |
+|---|---|---|---|
+| 完整度（真值表面 → 最近高斯）↓ | 0.199 m | 0.106 m | 0.629 m |
+| 精度（高斯中心 → 最近真值表面，仅真值体积内）↓ | 1.323 m | 1.719 m | 2.166 m |
+
+读法：**表面覆盖到了，但高斯中心不等于表面采样**——大量看不见的小高斯浮在空处（47.6% 的高斯离场景中心超过 2 个归一化单位），这正是渲染图里黑色噪点的来源。所以本书所有几何数字都分开报「覆盖」和「精度」，跨技术只比同视角相对差。细节见 [docs/NEXT.md](docs/NEXT.md) §3。
 
 > **为什么视频仍推荐 `--mode path`（沿训练序列插值）**：`data/synthetic_tex` 的 30 台相机是**完整环拍、每 12° 一张**（`scripts/check-coverage.py` 实测覆盖 348°、半径恒 3.2、高度恒 1.392）。绕圈本身不需要穿空洞，但**两个训练视角中间（Δθ≤6°）模型插不准**：30k 模型在训练视角上 PSNR 28.57，在中间的视角上只有 13.62（SSIM 0.24），画面就是「球被切开 + 黑条纹」。
 > 所以：演示视频走 `--mode path`（每帧都落在训练视角上，逐帧干净）；`--mode orbit` 留给「覆盖够 + 采得密」的数据。更多实测见 `docs/RESEARCH.md` §2.4。
@@ -233,6 +268,8 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：目标、原理、本机实测配置、Windows 安装实录、数据规范、4 周计划、命令手册、演示脚本、风险表 |
 | [docs/INNOVATION.md](docs/INNOVATION.md) | 创新点：频谱感知评测（A）与主动采集规划器（B）——问题、定义、接口、实验协议、判据、风险、实测回填 |
+| [docs/PRESENTATION.md](docs/PRESENTATION.md) | 展示层创新：浏览器实时漫游、训练生长时间轴、频域对照图、采集选点动画、单图 3D、三技术同屏——每条都标了「挂 GUI 哪里」；含立项硬规则与演示验收清单 |
+| [docs/NEXT.md](docs/NEXT.md) | 下一阶段：少图重建 + 几何真值评测（深度/法线/反照率 pass、深度与点云指标、少图实验计划、实测回填）|
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 研究管线：比较矩阵框架、技术选型与排除理由、统一评测协议（120 视角网格 / 指标口径 / 坐标一致性）、实验 E1–E7、脚本清单与判据、成本预算、交付物与章节映射、风险备选 |
 | `src/mininerf/` | 自研纯 PyTorch NeRF（dataset / model / train / render） |
 | `scripts/` | 环境搭建、CUDA 扩展编译、合成数据、COLMAP 预处理、一键训练、自检 |
@@ -256,6 +293,9 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | 跨视角评测（seen/unseen + ceiling 基线 + 存对比图） | `scripts/research-cross-eval.py` |
 | 频谱感知评测（把 PSNR 拆成结构/细节，带 ceiling 曲线） | `scripts/research-spectral.py` |
 | 主动采集规划（gap/random/oracle，直接写成可训练数据集） | `scripts/research-active-capture.py` |
+| 几何评测：渲染深度 vs 解析深度真值（abs_rel / delta1 / 法线夹角，按 seen/unseen 分组） | `scripts/research-geometry-eval.py` |
+| 几何评测：点云精度/完整度（3DGS 高斯中心 ↔ 真值表面） | `scripts/research-pointcloud-eval.py` |
+| 点云导出（GUI 查看器用，20 字节/点二进制） | `scripts/export-pointcloud.py` |
 | nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
 | 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
 | 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |
@@ -276,8 +316,9 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | M0 | 环境可用 | 八项自检全绿（`scripts/check-env8.py`）**已达成** |
 | M1 | 合成数据全管线跑通 | viewer 里能自由旋转合成场景 **已达成**（2026-11-29） |
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
-| M3 | 对比实验 | nerfacto vs splatfacto 指标表 |
+| M3 | 对比实验 | nerfacto vs splatfacto 指标表 **已达成**（见「两种表示方式的对照」） |
 | M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份；训练控制台（网页 GUI + 中间产物时间轴）**已完成**（2026-12-02） |
+| M5 | 交互式证据 | 评测区四页签 + 点云查看器 + 代表视角图入库 **已完成**（2026-12-02），PSNR 28.7 与 unseen 13.6 能当场点出来 |
 
 ## Windows 上的坑（都已在文档里写清）
 

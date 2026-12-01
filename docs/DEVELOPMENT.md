@@ -444,9 +444,10 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | 文件 | 作用 |
 |---|---|
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
-| `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=` 与 `/api/start|stop|render_video|viewer`；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
+| `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=`、`/api/eval`、`/results/<path>` 与 `/api/start|stop|render_video|viewer`；`/api/eval` 聚合 `results/*.json` 并把 `Infinity` 清成 `null`（否则前端 `JSON.parse` 直接炸），`/results/<path>` 只服务 `results/` 目录内文件（`resolve()` 后校验前缀，防目录穿越）；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
 | `scripts/ns-preview.py` | 实时预览 worker：常驻加载 pipeline，轮询 `nerfstudio_models/*.ckpt`，有新 checkpoint 就渲染固定机位写成 PNG + `index.json` 时间轴；训练结束或状态停更自动退出 |
-| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口 |
+| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口、底部评测区（四页签 + 视角滑块 + canvas 图） |
+| `scripts/gui/pointcloud.js` | 点云页签里的 WebGL1 查看器（无依赖）：读 `/results/pointcloud_scene/meta.json` + `pred.bin` / `gt.bin`，`gl.POINTS` 画 30 万点，拖拽旋转 / 滚轮缩放 / 双击复位；四种着色 `预测 / 真值 / 叠合 / 误差`（误差按到真值表面距离做灰→橙→砖红 ramp） |
 | `scripts/start-gui.ps1` | 一行启动：`python scripts/ns-gui.py` 并打开 `http://127.0.0.1:8501` |
 | `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（每帧落在训练视角上，稀疏采集唯一稳的选项）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°，且间隔够密）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
 | `scripts/check-coverage.py` | 诊断采集覆盖：由相机 up 轴（`c2w` 第二列均值）求场景上方向，把相机位置投影到垂直平面、中心化后算方位角排序/最大空缺扇区/水平半径/高度范围；覆盖 ≥320° 才建议 `--mode orbit`。**2026-11-30 修过一次公式**：旧版写死 `atan2(y, x)`，在 x–z 平面的轨道上会算出假的「227° 空缺」 |
@@ -454,6 +455,9 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/ns-exp.py` | 对比实验训练器：把 nerfacto 的 `ParallelDataManager` 换成单进程 `VanillaDataManager`（绕开命名管道），并关掉训练中途的整图 eval；训完打印总耗时、s/iter、峰值显存 |
 | `scripts/ns-eval-vanilla.py` | 给 `VanillaDataManager` 训练出的 checkpoint 算指标：先改 `all_methods[method].pipeline.datamanager._target`，再调官方 `ComputePSNR` |
 | `scripts/diag-render-cams.py` | 诊断：把训练相机与 eval 相机各渲染几张存 PNG，并打印 TensorBoard 里的 train/eval PSNR，用来区分「重建坏了」和「镜头轨迹坏了」 |
+| `scripts/research-geometry-eval.py` | 几何评测：模型渲染的深度 ↔ 生成器的解析深度真值，报 abs_rel / rmse / delta1 / 法线夹角，按 seen/unseen 分组；`--save-vis` 出 2×2 对比面板 |
+| `scripts/research-pointcloud-eval.py` | 点云评测：3DGS 高斯中心 ↔ 真值深度反投影点云，报精度 / 完整度 / chamfer，支持逗号分隔多档 opacity 阈值 |
+| `scripts/export-pointcloud.py` | 给 GUI 查看器导出点云：读 checkpoint 的 `gauss_params`（means/opacities/features_dc），按不透明度过滤 + 固定种子降采样到 30 万点，SH 直流项还原颜色，反变换回世界坐标；同时把 `data/eval_grid_120` 的解析深度反投影成 239,760 点真值；每点 20 字节（xyz float32 + rgb uint8 + pad + err uint16 + pad）写成 `pred.bin` / `gt.bin`，`meta.json` 记中心、半径、计数、字节数 |
 
 **终端进度条**
 
@@ -484,6 +488,10 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ~~~
 
 - 架构：`ns-gui.py` 只用标准库 `ThreadingHTTPServer`（没有 Streamlit / 没有前端构建），静态页从 `scripts/gui/` 读；状态来自 `outputs/_runs/*/status.json`，日志取同目录 `train.log` 末 220 行
+- 评测区（页面底部整行）：四个页签 `跨视角` / `频谱` / `几何` / `点云`，数据全部来自 `results/cross_30k_grid120.json`、`results/spectral_30k.json`、`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json` 与 `results/renders/{grid120_30k,geometry_30k}/`；无图页签（频谱/点云）走 `evalbody.bare` 单列布局，把数字摊在图表下方；图像缺失时隐藏 `evalshot` 而不是留黑块
+- 点云页签左侧不是图表而是 `pointcloud.js` 的 WebGL 画布（`canvas#pcCanvas` 340px 高），右侧上方换成四个着色按钮（`#pcCtl` 的 `data-pc=pred|gt|both|err`，默认 `pred`），下方仍是三档不透明度数字与明细；`meta.json` 缺失或 WebGL 不可用时不报错，`PC.has()` 为假就退回柱状图
+- 两个必须记住的技术坑：① **WebGL1 的 stride 必须是 4 的倍数**——最初每点 18 字节（xyz 12 + rgb 3 + err 2 + pad 1），`gl.getError()` 直接返回 `1282 INVALID_OPERATION`、画布全空，改成 20 字节才对；② **`/results/<path>` 不能缓存**——原来发 `Cache-Control: public, max-age=600`，浏览器拿到的还是上一版 18 字节的 bin，按 20 字节读就是满屏彩色噪点（看起来像数据坏了，其实是缓存），现在后端发 `no-store`、前端 bin 的 URL 带 `?v=<bytes>` 做指纹，meta 再带 `?t=<timestamp>`
+- 点云数据不进库（`results/pointcloud_scene/` 已在 `.gitignore` 里），换 checkpoint 后重跑 `python scripts/export-pointcloud.py --load-config <config.yml>` 即可刷新；导出默认 `--opacity 0.5 --max-points 300000 --gt-stride 12`
 - 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条）+ canvas PSNR 折线（y 轴 4 条网格线与数值、x 轴首尾步数）+ 日志窗口；右侧是训练表单与「开始/停止/渲染视频/viewer」
 - 设计约束（Hallmark 技能）：颜色与字体全部走 `:root` token、只用一种强调色、标签全部 sentence case 且不加字距、卡片不套卡片、每个可交互元素有 `:focus-visible`、`html,body { overflow-x: clip }`；界面里不放任何小字提示语。`node <hallmark>/scripts/sloplint.mjs scripts/gui/index.html` 当前 0 FAIL
 - **中间产物时间轴**：预览由独立进程 `ns-preview.py` 做——`eval_setup` 加载一次 pipeline，轮询 `nerfstudio_models/*.ckpt` 的 mtime，发现新 checkpoint 就 `pipeline.load_state_dict(state['pipeline'])` 后渲染固定机位，写 `preview/frames/frame_%06d_%d.png` 与 `preview/latest_%d.png`，并把 `{step, ts, files}` 追加进 `preview/index.json`；GUI 每 2.5 s 拉 `/api/preview`，前端只换图片 URL，所以能顺着胶片条看「从噪声到清晰」
@@ -528,6 +536,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 处置：`scripts/ns-video.py` 保留 `--mode path` 并设为默认（Catmull-Rom 沿训练相机序列插值，每帧都落在训练视角上，实测 240 帧逐帧干净、6.2 MB）；`--mode orbit` 只在「覆盖 ≥320° 且间隔 ≤5°」时用。`scripts/check-coverage.py` 的方位角公式已改为 up 轴投影版。
 
 14. **PSNR 不能单独当结论**：同一批 30 个训练视角，训练视角与插入视角差 15 dB（28.57 → 13.62），但两张 GT 相隔 3° 也只有 15.38 dB。所以评测必须同时报 seen/unseen 两组 + `--ceiling` 基线 + SSIM/LPIPS，跨技术比较只看同一套视角上的相对差。详见 `docs/RESEARCH.md` §2.4。
+
+15. **3DGS 的渲染深度不是「表面采样」**（2026-12-02，做几何评测时踩到）：
+    - 现象：拿 splatfacto 的 `outputs["depth"]` 求逐像素法线，与解析真值差 **75°**；而同一张 GT 深度做同样平滑后求法线，基线只有 **1.78°**（说明算法没问题）。
+    - 原因：3DGS 的深度是高斯中心沿光线的 alpha 加权，模型为了贴高频纹理会长出大量**薄片/浮空高斯**；874,395 个高斯里 47.6% 离场景中心超过 2 个归一化单位，`scale` 中位 0.0009（几乎不可见），但足以把导数打爆。渲染图里的黑色噪点就是它们。
+    - 口径：几何必须分开报 **完整度**（真值表面 → 最近高斯：中位 0.106 m，表面确实覆盖到了）与 **精度**（高斯中心 → 最近真值表面：中位 1.719 m，只有 10.7% 在 0.1 m 内）。只看精度会像 bug，只看完整度会掩盖离群。
+    - 反投影符号：nerfstudio 是 OpenGL 相机约定，`p_cam = ((u-cx)/fx*d, (v-cy)/fy*d, -d)`；写成 `+d` 会让法线在 z 上镜像。
+    - 相关脚本：`scripts/research-geometry-eval.py`、`scripts/research-pointcloud-eval.py`；结论与数字见 `docs/NEXT.md` §3。
 
 **实测记录（2026-11-28）**
 
@@ -1006,6 +1021,8 @@ nerfacto 默认的 `ParallelDataManager` 靠 `multiprocess.Queue` 在进程间�
 | scene_a 训练过程录屏 | 现场训练失败时替代"从模糊到清晰" |
 | 对比并排视频 / 截图 | 对比页兜底 |
 | 指标表截图 | 网络/字体异常时兜底 |
+| 评测区 / 点云查看器截图 | GUI 起不来时兜底；`docs/images/gui-eval-2026-12-02.png`、`docs/images/gui-pointcloud-2026-12-02.png` 已在库里 |
+| `results/renders/*/repr/` 的 16 张 JPEG | 演示机无法重跑评测时，直接讲「训练视角 30 dB、中间 12 dB」 |
 | 全套 PPT（含原理图） | 一切电子设备异常时口述也能讲完 |
 
 ---
