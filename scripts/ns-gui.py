@@ -343,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "style.css")
         if u.path == "/app.js":
             return self.send_file(GUI_DIR / "app.js")
+        if u.path == "/pointcloud.js":
+            return self.send_file(GUI_DIR / "pointcloud.js")
         if u.path == "/api/state":
             return self.send_json(self.state_payload())
         if u.path == "/api/log":
@@ -361,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
                 f.relative_to(RESULTS.resolve())
             except Exception:
                 return self.send_error(403)
-            return self.send_file(f, cache="public, max-age=600")
+            return self.send_file(f, cache="no-store")
         if u.path == "/preview":
             run = (q.get("run") or [""])[0]
             name = (q.get("f") or [""])[0].replace("\\", "/")

@@ -594,6 +594,12 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .evalchart { min-width: 0; }
 
 .evalchart canvas { display: block; width: 100%; height: 300px; }
+.evalchart canvas#pcCanvas { height: 340px; touch-action: none; }
+.evalchart canvas[hidden] { display: none; }
+.pcctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.pcctl[hidden] { display: none; }
+.pcctl .btn { height: 32px; font-size: 12.5px; }
+.pcctl .btn.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
 .evalside { display: grid; gap: var(--s3); min-width: 0; }
 

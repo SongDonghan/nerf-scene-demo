@@ -273,7 +273,7 @@
 
   /* ---------------------------------------------------------------- eval */
 
-  var EV = { data: null, tab: "cross", idx: 0, loaded: false };
+  var EV = { data: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred" };
 
   var EV_IMG = { cross: "grid120_30k", geometry: "geometry_30k" };
 
@@ -291,6 +291,7 @@
   function drawEvalChart() {
     var c = $("evalChart");
     if (!c) return;
+    if (c.hidden) return;
     var dpr = window.devicePixelRatio || 1;
     var w = c.clientWidth || 640;
     var h = 300;
@@ -530,7 +531,8 @@
 
     if (EV.tab === "pointcloud" && d.pointcloud) {
       var runs = d.pointcloud.runs || [];
-      $("evalMeta").textContent = "真值 " + (d.pointcloud.gt_points || 0) + " 点 · " + runs.length + " 档不透明度";
+      var pcCounts = window.PC && PC.counts ? PC.counts() : { pred: 0, gt: 0 };
+      $("evalMeta").textContent = "真值 " + (pcCounts.gt || d.pointcloud.gt_points || 0) + " 点 · 高斯 " + (pcCounts.pred || 0) + " 点";
       runs.forEach(function (r) {
         figs.appendChild(evalFig("阈值 " + r.opacity_threshold,
           num((r.accuracy || {}).mean, 2) + " / " + num((r.completeness || {}).mean, 2)));
@@ -546,10 +548,18 @@
   }
 
   function renderEval() {
+    var pcon = EV.tab === "pointcloud" && window.PC && PC.has();
+    $("evalChart").hidden = !!pcon;
+    $("pcCtl").hidden = !pcon;
+    if (window.PC) PC.show(!!pcon);
     drawEvalChart();
     renderEvalSide();
     Array.prototype.forEach.call($("evalTabs").children, function (b) {
       b.setAttribute("aria-selected", b.dataset.tab === EV.tab ? "true" : "false");
+    });
+    Array.prototype.forEach.call($("pcCtl").children, function (b) {
+      b.classList.toggle("is-on", b.dataset.pc === EV.pcMode);
+      b.setAttribute("aria-pressed", b.dataset.pc === EV.pcMode ? "true" : "false");
     });
   }
 
@@ -557,6 +567,11 @@
     api("/api/eval").then(function (d) {
       EV.data = d || null;
       EV.loaded = true;
+      if (d && d.pointcloud && window.PC && !PC.has()) {
+        PC.load().then(function (meta) {
+          if (meta) { EV.idx = 0; renderEval(); }
+        });
+      }
       renderEval();
     }).catch(function () {
       EV.loaded = true;
@@ -583,6 +598,17 @@
     EV.idx = Number(this.value) || 0;
     renderEval();
   };
+
+  Array.prototype.forEach.call($("pcCtl").children, function (b) {
+    b.onclick = function () {
+      EV.pcMode = b.dataset.pc;
+      if (window.PC) PC.setMode(EV.pcMode);
+      Array.prototype.forEach.call($("pcCtl").children, function (o) {
+        o.classList.toggle("is-on", o === b);
+        o.setAttribute("aria-pressed", o === b ? "true" : "false");
+      });
+    };
+  });
 
   setInterval(function () { if (!EV.loaded) return; loadEval(); }, 20000);
 
