@@ -470,6 +470,8 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/mininerf-run.py` | mininerf 训练启动器：spawn `python -m mininerf.train --out <run>/model`（`PYTHONPATH=src`），解析 `train_log.jsonl` 的 step/psnr 写 `status.json` + `psnr_history`，`preview.png` 变化时镜像成 `preview/frames/` |
 | `scripts/runner_compat.py` | 三个启动器的共享件：`write_status`（原子写 + 8 次重试）、`new_run_dir`、`snapshot`、`push_preview`（写 `frame_%06d_0.png` + `latest_0.png` + 更新 `index.json`） |
 | `scripts/research-tech-compare.py` | 汇总 `outputs/eval-synth-tex-30k.json`、`results/{cross_30k_grid120,spectral_30k,brush_eval}.json`、`outputs/demo/train_log.jsonl` → `results/tech_compare.json`（`note` + `rows[{tech,protocol,views,psnr,ssim,lpips,bl_psnr,source}]`），GUI 对比页签的数据源 |
+| `scripts/brush_splat.py` | Brush PLY → WebGL 用点云：解析二进制 PLY（62 float/顶点），`rgb=clip(f_dc*SH_C0+0.5)`、`opacity=sigmoid`、`radius=max(exp(scale))`；以「不透明度 > 0.3 的核」为中心，裁掉 2.2 倍核 p85 半径以外的浮空长尾，固定种子降采样到 40 万点，写 24 字节/点 `splat.bin`（xyz f32 + rgb u8 + pad + radius f32 + opacity u8 + pad）与 `meta.json`（count / center / radius / p50 / p95 / bytes）。`ns-gui.py` 的 `brush_splat()` 按 PLY mtime 与 bytes 缓存到 run 目录 `splat/` |
+| `scripts/brush-render-video.py` | Brush 环绕视频：torch CUDA 光栅器（透视投影、3×3 高斯样本、`scatter_reduce(amin)` 深度、同深度带按权重混色、2× 超采样 + LANCZOS 缩回），绕场景出 240 帧后交 ffmpeg；`--up` 默认 `(0,0,1)`，因为 Brush 的 PLY 是 COLMAP 的 z-up |
 | `scripts/export-pointcloud.py` | 给 GUI 查看器导出点云：读 checkpoint 的 `gauss_params`（means/opacities/features_dc），按不透明度过滤 + 固定种子降采样到 30 万点，SH 直流项还原颜色，反变换回世界坐标；同时把 `data/eval_grid_120` 的解析深度反投影成 239,760 点真值；每点 20 字节（xyz float32 + rgb uint8 + pad + err uint16 + pad）写成 `pred.bin` / `gt.bin`，`meta.json` 记中心、半径、计数、字节数 |
 
 **终端进度条**
@@ -551,7 +553,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 17. **`[hidden]{display:none !important}` 之后，画布必须自己「显式显示」**：全局兜底让 `hidden` 真正生效，但 `<canvas id="pcCanvas" hidden>` 的隐藏状态也只有 JS 能解除；`renderEval()` 当时只切了 `#evalChart` / `#pcCtl` 的 `hidden`，全项目又只有实时查看器调用 `LPC.show()`，没有 `PC.show()`，于是点云页签永远是黑的（数据早已加载、`PC.has()` 为 true）。修法：`var pcon = EV.tab === "pointcloud" && window.PC && PC.has(); ... PC.show(!!pcon)`——**每个查看器实例自己负责自己的显隐**，别指望另一个实例顺手打开。
 
 
-**二十五个必须知道的新坑**
+**二十七个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -609,6 +611,16 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 原因：`state.follow` 只有点缩略图才会变 false，而重置条件写的是「`s.run.experiment` 与上次不同」；同名实验重跑（或换成另一个 run 但实验名一样）时实验名没变，重置分支根本不进，follow 一直是上一轮点缩略图留下的 false。
     - 修法：`pollState()` 改用 `s.run.run_dir` 作为 run 身份（`var key = s.run ? (s.run.run_dir || s.run.experiment) : null`），key 变了就 `selStep=null; follow=true; curShot=null` 并清 `strip._sig`/`ticks._sig`；另外把「点最新一帧」也视为恢复跟随（`state.follow = (newest === null || e.step === newest)`），否则用户点了历史帧后没有任何回到跟随的入口。
     - 顺带修：`renderSheet` 重建时把 `cur` 类判在 `state.selStep` 更新之前，跟随新帧时最新缩略图不高亮；新增 `markCur(step)`（读 `b.dataset.step`）在 `updatePreview` 设完 `selStep` 后再标一次。
+
+26. **Brush 的 PLY 是 z-up，而且九成以上的点是不透明度极低的浮空长尾**（2026-12-03，做 viewer / 环绕视频时踩）:
+    - 轴：`export_30000.ply` 的 header 注释写着 `Vertical axis: y`，照它写环绕相机（绕 y 轴转、up=(0,1,0)）得到的是「草地被拧成隧道」的画面。轴对齐渲染一看就清楚：从 +z 看是花园俯视盘、从 +y 看是侧躺，真正的上方向是 **COLMAP 的 +z**，相机 = `center + dist*(cos(yaw)cos(elev), sin(yaw)cos(elev), sin(elev))`、`up=(0,0,1)`。
+    - 长度：整片云到「高不透明度核」中心的距离 p50 就有 41、p90 到 403（半径为数百的巨型高斯），而真花园半径只有 ~11。不裁的话包围球的半径被长尾撑到几百，`dist-scale` 再乘上去，画面里只剩一粒灰点；裁法 = 先取 `opacity>0.3` 的点求中位中心，再按该核的 p85 半径乘 2.2 截断。
+    - 量化：好模型 `outputs/_runs/20261202-235341_brush/export_30000.ply` 122 万点、radius p50/p95 = 0.04/0.27、裁完 40 万点在 dist 23.6、elev 30°、splat_scale 2.6 下是一个清楚的草坪 + 树篱 diorama；坏模型（`20261202-172237_brush`、`outputs/brush/full30k`）radius p95 就 30.8、bbox 到 ±1500，只能当反例。
+
+27. **Brush 没有 `config.yml`，viewer / 视频不能走 nerfstudio 那条链**（2026-12-03）:
+    - `ns-gui.py` 的 `do_viewer` 原先把 `status.json.run.config` 交给 `.venv/Scripts/ns-viewer.exe`、`do_video` 交给 `scripts/ns-video.py`（两者都 `load_config`），Brush 的 status 里没有 config，直接报「找不到 config.yml（训练还没写出配置？）」。
+    - 现在按 `model` 分流：`brush` → `brush_splat()` 现场转点云后 `webbrowser.open("/splat?run=<run>")`；视频 → `latest_ply()` + `brush-render-video.py` 写 `renders/<exp>_orbit.mp4`。前端 `app.js` 的按钮不用改，仍是同一个 `/api/viewer`、`/api/render_video`，响应形状也没变（`{ok,url}`、job 状态）。
+    - `splat.html` 是独立页（不套 GUI 的 CSS），WebGL1 点精灵四个属性按 24 字节 stride 读；一个坑：把 offset 16 的 u8 opacity 当 float 读（`aRop`）会让 alpha 变成 NaN/垃圾值、整页全黑，必须拆成 `aRad`(float) 与 `aOp`(u8 normalized) 两个属性。
 
 **实测记录（2026-11-28）**
 

@@ -278,6 +278,45 @@ def watcher() -> None:
         time.sleep(3.0)
 
 
+# ------------------------------------------------------------- Brush（无 config 分支）
+def latest_ply(run_dir: Path):
+    """Brush 只写 export_<step>.ply，取步数最大的那个。"""
+    best, best_step = None, -1
+    for p in run_dir.glob("export_*.ply"):
+        try:
+            step = int(p.stem.rsplit("_", 1)[-1])
+        except ValueError:
+            continue
+        if step > best_step:
+            best, best_step = p, step
+    return best
+
+
+def brush_splat(run_dir: Path) -> dict | None:
+    """把最新 PLY 转成前端用的紧凑 bin（带缓存），返回 meta。"""
+    ply = latest_ply(run_dir)
+    if not ply:
+        return None
+    out = run_dir / "splat"
+    binp, metap = out / "splat.bin", out / "meta.json"
+    if binp.exists() and metap.exists() and metap.stat().st_mtime >= ply.stat().st_mtime:
+        try:
+            meta = json.loads(metap.read_text(encoding="utf-8"))
+            if meta.get("bytes") == binp.stat().st_size:
+                meta["title"] = ply.stem
+                return meta
+        except Exception:
+            pass
+    out.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run([str(PY), str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(out)],
+                          capture_output=True, text=True, env=tool_env(), timeout=600)
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout or "brush_splat.py 失败").strip()[-400:])
+    meta = json.loads(metap.read_text(encoding="utf-8"))
+    meta["title"] = ply.stem
+    return meta
+
+
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "ns-gui/2.0"
@@ -413,6 +452,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "app.js")
         if u.path == "/pointcloud.js":
             return self.send_file(GUI_DIR / "pointcloud.js")
+        if u.path == "/splat":
+            return self.send_file(GUI_DIR / "splat.html")
+        if u.path == "/splat.js":
+            return self.send_file(GUI_DIR / "splat.js")
+        if u.path == "/api/splat":
+            run = (q.get("run") or [""])[0]
+            if not SAFE_NAME.match(run):
+                return self.send_json({"error": "run 参数不合法"})
+            try:
+                meta = brush_splat(RUNS / run)
+            except Exception as exc:
+                return self.send_json({"error": str(exc)})
+            if not meta:
+                return self.send_json({"error": "这个 run 没有 export_*.ply（Brush 每 5000 步导出一次）"})
+            return self.send_json(meta)
+        if u.path == "/api/splat.bin":
+            run = (q.get("run") or [""])[0]
+            if not SAFE_NAME.match(run):
+                return self.send_error(400)
+            return self.send_file(RUNS / run / "splat" / "splat.bin", cache="no-store")
         if u.path == "/api/state":
             return self.send_json(self.state_payload())
         if u.path == "/api/log":
@@ -580,10 +639,22 @@ class Handler(BaseHTTPRequestHandler):
         if not rd:
             return {"error": "还没有训练记录"}
         st = read_status(rd) or {}
+        exp = st.get("experiment") or "render"
+        if st.get("model") == "brush":
+            ply = latest_ply(rd)
+            if not ply:
+                return {"error": "还没有 export_*.ply（Brush 每 5000 步导出，30k 约 25 分钟）"}
+            out = ROOT / "renders" / (str(exp) + "_orbit.mp4")
+            log = rd / "render_video.log"
+            proc = spawn([PY, ROOT / "scripts" / "brush-render-video.py", "--ply", ply,
+                          "--output-path", out, "--num-frames", str(int(body.get("frames") or 240))],
+                         log=log)
+            JOB.update(proc=proc, name="渲染环绕视频 → " + out.name, log=log, tail=[])
+            threading.Thread(target=self._tail_job, args=(log,), daemon=True).start()
+            return {"ok": True, "output": str(out)}
         cfg = st.get("config")
         if not cfg or not Path(cfg).exists():
             return {"error": "找不到 config.yml（训练还没写出配置？）"}
-        exp = st.get("experiment") or "render"
         out = ROOT / "renders" / (str(exp) + "_orbit.mp4")
         log = rd / "render_video.log"
         frames = int(body.get("frames") or 240)
@@ -608,6 +679,16 @@ class Handler(BaseHTTPRequestHandler):
         if not rd:
             return {"error": "还没有训练记录"}
         st = read_status(rd) or {}
+        if st.get("model") == "brush":
+            try:
+                meta = brush_splat(rd)
+            except Exception as exc:
+                return {"error": str(exc)}
+            if not meta:
+                return {"error": "还没有 export_*.ply"}
+            url = "http://127.0.0.1:%d/splat?run=%s" % (self.server.server_address[1], rd.name)
+            webbrowser.open(url)
+            return {"ok": True, "url": url}
         cfg = st.get("config")
         if not cfg or not Path(cfg).exists():
             return {"error": "找不到 config.yml"}

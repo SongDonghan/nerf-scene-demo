@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brush 点云 · nerf-scene-demo</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { background: #0b0b16; color: #eef0fa; font: 14px/1.5 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas.drag { cursor: grabbing; }
+  .bar { position: fixed; left: 20px; top: 18px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+  .bar b { font-size: 15px; font-weight: 600; }
+  .bar span { font-size: 12.5px; color: #9aa1c4; }
+  .hint { position: fixed; left: 20px; bottom: 16px; font-size: 12.5px; color: #9aa1c4; }
+  .tools { position: fixed; right: 20px; top: 18px; display: flex; gap: 8px; }
+  .tools button {
+    appearance: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08);
+    color: #eef0fa; font: inherit; font-size: 12.5px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  }
+  .tools button:hover { background: rgba(255,255,255,.16); }
+  .tools button:focus-visible { outline: 2px solid #8ca0ff; outline-offset: 2px; }
+  .empty { position: fixed; inset: 0; display: grid; place-items: center; color: #9aa1c4; font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="bar"><b id="title">Brush 点云</b><span id="sub">加载中…</span></div>
+<div class="tools">
+  <button id="btnReset" type="button">重置视角</button>
+</div>
+<p class="hint">拖动旋转 · 滚轮缩放 · 双击重置</p>
+<div class="empty" id="empty" hidden></div>
+<script src="/splat.js"></script>
+</body>
+</html>

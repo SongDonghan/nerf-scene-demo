@@ -2,7 +2,7 @@
 
 > 承接 [NEXT.md](NEXT.md)（数据层：几何真值、少图重建）与 [INNOVATION.md](INNOVATION.md)（A 频谱评测 / B 主动采集）。
 > 本文只回答一个问题：**答辩和演示现场，什么东西能让人眼前一亮。**
-> 状态：方向定稿；评测区五个页签（含三技术对比）+ 独立「实时」区块、点云查看器（原地切换，不跳页签）均已上线（2026-12-02）；Brush 与 mininerf 已接进同一个训练控制台。
+> 状态：方向定稿；评测区五个页签（含三技术对比）+ 独立「实时」区块、点云查看器（原地切换，不跳页签）均已上线（2026-12-02）；Brush 与 mininerf 已接进同一个训练控制台，Brush 还补了独立的 PLY 查看器与环绕视频（2026-12-03）。
 
 ---
 
@@ -170,6 +170,7 @@ GUI 目前只有「训练中」的实时信息，评测结果、历史运行、�
 - [ ] 频谱面板：数字与 `results/spectral_*.json` 一致
 - [x] 对比页签：五根柱子与 `results/tech_compare.json` 逐项一致（28.70 / 17.36 / 13.62 / 15.13 / 20.91），协议文字与数字同屏出现
 - [x] Brush / mininerf 接入：模型下拉选 brush 跑 1000 步（8.1 s，PSNR 显示 `--`）、选 mininerf 跑 400 步（100%，PSNR 14.15），两者都写了合法 `status.json` 与预览帧
+- [x] Brush 的 viewer / 视频：Brush 不写 `config.yml`，改由 `scripts/brush_splat.py`（PLY → 24 字节/点 bin）与 `scripts/brush-render-video.py`（torch 光栅器 + ffmpeg）直接读 `export_*.ply`；GUI 的「viewer」「渲染视频」按钮对 `model=brush` 自动分流，实测 40 万高斯、240 帧 / 640×480 约 30 s
 - [ ] 三技术对比：三条轨迹同一相机
 - [ ] 每个面板截图一份，放进 `docs/images/`
 

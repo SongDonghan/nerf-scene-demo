@@ -23,7 +23,7 @@
 | 自研 mininerf | **已跑通**：纯 PyTorch NeRF，零编译零下载，能训练并渲染环绕视频 |
 | 照片 → 位姿 | **已跑通**：`ns-process-data` + COLMAP 4.2.1（参数垫片见下） |
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
-| Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
+| Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式；它不写 config.yml，viewer / 环绕视频改由 scripts/brush_splat.py + scripts/brush-render-video.py 直接读 export_*.ply |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 | 训练控制台 | **三版重做**（2026-12-02）：零依赖 `http.server` + 手写深色工作台（顶部条 + 单列主区、珠光流动背景、15% 白玻璃卡片、平滑过渡折线、自绘下拉、自定义滚动条、Vercel 风格 toast、悬停微交互），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
 | 评测区（GUI 内） | 已完成：五个页签（跨视角 / 频谱 / 几何 / 点云 / 对比）+ 与评测平级的独立「实时」区块，页签直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
@@ -236,6 +236,16 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![实时区块点云模式：该 checkpoint 的高斯云与真值点云叠加，原位显示不跳页签](docs/images/gui-live-cloud-2026-12-02.png)
 
+- **Brush 的 viewer / 环绕视频**：Brush 只吐 export_&lt;step&gt;.ply，没有 config.yml，所以 ns-viewer 与 ns-video.py 那套读 load_config 的链路都用不了。为此加了两条独立通道，都直接吃 PLY：
+  - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外的浮空长尾，再压成 24 字节/点的 splat.bin + meta.json（中心 / 半径 / 点数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
+  - scripts/gui/splat.html + splat.js：原生 WebGL1 点精灵查看器（位置 / 颜色 / 半径 / 不透明度四个属性），拖拽旋转、滚轮缩放、双击复位；标题栏直接写 export_30000 · 400,000 个高斯
+  - scripts/brush-render-video.py：torch CUDA 写的最小高斯光栅器——透视投影、每颗 3×3 高斯采样、scatter_reduce(amin) 取最近深度、同深度带内按权重混色，2× 超采样后 LANCZOS 缩回；绕场景转一圈出 240 帧再交 ffmpeg。GUI 的「渲染视频」按钮对 model=brush 改走它，输出 renders/&lt;实验名&gt;_orbit.mp4。实测 360_garden 30k：40 万点 / 240 帧 / 640×480 / 约 30 s
+  - 两个必须知道的坑：① PLY header 写着 Vertical axis: y，但实测绕 y 转会把草地转成隧道，真正的上方向是 COLMAP 的 +z；② 整片云里绝大多数点是不透明度极低的浮空长尾（整云 p90 距离 400+，真花园半径只有 ~11），不裁就是一片噪点、包围球还会膨胀到镜头只能看到一粒灰点
+
+![Brush 的 PLY 查看器：40 万高斯、拖拽旋转，按 export 步数打开](docs/images/gui-brush-splat-2026-12-03.png)
+
+![Brush 环绕视频的一帧：brush-render-video.py 用 torch 光栅化 export_30000.ply](docs/images/brush-orbit-2026-12-03.png)
+
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 
 ## 结果与指标（本机实测，2026-11-29）
@@ -365,6 +375,8 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | 点云导出（GUI 查看器用，20 字节/点二进制） | `scripts/export-pointcloud.py` |
 | Brush 评测（留出视角 PSNR / SSIM / LPIPS / 分带） | `scripts/brush-eval.py` |
 | Brush 训练启动器（GUI 用，写 status.json + 预览帧） | `scripts/brush-run.py` |
+| Brush PLY → 24 字节/点 bin + meta（viewer 用） | `scripts/brush_splat.py` |
+| Brush PLY → 环绕视频（torch 光栅器 + ffmpeg） | `scripts/brush-render-video.py` |
 | mininerf 训练启动器（GUI 用，同上） | `scripts/mininerf-run.py` |
 | 启动器共享件（status.json 原子写 / 预览帧镜像） | `scripts/runner_compat.py` |
 | 三条技术路线指标汇总（GUI 对比页签） | `scripts/research-tech-compare.py` |
