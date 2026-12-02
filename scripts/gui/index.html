@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>nerf-scene-demo 训练控制台</title>
 <meta name="description" content="在本地浏览器里启动、监控并回看 nerf-scene-demo 的 3D 重建训练。" />
-<link rel="stylesheet" href="/style.css?v=19" />
+<link rel="stylesheet" href="/style.css?v=23" />
 <style>
   /* Hallmark · 2026-12-02 · scope: app screen · critical states */
   html, body { overflow-x: clip; }
@@ -125,6 +125,7 @@
         <button class="tab" type="button" role="tab" aria-selected="false" data-tab="spectral">频谱</button>
         <button class="tab" type="button" role="tab" aria-selected="false" data-tab="geometry">几何</button>
         <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pointcloud">点云</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="live">实时</button>
       </div>
       <span class="evalmeta num" id="evalMeta"></span>
     </div>
@@ -141,6 +142,11 @@
           <button class="btn" type="button" data-pc="both">叠合</button>
           <button class="btn" type="button" data-pc="err">误差</button>
         </div>
+        <div class="pcctl" id="liveCtl" hidden>
+          <button class="btn is-on" type="button" data-lv="view">跨视角</button>
+          <button class="btn" type="button" data-lv="geo">几何</button>
+          <button class="btn" type="button" data-lv="cloud">点云</button>
+        </div>
         <dl class="evalfigs" id="evalFigs"></dl>
         <ul class="evallist" id="evalList"></ul>
         <div class="evalnav" id="evalNav">
@@ -154,7 +160,7 @@
   </div>
 </main>
 
-<script src="/pointcloud.js?v=19"></script>
-<script src="/app.js?v=19"></script>
+<script src="/pointcloud.js?v=26"></script>
+<script src="/app.js?v=26"></script>
 </body>
 </html>

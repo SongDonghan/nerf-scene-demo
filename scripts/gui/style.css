@@ -597,6 +597,7 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .evalchart canvas#pcCanvas { height: 340px; touch-action: none; }
 .evalchart canvas[hidden] { display: none; }
 .pcctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.pcctl#liveCtl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pcctl[hidden] { display: none; }
 .pcctl .btn { height: 32px; font-size: 12.5px; }
 .pcctl .btn.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
@@ -646,6 +647,8 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .evalfigs dt { font-size: 11.5px; color: var(--ink-3); order: 2; }
 
 .evalfigs dd { margin: 0; font-family: var(--mono); font-size: 17px; order: 1; }
+
+.evalbody.livewide { grid-template-columns: minmax(0, 1fr) 560px; }
 
 .evalbody.bare { grid-template-columns: minmax(0, 1fr); }
 

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var state = { run: null, preview: null, selStep: null, logSig: "", curShot: null };
+  var state = { run: null, preview: null, selStep: null, follow: true, logSig: "", curShot: null };
   var $ = function (id) { return document.getElementById(id); };
 
   function cssVar(name) {
@@ -226,6 +226,7 @@
       b.appendChild(im);
       b.appendChild(s);
       b.onclick = function () {
+        state.follow = false;
         state.selStep = e.step;
         setImage(shotUrl(pv, e, 0));
         Array.prototype.forEach.call(strip.children, function (c) { c.classList.remove("cur"); });
@@ -251,7 +252,8 @@
     var last = entries[entries.length - 1];
     renderSheet(pv);
     drawTicks(entries, (state.run && state.run.total) || 0);
-    if (state.selStep === null || state.selStep === last.step) {
+    // follow=true 时始终跟最新一帧；只有用户点过缩略图才停下（否则训练到第二个 ckpt 起大图就不再刷新）
+    if (state.follow || state.selStep === null || state.selStep === last.step) {
       state.selStep = last.step;
       setImage(shotUrl(pv, last, 0));
     }
@@ -273,7 +275,7 @@
 
   /* ---------------------------------------------------------------- eval */
 
-  var EV = { data: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred" };
+  var EV = { data: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null };
 
   var EV_IMG = { cross: "grid120_30k", geometry: "geometry_30k" };
 
@@ -288,6 +290,65 @@
     return EV.tab === "cross" ? d.cross : (EV.tab === "geometry" ? d.geometry : null);
   }
 
+  /* 实时评测：每个 checkpoint 算一次，四行小倍图按 step 逐跳刷新 */
+  function drawLive(ctx, w, h) {
+    var pts = (EV.live && EV.live.points) || [];
+    var ink3 = cssVar("--ink-3") || "#9a9387";
+    var rule = cssVar("--rule") || "#ddd7ca";
+    var accent = cssVar("--accent") || "#b8401f";
+    var mono = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    var defs = [
+      ["PSNR", "psnr", "dB", 1],
+      ["低频 PSNR", "bl_psnr", "dB", 1],
+      ["深度 abs_rel", "abs_rel", "", 3],
+      ["点云精度", "pc_acc", "m", 2]
+    ];
+    var left = 104, right = 78, top = 18, bottom = 24;
+    var iw = w - left - right;
+    var rh = (h - top - bottom) / defs.length;
+    if (!pts.length) {
+      ctx.fillStyle = ink3;
+      ctx.font = mono;
+      ctx.fillText("等待第一个 checkpoint", left, top + 24);
+      return;
+    }
+    defs.forEach(function (def, ri) {
+      var key = def[1];
+      var vals = pts.map(function (p) { return p[key]; });
+      var y0 = top + ri * rh;
+      var baseline = y0 + rh - 12;
+      ctx.strokeStyle = rule; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(left, baseline); ctx.lineTo(left + iw, baseline); ctx.stroke();
+      ctx.fillStyle = cssVar("--ink-2") || "#6b655a";
+      ctx.font = '12px "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(def[0], 0, y0 + rh / 2 + 4);
+      var good = vals.filter(function (v) { return typeof v === "number" && isFinite(v); });
+      if (!good.length) return;
+      var lo = Math.min.apply(null, good), hi = Math.max.apply(null, good);
+      if (hi - lo < 1e-9) { hi = lo + 1; lo -= 1; }
+      var ph = rh - 30;
+      var lx = left, ly = 0;
+      ctx.beginPath();
+      vals.forEach(function (v, i) {
+        var px = left + iw * (i / Math.max(vals.length - 1, 1));
+        var py = y0 + 10 + ph * (1 - ((typeof v === "number" ? v : lo) - lo) / (hi - lo));
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        lx = px; ly = py;
+      });
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = cssVar("--ink") || "#1b1a17";
+      ctx.font = '13px "Cascadia Mono", Consolas, ui-monospace, monospace';
+      var last = vals[vals.length - 1];
+      ctx.fillText(num(last, def[3]) + (def[2] ? " " + def[2] : ""), left + iw + 10, y0 + rh / 2 + 4);
+    });
+    ctx.fillStyle = ink3; ctx.font = mono;
+    ctx.fillText(String(pts[0].step), left, h - 6);
+    var t1 = String(pts[pts.length - 1].step);
+    ctx.fillText(t1, left + iw - ctx.measureText(t1).width, h - 6);
+  }
+
   function drawEvalChart() {
     var c = $("evalChart");
     if (!c) return;
@@ -300,6 +361,7 @@
     var ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (EV.tab === "live") { drawLive(ctx, w, h); return; }
 
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
@@ -468,6 +530,43 @@
         list.appendChild(li);
       });
     }
+    if (EV.tab === "live") {
+      var livePts = (EV.live && EV.live.points) || [];
+      if (!livePts.length) {
+        $("evalMeta").textContent = "等待 checkpoint";
+        img.classList.remove("on");
+        bare(true);
+        nav.hidden = true;
+        $("evalEmpty").hidden = false;
+        return;
+      }
+      var li = EV.liveIdx === null ? livePts.length - 1 : Math.max(0, Math.min(EV.liveIdx, livePts.length - 1));
+      EV.liveIdx = li;
+      var lp = livePts[li];
+      var hasGeo = !!lp.geo;
+      var mode = EV.liveView === "geo" && hasGeo ? "geo" : "view";
+      bare(!lp.view);
+      shotEl.hidden = !lp.view;
+      shotEl.classList.toggle("wide", mode === "view");
+      $("evalEmpty").hidden = true;
+      nav.hidden = false;
+      $("evalRange").max = String(livePts.length - 1);
+      $("evalRange").value = String(li);
+      if (lp.view) {
+        img.onload = function () { img.classList.add("on"); };
+        img.src = "/preview?run=" + encodeURIComponent(EV.live.run || "") +
+          "&f=" + encodeURIComponent(mode === "geo" ? lp.geo : lp.view) + "&v=" + lp.step + mode;
+      }
+      $("evalMeta").textContent = "第 " + lp.step + " 步 / " + livePts.length + " 个检查点 · 视角 " + num(lp.view_az, 1) + "°";
+      figs.appendChild(evalFig("PSNR", num(lp.psnr, 2) + " dB"));
+      figs.appendChild(evalFig("低频 PSNR", num(lp.bl_psnr, 2) + " dB"));
+      figs.appendChild(evalFig("深度 abs_rel", num(lp.abs_rel, 3)));
+      rows(livePts.slice(-4).reverse().map(function (p, k) {
+        return ["第 " + p.step + " 步 · " + num(p.psnr, 2) + " dB",
+          "低频 " + num(p.bl_psnr, 2) + " · 深度 " + num(p.abs_rel, 3) + " · 点云 " + num(p.pc_acc, 2) + " m"];
+      }));
+      return;
+    }
     if (!d) {
       $("evalMeta").textContent = "暂无结果";
       img.classList.remove("on");
@@ -530,6 +629,15 @@
     }
 
     if (EV.tab === "pointcloud" && d.pointcloud) {
+      if (EV.pcLive) {
+        var lv = EV.pcLive;
+        $("evalMeta").textContent = "第 " + lv.step + " 步 · 高斯 " + num(lv.pred, 0) + " 点 · 真值 " + num(lv.gt, 0) + " 点";
+        figs.appendChild(evalFig("平均精度", num(lv.acc, 2)));
+        figs.appendChild(evalFig("中位精度", num(lv.med, 2)));
+        figs.appendChild(evalFig("检查点", lv.step + " 步"));
+        rows([["第 " + lv.step + " 步 · 平均精度 / 中位精度", num(lv.acc, 2) + " / " + num(lv.med, 2)]]);
+        return;
+      }
       var runs = d.pointcloud.runs || [];
       var pcCounts = window.PC && PC.counts ? PC.counts() : { pred: 0, gt: 0 };
       $("evalMeta").textContent = "真值 " + (pcCounts.gt || d.pointcloud.gt_points || 0) + " 点 · 高斯 " + (pcCounts.pred || 0) + " 点";
@@ -549,8 +657,12 @@
 
   function renderEval() {
     var pcon = EV.tab === "pointcloud" && window.PC && PC.has();
+    var lpts = (EV.live && EV.live.points) || [];
+    var body = $("evalBody");
+    if (body) body.classList.toggle("livewide", EV.tab === "live" && !!lpts.length);
     $("evalChart").hidden = !!pcon;
     $("pcCtl").hidden = !pcon;
+    $("liveCtl").hidden = !(EV.tab === "live" && lpts.length);
     if (window.PC) PC.show(!!pcon);
     drawEvalChart();
     renderEvalSide();
@@ -560,6 +672,10 @@
     Array.prototype.forEach.call($("pcCtl").children, function (b) {
       b.classList.toggle("is-on", b.dataset.pc === EV.pcMode);
       b.setAttribute("aria-pressed", b.dataset.pc === EV.pcMode ? "true" : "false");
+    });
+    Array.prototype.forEach.call($("liveCtl").children, function (b) {
+      b.classList.toggle("is-on", b.dataset.lv === EV.liveView);
+      b.setAttribute("aria-pressed", b.dataset.lv === EV.liveView ? "true" : "false");
     });
   }
 
@@ -582,22 +698,67 @@
   Array.prototype.forEach.call($("evalTabs").children, function (b) {
     b.onclick = function () {
       EV.tab = b.dataset.tab;
+      EV.pcLive = null;
       EV.idx = 0;
       renderEval();
     };
   });
 
+  function liveStep() {
+    var pts = (EV.live && EV.live.points) || [];
+    EV.liveIdx = Math.max(0, Math.min(EV.liveIdx === null ? pts.length - 1 : EV.liveIdx, pts.length - 1));
+    return EV.liveIdx;
+  }
+
   function stepEval(delta) {
-    EV.idx = Math.max(0, EV.idx + delta);
+    if (EV.tab === "live") {
+      var pts = (EV.live && EV.live.points) || [];
+      if (!pts.length) return;
+      EV.liveIdx = Math.max(0, Math.min(liveStep() + delta, pts.length - 1));
+    } else {
+      EV.idx = Math.max(0, EV.idx + delta);
+    }
     renderEval();
   }
 
   $("evalPrev").onclick = function () { stepEval(-1); };
   $("evalNext").onclick = function () { stepEval(1); };
   $("evalRange").oninput = function () {
-    EV.idx = Number(this.value) || 0;
+    if (EV.tab === "live") EV.liveIdx = Number(this.value) || 0;
+    else EV.idx = Number(this.value) || 0;
     renderEval();
   };
+
+  Array.prototype.forEach.call($("liveCtl").children, function (b) {
+    b.onclick = function () {
+      var mode = b.dataset.lv;
+      if (mode === "cloud") return openLiveCloud();
+      EV.liveView = mode;
+      renderEval();
+    };
+  });
+
+  /* 把这个 checkpoint 的点云塞进 WebGL 查看器，再切到点云页签 */
+  function openLiveCloud() {
+    var pts = (EV.live && EV.live.points) || [];
+    var lp = pts[liveStep()];
+    if (!lp || !lp.cloud || !window.PC) return;
+    var c = lp.cloud;
+    var base = "/preview?run=" + encodeURIComponent(EV.live.run || "") + "&f=";
+    PC.loadFrom({
+      center: c.center, radius: c.radius, maxErr: c.maxErr,
+      pred: { url: base + encodeURIComponent(c.pred.file) + "&v=" + c.pred.bytes, bytes: c.pred.bytes },
+      gt: c.gt ? { url: base + encodeURIComponent(c.gt.file), bytes: c.gt.bytes } : null,
+      trim: 0, scale: 1.8
+    }).then(function (meta) {
+      if (!meta) return toast("点云还没导出");
+      EV.pcLive = { step: lp.step, acc: lp.pc_acc, med: lp.pc_med, pred: c.pred.count, gt: c.gt ? c.gt.count : 0 };
+      EV.pcMode = "both";
+      if (window.PC) PC.setMode("both");
+      EV.tab = "pointcloud";
+      renderEval();
+    });
+  }
 
   Array.prototype.forEach.call($("pcCtl").children, function (b) {
     b.onclick = function () {
@@ -650,6 +811,7 @@
       if (exp && exp !== state.exp) {
         state.exp = exp;
         state.selStep = null;
+        state.follow = true;
         state.curShot = null;
         $("strip")._sig = null;
         $("ticks")._sig = null;
@@ -661,6 +823,15 @@
 
   function pollPreview() { api("/api/preview").then(updatePreview).catch(function () {}); }
   function pollLog() { api("/api/log").then(updateLog).catch(function () {}); }
+  function pollLive() {
+    api("/api/eval_live").then(function (d) {
+      var before = EV.live && EV.live.points ? EV.live.points.length : 0;
+      EV.live = d;
+      var after = (d && d.points) ? d.points.length : 0;
+      if (EV.liveIdx !== null && after > before) EV.liveIdx = after - 1;
+      if (EV.tab === "live") renderEval();
+    }).catch(function () {});
+  }
 
   /* ------------------------------------------------------------- actions */
 
@@ -722,6 +893,7 @@
   setInterval(pollState, 1000);
   setInterval(pollPreview, 2500);
   setInterval(pollLog, 1500);
+  setInterval(pollLive, 3000);
   window.addEventListener("resize", function () {
     drawChart((state.run && state.run.psnr_history) || []);
     drawEvalChart();

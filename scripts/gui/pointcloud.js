@@ -199,15 +199,15 @@
     if ((mode === "pred" || mode === "both" || mode === "err") && clouds.pred) {
       bindCloud(clouds.pred);
       gl.uniform1i(uni.uMode, mode === "err" ? 2 : 0);
-      gl.uniform1f(uni.uSize, mode === "err" ? 1.7 : 1.9);
-      gl.uniform1f(uni.uTrim, mode === "pred" ? 0.35 : 0.0);
+      gl.uniform1f(uni.uSize, (mode === "err" ? 1.7 : 1.9) * (S.scale || 1));
+      gl.uniform1f(uni.uTrim, mode === "pred" ? (S.trim === undefined ? 0.35 : S.trim) : 0.0);
       gl.drawArrays(gl.POINTS, 0, clouds.pred.count);
     }
     if ((mode === "gt" || mode === "both") && clouds.gt) {
       bindCloud(clouds.gt);
       gl.uniform1i(uni.uMode, 3);
       gl.uniform1f(uni.uTrim, 0.0);
-      gl.uniform1f(uni.uSize, 1.6);
+      gl.uniform1f(uni.uSize, 1.6 * (S.scale || 1));
       gl.drawArrays(gl.POINTS, 0, clouds.gt.count);
     }
     canvas.style.cursor = drag ? "grabbing" : "grab";
@@ -247,12 +247,32 @@
         upload("pred", bufs[0]);
         upload("gt", bufs[1]);
         S.meta = meta;
+        S.trim = 0.35;
         bindPointer();
         S.dirty = true;
         want();
         return meta;
       });
     }).catch(function () { return null; });
+  }
+
+  /* 从任意来源加载（实时页签的每个 checkpoint 各有一份点云）。spec:
+     { center:[x,y,z], radius, maxErr, pred:{url,bytes}, gt:{url,bytes} } */
+  function loadFrom(spec) {
+    if (!spec || !spec.pred) return Promise.resolve(null);
+    if (!initGL()) return Promise.resolve(null);
+    return Promise.all([fetchBuf(spec.pred.url), spec.gt ? fetchBuf(spec.gt.url) : Promise.resolve(null)])
+      .then(function (bufs) {
+        upload("pred", bufs[0]);
+        if (bufs[1]) upload("gt", bufs[1]);
+        S.meta = { center: spec.center || [0, 0, 0], radius: spec.radius || 4, max_err: spec.maxErr || 4 };
+        S.trim = spec.trim === undefined ? 0.35 : spec.trim;
+        S.scale = spec.scale || 1;
+        bindPointer();
+        S.dirty = true;
+        want();
+        return S.meta;
+      }).catch(function () { return null; });
   }
 
   function show(on) {
@@ -307,6 +327,7 @@
 
   window.PC = {
     load: load,
+    loadFrom: loadFrom,
     show: show,
     setMode: setMode,
     reset: reset,

@@ -26,7 +26,7 @@
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 | 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
-| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云四个页签，直接读 `results/*.json` 与 `results/renders/`，不占 GPU（见下方 §5 第二张图） |
+| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云 / 实时五个页签，前四个直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
 | 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
 
@@ -162,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ~~~
 
 - 零依赖：`scripts\ns-gui.py` 用标准库 `http.server` 起服务（**不再需要 Streamlit**），前端是 `scripts/gui/` 里的 `index.html` + `style.css` + `app.js`，浅色工作台（暖纸底、单一朱红强调、等宽数字）
-- 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，下方胶片条可回看历史帧）+ 带坐标刻度的 PSNR 折线 + 训练日志窗口
+- 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，**大图默认跟着最新帧走**，点一下胶片条才钉在那一帧，下方胶片条可回看历史帧）+ 带坐标刻度的 PSNR 折线 + 训练日志窗口
 - 右侧面板：数据集 / 模型 / 迭代数 / 分辨率缩放 / 预览步长 / 实验名，以及「开始训练」「停止」「渲染视频」「viewer」
 - 训练与预览是**两个进程**：`ns-run.py` 负责训练，`ns-preview.py` 常驻轮询 `nerfstudio_models/*.ckpt`，一有新 checkpoint 就 `load_state_dict` 后渲染固定机位。预览约占 0.5~1 GB 显存，显存紧就在面板里关掉「训练时实时预览」
 - 停止按钮：GUI 在运行目录写 `stop.flag`，`ns-run.py` 收到后自己 `terminate()` 训练子进程（父杀子永远允许，比外部 `taskkill` 稳），最终状态记为 `stopped`
@@ -170,7 +170,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
-- 页面底部的**评测区**把已有实验变成可点的证据，四个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）。后端只多了两个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
+- 页面底部的**评测区**把已有实验变成可点的证据，五个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）；`实时` 是训练过程中每出一个 checkpoint 就地现算的四条曲线（PSNR / 低频 PSNR / 深度 abs_rel / 点云精度），只有开着「训练时实时预览」才有数据。后端只多了三个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）、`GET /api/eval_live`（读最近一次运行的 `preview/live.jsonl`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
 
 ![评测区：跨视角 PSNR 曲线与 GT/预测并排图](docs/images/gui-eval-2026-12-02.png)
 
@@ -180,6 +180,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 点云只在本地生成、不入库：`results/pointcloud_scene/` 下 `pred.bin`、`gt.bin`、`meta.json`（`python scripts/export-pointcloud.py --load-config <config.yml>` 重跑）
 
 ![点云查看器：真值（球壳 + 条纹地面）](docs/images/gui-pointcloud-2026-12-02.png)
+
+- **实时页签**：`scripts/ns-preview.py` 每渲染完一个 checkpoint，顺带在 8 个固定机位（0°/3°/63°/123°/183°/243°/303°/333°，0.75 分辨率、40k 点采样）算 PSNR、低频 PSNR、深度 abs_rel 与点云精度，追加一行到 `outputs/_runs/<时间戳>_<模型>/preview/live.jsonl`；前端每 3 s 拉 `/api/eval_live` 画成四行小图，右侧给出当前值、下方列出每个 checkpoint 的明细。实测一次 3000 迭代的运行：第 1000 步 PSNR 14.01 / 低频 15.45 / abs_rel 0.843 / 点云 4.15 m，第 2500 步 14.33 / 16.27 / 0.840 / 3.73 m——**四个指标同屏看涨，比单看训练 PSNR 诚实得多**
+- 每个 checkpoint 不止四个数字，还落三件可视化证据：`live/step_%06d_view.png`（方位角 63° 的中间视角，GT | 预测并排 960×360）、`live/step_%06d_geo.png`（2×2 的 GT 深度 / 预测深度 / GT 法线 / 深度误差热图，960×720）、`live/step_%06d_cloud.bin`（该步 40k 个高斯的中心与误差，20 字节/点）。页签右侧三个按钮 `跨视角 / 几何 / 点云` 直接切图；点「点云」会把这一步的点云塞进 WebGL 查看器（真值 63,344 点 + 预测），并跳到点云页签，可拖拽旋转
+- 踩过的三个坑：① 训练进程正在写 `.ckpt` 时 `torch.load` 会卡死，worker 现在先取两次 `stat()` 比对大小、并要求 mtime 距今 >1 s 才加载；② 大图原来只认第一帧（`selStep` 被首帧钉死），改成显式 `follow` 标志，点缩略图才取消跟随；③ GUI 重启后旧 worker 变孤儿，同一 run 会有两个进程写同一份 `live.jsonl`，现在 `ns-preview.py` 用 `preview/.worker.pid` 独占锁，第二个进程直接退出
+
+![评测区实时页签：四个指标 + 每个 checkpoint 的 GT/预测对照](docs/images/gui-eval-live-2026-12-02.png)
+
+![实时页签点云模式：该 checkpoint 的高斯云与真值点云叠加](docs/images/gui-eval-live-cloud-2026-12-02.png)
 
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 
@@ -318,7 +326,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
 | M3 | 对比实验 | nerfacto vs splatfacto 指标表 **已达成**（见「两种表示方式的对照」） |
 | M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份；训练控制台（网页 GUI + 中间产物时间轴）**已完成**（2026-12-02） |
-| M5 | 交互式证据 | 评测区四页签 + 点云查看器 + 代表视角图入库 **已完成**（2026-12-02），PSNR 28.7 与 unseen 13.6 能当场点出来 |
+| M5 | 交互式证据 | 评测区五页签（含实时）+ 点云查看器 + 代表视角图入库 **已完成**（2026-12-02），PSNR 28.7 与 unseen 13.6 能当场点出来 |
 
 ## Windows 上的坑（都已在文档里写清）
 

@@ -181,6 +181,23 @@ def preview_state(run_dir: Path | None) -> dict:
     }
 
 
+def live_eval_state(run_dir: Path | None) -> dict:
+    """实时评测历史：ns-preview.py 每个 checkpoint 追加一行到 preview/live.jsonl。"""
+    if run_dir is None:
+        return {"run": None, "points": []}
+    p = run_dir / "preview" / "live.jsonl"
+    pts = []
+    if p.exists():
+        try:
+            for line in p.read_text(encoding="utf-8").splitlines()[-400:]:
+                line = line.strip()
+                if line:
+                    pts.append(json.loads(line))
+        except Exception:
+            pts = []
+    return {"run": run_dir.name, "points": pts}
+
+
 def ensure_preview_worker(run_dir: Path, status: dict) -> None:
     """训练跑起来、config 出现后，拉起中间产物渲染进程（每个 run 一个）。"""
     if not LIVE_ENABLED:
@@ -352,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/preview":
             rd = latest_run_dir()
             return self.send_json(preview_state(rd))
+        if u.path == "/api/eval_live":
+            return self.send_json(live_eval_state(latest_run_dir()))
         if u.path == "/api/eval":
             return self.send_json(self.eval_payload())
         if u.path.startswith("/results/"):
@@ -374,7 +393,8 @@ class Handler(BaseHTTPRequestHandler):
                 f.resolve().relative_to((RUNS / run / "preview").resolve())
             except Exception:
                 return self.send_error(403)
-            return self.send_file(f, cache="public, max-age=86400")
+            # 点云 bin 每步都会重写，不能给浏览器长缓存
+            return self.send_file(f, cache="no-store" if name.endswith(".bin") else "public, max-age=86400")
         self.send_error(404)
 
     def state_payload(self) -> dict:
