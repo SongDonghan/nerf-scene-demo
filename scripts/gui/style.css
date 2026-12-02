@@ -1159,15 +1159,15 @@ select option:disabled { color: var(--faint); }
   --shell-bg: rgba(255, 255, 255, .05);
   --shadow-app: 0 30px 80px rgba(2, 3, 16, .50);
   --card-shadow: 0 12px 34px rgba(2, 3, 16, .35);
-  --card-bg: rgba(255, 255, 255, .10);
+  --card-bg: rgba(16, 16, 34, .52);
   --topbar-bg: rgba(255, 255, 255, .04);
   --hover-veil: rgba(255, 255, 255, .10);
   --track-bg: rgba(255, 255, 255, .14);
   --track-fill: #C9A8FF;
   --chip-bg: rgba(255, 255, 255, .06);
-  --hero-a: rgba(255, 255, 255, .16);
-  --hero-b: rgba(255, 255, 255, .06);
-  --hero-line: rgba(255, 255, 255, .16);
+  --hero-a: rgba(40, 40, 82, .62);
+  --hero-b: rgba(16, 16, 36, .55);
+  --hero-line: rgba(255, 255, 255, .18);
   --field-bg: rgba(255, 255, 255, .08);
   --option-bg: #14142B;
   --log-bg: rgba(8, 8, 20, .55);
@@ -1193,27 +1193,8 @@ body {
   color: var(--ink);
 }
 
-/* 极光：四团深蓝紫光斑，只做 transform 动画，缓慢流动 */
-body::before {
-  content: "";
-  position: fixed;
-  inset: -35%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(38% 42% at 22% 28%, var(--aurora-1), transparent 64%),
-    radial-gradient(34% 38% at 78% 22%, var(--aurora-2), transparent 62%),
-    radial-gradient(42% 44% at 70% 82%, var(--aurora-3), transparent 66%),
-    radial-gradient(30% 34% at 12% 86%, var(--aurora-4), transparent 66%);
-  filter: blur(44px) saturate(125%);
-  animation: auroraDrift 44s ease-in-out infinite alternate;
-}
-
-@keyframes auroraDrift {
-  0%   { transform: translate3d(-2%, -1%, 0) scale(1); }
-  50%  { transform: translate3d(3%, 2%, 0) scale(1.08); }
-  100% { transform: translate3d(-1%, 3%, 0) scale(1.03); }
-}
+/* 背景的极光改由 .aurora 里的三个珠光色块承担（见文件末尾「视觉四版」）；
+   旧的静态 body::before 会盖住动画层，已整块移除。 */
 
 ::selection { background: var(--sel); color: var(--white); }
 
@@ -1443,7 +1424,6 @@ body::-webkit-scrollbar { display: none; }
   .chip { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body::before { animation: none; }
   .btn:hover:not(:disabled), .iconbtn:hover, .thumb:hover, .tab:hover, .topnav a:hover { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -1454,10 +1434,10 @@ body::-webkit-scrollbar { display: none; }
    珠光流动背景 / 自有下拉 / 实时独立区块 / 评测高度过渡 */
 
 :root {
-  --pearl-1: rgba(126, 132, 255, .55);
-  --pearl-2: rgba(160, 138, 255, .46);
-  --pearl-3: rgba(104, 156, 255, .40);
-  --pearl-4: rgba(186, 150, 255, .34);
+  --pearl-1: rgba(126, 132, 255, .85);
+  --pearl-2: rgba(160, 138, 255, .72);
+  --pearl-3: rgba(104, 156, 255, .62);
+  --pearl-4: rgba(186, 150, 255, .55);
   --panel-bg: rgba(18, 18, 38, .94);
   --panel-line: rgba(255, 255, 255, .16);
   --panel-shadow: 0 26px 60px rgba(2, 3, 16, .62);
@@ -1473,31 +1453,31 @@ body::-webkit-scrollbar { display: none; }
 }
 .aurora .blob {
   position: absolute;
-  width: 62vmax;
-  height: 54vmax;
+  width: 78vmax;
+  height: 70vmax;
   border-radius: 50%;
-  filter: blur(72px) saturate(1.2);
+  filter: blur(72px) saturate(1.25);
   mix-blend-mode: screen;
-  opacity: .62;
+  opacity: .8;
   will-change: transform, border-radius;
 }
 .aurora .b1 {
   left: -20vmax;
   top: -18vmax;
   background: radial-gradient(closest-side, var(--pearl-1), transparent 72%);
-  animation: pearlA 46s ease-in-out infinite alternate;
+  animation: pearlA 15s ease-in-out infinite alternate;
 }
 .aurora .b2 {
   right: -18vmax;
   bottom: -20vmax;
   background: radial-gradient(closest-side, var(--pearl-2), transparent 70%);
-  animation: pearlB 61s ease-in-out infinite alternate;
+  animation: pearlB 20s ease-in-out infinite alternate;
 }
 .aurora .b3 {
   left: 34vmax;
   top: 26vmax;
   background: radial-gradient(closest-side, var(--pearl-3), transparent 74%);
-  animation: pearlC 53s ease-in-out infinite alternate;
+  animation: pearlC 18s ease-in-out infinite alternate;
 }
 
 @keyframes pearlA {
@@ -1623,15 +1603,66 @@ body::-webkit-scrollbar { display: none; }
 }
 
 /* 实时：与评测平级的独立卡片 */
+#hero, #train, #logCard, #live, #eval { scroll-margin-top: 96px; }
+
 .livecard { margin-top: 0; }
 
-/* 深色底上当前页签用实心浅色药丸，否则 --surface 与玻璃卡几乎同色，看不出高亮 */
-#evalTabs .tab.is-on {
-  background: var(--white);
-  color: var(--on-solid);
-  box-shadow: var(--btn-shadow-active);
+
+.aurora .blob { opacity: 1; }
+
+/* 液态玻璃：高亮与悬停都用半透明白 + 模糊 + 顶部内高光，不再出现实心白块 */
+:root {
+  --lg-bg: rgba(255, 255, 255, .08);
+  --lg-bg-hover: rgba(255, 255, 255, .15);
+  --lg-on-a: rgba(255, 255, 255, .28);
+  --lg-on-b: rgba(255, 255, 255, .10);
+  --lg-line: rgba(255, 255, 255, .24);
+  --lg-line-2: rgba(255, 255, 255, .46);
+  --lg-top: rgba(255, 255, 255, .55);
+  --lg-bottom: rgba(0, 0, 0, .22);
+  --lg-shadow: 0 12px 30px rgba(2, 3, 16, .45);
+  --lg-accent-a: rgba(140, 160, 255, .40);
+  --lg-accent-b: rgba(140, 160, 255, .14);
+  --lg-accent-ah: rgba(140, 160, 255, .56);
+  --lg-accent-bh: rgba(140, 160, 255, .26);
 }
-#evalTabs .tab.is-on:hover { color: var(--on-solid); }
+#evalTabs .tab.is-on {
+  background: linear-gradient(160deg, var(--lg-on-a), var(--lg-on-b));
+  border-color: var(--lg-line-2);
+  color: var(--ink);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--lg-top), inset 0 -1px 0 var(--lg-bottom), var(--lg-shadow);
+}
+#evalTabs .tab.is-on:hover { color: var(--ink); }
+
+.btn:hover:not(:disabled) {
+  background: var(--lg-bg-hover);
+  border-color: var(--lg-line-2);
+  color: var(--ink);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  box-shadow: inset 0 1px 0 var(--lg-top), var(--btn-shadow-hover);
+}
+.btn.is-on,
+.btn.solid.is-on {
+  background: linear-gradient(160deg, var(--lg-on-a), var(--lg-on-b));
+  border-color: var(--lg-line-2);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 var(--lg-top), inset 0 -1px 0 var(--lg-bottom), var(--btn-shadow);
+}
+.btn.solid {
+  background: linear-gradient(160deg, var(--lg-accent-a), var(--lg-accent-b));
+  border-color: var(--lg-line-2);
+  color: var(--ink);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  box-shadow: inset 0 1px 0 var(--lg-top), inset 0 -1px 0 var(--lg-bottom), var(--btn-shadow-solid);
+}
+.btn.solid:hover:not(:disabled) {
+  background: linear-gradient(160deg, var(--lg-accent-ah), var(--lg-accent-bh));
+  color: var(--ink);
+}
 
 
 @media (prefers-reduced-motion: reduce) {
