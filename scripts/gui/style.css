@@ -1625,6 +1625,14 @@ body::-webkit-scrollbar { display: none; }
 /* 实时：与评测平级的独立卡片 */
 .livecard { margin-top: 0; }
 
+/* 深色底上当前页签用实心浅色药丸，否则 --surface 与玻璃卡几乎同色，看不出高亮 */
+#evalTabs .tab.is-on {
+  background: var(--white);
+  color: var(--on-solid);
+  box-shadow: var(--btn-shadow-active);
+}
+#evalTabs .tab.is-on:hover { color: var(--on-solid); }
+
 
 @media (prefers-reduced-motion: reduce) {
   .aurora .blob { animation: none; }

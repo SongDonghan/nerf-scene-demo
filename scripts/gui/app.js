@@ -841,7 +841,9 @@
     drawEvalChart();
     renderEvalSide();
     Array.prototype.forEach.call($("evalTabs").children, function (b) {
-      b.setAttribute("aria-selected", b.dataset.tab === EV.tab ? "true" : "false");
+      var on = b.dataset.tab === EV.tab;
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.classList.toggle("is-on", on);
     });
     Array.prototype.forEach.call($("pcCtl").children, function (b) {
       b.classList.toggle("is-on", b.dataset.pc === EV.pcMode);
