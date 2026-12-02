@@ -967,7 +967,7 @@
   function drawLiveChart() {
     var c = $("liveChart");
     if (!c) return;
-    var sig = [livePoints().length, c.clientWidth].join("|");
+    var sig = [livePoints().length, c.clientWidth, c.clientHeight].join("|");
     if (sig !== LIVE._sig) {
       LIVE._sig = sig;
       anim("live", drawLiveBody);

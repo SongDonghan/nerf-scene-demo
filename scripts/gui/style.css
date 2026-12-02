@@ -1689,3 +1689,9 @@ body::-webkit-scrollbar { display: none; }
   .aurora .blob { animation: none; }
   #eval { transition: none; }
 }
+
+/* 五版补：实时区块左列折线撑满卡片高度。右侧明细（切图 + 三指标 + 列表 + 滑块）决定行高，
+   图表原来固定 300px，下方会留出一大块空玻璃；现在 align-items 改成 stretch，画布 100% 撑满。 */
+#liveBody { align-items: stretch; }
+#liveBody .evalchart { min-height: 300px; }
+#liveBody .evalchart canvas { height: 100%; min-height: 300px; }
