@@ -510,7 +510,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 三个启动器共用一个契约：`brush-run.py` / `mininerf-run.py` 与 `ns-run.py` 写同一份 `status.json`（state / step / total / percent / psnr / psnr_history / elapsed_s / eta_s / updated_at / model / data / iters / experiment / run_dir / log_path / cmd / pid）与同一套 `preview/index.json` + `frames/`，因此 `/api/state`、`/api/preview` 一行都没改。Brush 没法和「步」对齐时 `psnr` 写 `null`（前端显示 `--`），进度用导出文件名推断；mininerf 只有 `preview.png`，由 runner 定期镜像进 `frames/`。`ns-gui.py` 的 `do_start` 按 `model` 路由：`brush` → `brush-run.py`（`--max-resolution 640*res`）、`mininerf` → `mininerf-run.py`（`res<1` → `--downscale 2`）、其余走 `ns-run.py`
 - 对比页签：`/api/eval` 在原有 `results/*.json` 聚合之外多返回 `compare: {note, rows}`（读 `results/tech_compare.json`）；`research-tech-compare.py` 每行写 `tech / label / protocol / detail` 四个文案字段，前端不再拼字符串。`drawCompare()` 画柱状图（灰=splatfacto、朱红=brush），x 轴两行：技术名（sans 12px）+ 协议短名（mono 11.5px）；`renderEvalSide()` 的 `compare` 分支隐藏视角滑块，列表每行上行是 `label`、下行是 `protocol + detail`，右侧 PSNR 与 SSIM，末尾一行正文（13.5px）写明「各行的评测协议不同，PSNR 不可直接横向比较」。**这张图的全部意义是把「协议不同」摆在数字旁边，但不许用小字报串**
 - 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条，大图默认 `state.follow = true` 跟随最新帧，点缩略图才钉住）+ canvas PSNR 折线（y 轴 4 条网格线与数值、x 轴首尾步数）+ 日志窗口；右侧是训练表单与「开始/停止/渲染视频/viewer」
-- 设计约束（Hallmark 技能）：颜色与字体全部走 `:root` token、只用一种强调色、标签全部 sentence case 且不加字距、卡片不套卡片、每个可交互元素有 `:focus-visible`、`html,body { overflow-x: clip }`；界面里不放任何小字提示语。`node <hallmark>/scripts/sloplint.mjs scripts/gui/index.html` 当前 0 FAIL
+- 视觉系统（2026-12-02 按「提示词.md」重做，Hallmark 约束全部照做）：`scripts/gui/style.css` 顶部是一整套 `:root` 令牌（底色 / 纸面 / 墨色 / 描边 / 强调色 / 圆角 / 间距 / 四档时长），组件里**不允许出现颜色字面量**，一律 `var(--token)`；毛玻璃只用于外壳（`.app` 28px）与两处浮层（`.stagetools`、`#toast`），共三处，`@supports not` 时降级为实色，`prefers-reduced-transparency` 关闭模糊，`prefers-reduced-motion` 去掉位移，`prefers-contrast` 加边框。布局是「深色导轨 / 半透明侧栏 / 主区」三栏：≥1100px 为 64+220+主区，≤1099px 收成单列（预览→表单→日志），≤1023px 导轨移到**底部 64px**、侧栏隐藏，≤767px 数字与图表再压一档；焦点环统一 `outline: 2px solid var(--ink)`（不用 border，避免与 hover 的 border-color 过渡打架），可点元素都有 `transform: scale()` 的按下反馈。界面里不放任何小字提示语、不用中点（·）串标签。验收命令是 `node <hallmark>/scripts/sloplint.mjs scripts/gui/index.html scripts/gui/style.css`——**必须把 style.css 一起传**，只传 html 会让 sloplint 以为页面没有任何样式（曾误报 4 条 FAIL），当前 0 FAIL / 2 WARN（tab 与头像用胶囊圆角、导轨导航另成一套形状，均有意保留）
 - **中间产物时间轴**：预览由独立进程 `ns-preview.py` 做——`eval_setup` 加载一次 pipeline，轮询 `nerfstudio_models/*.ckpt` 的 mtime，发现新 checkpoint 就 `pipeline.load_state_dict(state['pipeline'])` 后渲染固定机位，写 `preview/frames/frame_%06d_%d.png` 与 `preview/latest_%d.png`，并把 `{step, ts, files}` 追加进 `preview/index.json`；GUI 每 2.5 s 拉 `/api/preview`，前端只换图片 URL，所以能顺着胶片条看「从噪声到清晰」
 - GUI 启动训练时自动追加 `--extra=--steps-per-save` `--extra=<预览步长>`，让 checkpoint 密度和预览节奏一致（默认 500 步）
 - 停止：GUI 往运行目录写 `stop.flag` → `ns-run.py` 的后台线程轮询到后 `proc.terminate()`（父杀子不受沙箱限制）→ 状态记 `stopped`；`ns-preview.py` 也在每轮循环里检查 `status.json`，训练结束即自行退出，不留占显存的孤儿
@@ -529,6 +529,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 5. **写 emoji 会 GBK 炸**：`ns-preview.py` 打印勾号字符抛 UnicodeEncodeError（gbk 无法编码 U+2705），且是在退出时由 rich 的 `_win32_console.write_text` 抛出，看起来像渲染失败。修法：`sys.stdout.reconfigure(encoding=utf-8, errors=replace)` + `nerfstudio.utils.rich_utils.CONSOLE.legacy_windows = False`（直接给 `Console.legacy_windows` 赋 property 会炸构造）。
 6. **预览帧的相对路径**：`index.json` 里存 `frames/xxx.png` 而不是裸文件名，否则前端拼 `?f=xxx.png` 会 404；同一 checkpoint 被重复写入时按 step 去重，胶片条才不会出现重复帧。
 7. **大图只认第一帧**：`updatePreview` 原条件是 `state.selStep === null || state.selStep === last.step`，第一帧就把 `selStep` 钉死，之后永远停在那一帧。改成显式 `follow` 标志（默认 true、点缩略图置 false、换实验时重置），大图才会跟着训练长大。
+
+**视觉重构（2026-12-02）踩的 4 个 CSS 坑**
+
+1. **`hidden` 属性挡不住 `display` 规则**：页签工具条是 `#liveCtl[hidden]`，但 `.pcctl` 自己写了 `display: grid`，作者样式优先级高于 UA 的 `[hidden] { display: none }`，于是「隐藏」的按钮一直露在图表下方。修法：全局加 `[hidden] { display: none !important; }`（放在 reset 之后第一行）。
+2. **flex 滚动容器会把子卡片压扁**：`.main` 是 `overflow-y: auto; display: flex; flex-direction: column`，子项默认 `flex-shrink: 1`，高度被算成剩余空间，日志卡实测只剩 2px。修法：`.main > * { flex: 0 0 auto; }`。
+3. **改了栅格列数却没改 areas，会多出隐式列**：`.row` 用命名区域 `"prev panel" / "log panel"`；1024 宽时只把 `grid-template-columns` 收成一列，areas 仍是两列 → 浏览器补出第二列，实测 163px + 448px 挤在 627px 里。修法：媒体查询里 `grid-template-columns`、`grid-template-areas`、`grid-template-rows` 三个一起写。
+4. **窄屏把导轨挪到底部要同时改行定义**：`.app` 原来是 `grid-template-rows: 64px 1fr`（导轨在上），只加 `.rail { grid-row: 2 }` 会重叠。改成 `1fr 64px` + `.rail { grid-row: 2 }` + `.main { grid-row: 1 }`，并用 `transform: scaleX(var(--fill))` 替换竖向的 `scaleY` 计量条。
 
 **二十四个必须知道的新坑**
 

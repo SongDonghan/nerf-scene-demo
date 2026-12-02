@@ -46,7 +46,8 @@
       $("gpuName").textContent = gpu.name || "GPU";
       var used = gpu.mem_used || 0, total = gpu.mem_total || 1;
       $("gpuText").textContent = used + " / " + total + " MiB";
-      $("gpuBar").style.transform = "scaleX(" + Math.min(1, used / total).toFixed(3) + ")";
+      $("gpuBar").style.setProperty("--fill", Math.min(1, used / total).toFixed(3));
+      if ($("gpuMini")) $("gpuMini").textContent = used + " / " + total;
     }
 
     var st = run && run.state || "idle";
@@ -74,6 +75,16 @@
     $("btnStop").disabled = !busy;
     $("btnStart").disabled = busy;
 
+    if ($("sideExp")) $("sideExp").textContent = (run && run.experiment) || "暂无实验";
+    if ($("runCount")) $("runCount").textContent = run ? (run.step || 0) + " 步" : "—";
+    if ($("alertText")) {
+      $("alertText").textContent = busy
+        ? "训练进行中，实时预览按预览步长刷新"
+        : (run && st === "finished"
+          ? "训练已完成，可以切到评测看跨视角与几何"
+          : (run && st === "failed" ? "上次训练失败，日志末尾有原因" : "空闲：选好数据集和模型，点开始训练"));
+    }
+
     drawChart((run && run.psnr_history) || []);
   }
 
@@ -99,7 +110,7 @@
     if (!c) return;
     var dpr = window.devicePixelRatio || 1;
     var w = c.clientWidth || 640;
-    var h = 208;
+    var h = c.clientHeight || 168;
     c.width = Math.round(w * dpr);
     c.height = Math.round(h * dpr);
     var ctx = c.getContext("2d");
@@ -124,7 +135,14 @@
 
     var pts = hist.filter(function (p) { return typeof p.psnr === "number"; });
     var vals = pts.map(function (p) { return p.psnr; });
-    if (!vals.length) return;
+    if (!vals.length) {
+      ctx.fillStyle = ink3;
+      ctx.font = '12px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText("第一个检查点之后出现 PSNR 曲线", w / 2, h / 2);
+      ctx.textAlign = "left";
+      return;
+    }
 
     var lo = Math.min.apply(null, vals);
     var hi = Math.max.apply(null, vals);
@@ -930,6 +948,7 @@
   function pollState() {
     api("/api/state").then(function (s) {
       fillDatasets(s.datasets || [], s.dataset_caps || {});
+      if ($("dsCount")) $("dsCount").textContent = String((s.datasets || []).length);
       var exp = s.run && s.run.experiment;
       if (exp && exp !== state.exp) {
         state.exp = exp;
@@ -1013,6 +1032,17 @@
 
   $("btnViewer").onclick = function () {
     post("/api/viewer").then(function (r) { toast(r.error || "viewer 启动中"); });
+  };
+
+  /* 预览工具条：适应方式 + 全屏 */
+  var stageEl = document.querySelector(".stage");
+  $("btnFit").onclick = function () {
+    var fit = stageEl.classList.toggle("fit");
+    $("btnFit").textContent = fit ? "填充" : "适应";
+  };
+  $("btnFull").onclick = function () {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (stageEl.requestFullscreen) stageEl.requestFullscreen().catch(function () { toast("浏览器拒绝了全屏"); });
   };
 
   setInterval(pollState, 1000);

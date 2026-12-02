@@ -194,7 +194,9 @@ tools\brush\brush_app.exe data\synthetic_tex_ns --total-steps 30000 --max-resolu
 
 ![训练控制台：大号进度、实时预览时间轴、PSNR 曲线与训练日志](docs/images/gui-2026-12-02.png)
 
-> 上图是 2500 迭代跑完的状态：进度 100.0%、PSNR 16.58、胶片条里 1500/2000/2499 三帧能明显看出球体从噪声里长出来。
+![控制台下半部分：固定机位预览、胶片条、训练日志与右侧训练表单](docs/images/gui-controls-2026-12-02.png)
+
+> 界面按「控制台」重做：左侧深色导轨（概览 / 预览 / 日志 / 评测）常驻，中间是当前运行的大号进度与固定机位预览，右侧是训练表单，底部是评测区。所有颜色、圆角、动效都走 `:root` 令牌（见 `scripts/gui/style.css` 顶部），只在外壳与两处浮层用毛玻璃，降低动效与透明度分别由 `prefers-reduced-motion` / `prefers-reduced-transparency` 兜底。
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
