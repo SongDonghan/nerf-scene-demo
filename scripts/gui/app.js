@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var state = { run: null, preview: null, selStep: null, follow: true, logSig: "", curShot: null };
+  var state = { run: null, runKey: null, preview: null, selStep: null, follow: true, logSig: "", curShot: null };
   var $ = function (id) { return document.getElementById(id); };
 
   function cssVar(name) {
@@ -294,6 +294,13 @@
     state.curShot = url;
   }
 
+  function markCur(step) {
+    var strip = $("strip");
+    Array.prototype.forEach.call(strip.children, function (c) {
+      c.classList.toggle("cur", String(c.dataset.step) === String(step));
+    });
+  }
+
   function renderSheet(pv) {
     var strip = $("strip");
     var entries = (pv && pv.entries) || [];
@@ -306,6 +313,7 @@
       var b = document.createElement("button");
       b.type = "button";
       b.className = "thumb" + (e.step === state.selStep ? " cur" : "");
+      b.dataset.step = e.step;
       b.setAttribute("role", "listitem");
       var im = document.createElement("img");
       im.loading = "lazy";
@@ -316,12 +324,14 @@
       b.appendChild(im);
       b.appendChild(s);
       b.onclick = function () {
-        state.follow = false;
+        var entries = (state.preview && state.preview.entries) || [];
+        var newest = entries.length ? entries[entries.length - 1].step : null;
+        // 点最新一帧 = 重新跟随；点历史帧才停在那一帧
+        state.follow = (newest === null || e.step === newest);
         state.selStep = e.step;
         setImage(shotUrl(pv, e, 0));
-        Array.prototype.forEach.call(strip.children, function (c) { c.classList.remove("cur"); });
-        b.classList.add("cur");
-        drawTicks((state.preview && state.preview.entries) || [], (state.run && state.run.total) || 0);
+        markCur(e.step);
+        drawTicks(entries, (state.run && state.run.total) || 0);
       };
       strip.appendChild(b);
     });
@@ -346,6 +356,7 @@
     if (state.follow || state.selStep === null || state.selStep === last.step) {
       state.selStep = last.step;
       setImage(shotUrl(pv, last, 0));
+      markCur(last.step);
     }
   }
 
@@ -1161,9 +1172,12 @@
     api("/api/state").then(function (s) {
       fillDatasets(s.datasets || [], s.dataset_caps || {});
       if ($("dsCount")) $("dsCount").textContent = String((s.datasets || []).length);
-      var exp = s.run && s.run.experiment;
-      if (exp && exp !== state.exp) {
-        state.exp = exp;
+      // 换 run（而不是换实验名）就要重新跟随：同名实验重跑、或从旧 run 切到新 run 时，
+      // 上一次点过缩略图留下的 follow=false 会一直把大图钉在旧帧上。
+      var key = s.run ? (s.run.run_dir || s.run.experiment || null) : null;
+      if (key && key !== state.runKey) {
+        state.runKey = key;
+        state.exp = s.run.experiment;
         state.selStep = null;
         state.follow = true;
         state.curShot = null;
@@ -1217,6 +1231,7 @@
       toast("已开始训练：" + (body.exp || body.model));
       $("btnStart").disabled = true;
       state.selStep = null;
+      state.follow = true;
       state.curShot = null;
       $("strip")._sig = null;
       $("ticks")._sig = null;

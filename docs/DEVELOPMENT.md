@@ -551,7 +551,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 17. **`[hidden]{display:none !important}` 之后，画布必须自己「显式显示」**：全局兜底让 `hidden` 真正生效，但 `<canvas id="pcCanvas" hidden>` 的隐藏状态也只有 JS 能解除；`renderEval()` 当时只切了 `#evalChart` / `#pcCtl` 的 `hidden`，全项目又只有实时查看器调用 `LPC.show()`，没有 `PC.show()`，于是点云页签永远是黑的（数据早已加载、`PC.has()` 为 true）。修法：`var pcon = EV.tab === "pointcloud" && window.PC && PC.has(); ... PC.show(!!pcon)`——**每个查看器实例自己负责自己的显隐**，别指望另一个实例顺手打开。
 
 
-**二十四个必须知道的新坑**
+**二十五个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -603,6 +603,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 23. **Brush 的进度粒度就是它的「有没有反应」**（2026-12-02，用户点开始训练以为没启动）：Brush 在非 tty 下不打印 loss，GUI 的进度只能靠 `eval_*` / `export_*` 产物名推进，而评测点原本默认 `max(500, iters/10)`——30k 训练前 1.5 分钟界面停在 0.0%、预览全黑、PSNR 是 `--`，看起来完全没启动。现在评测点默认 `max(100, min(500, iters/40))`、导出点 `max(1000, iters/10)`，30k 训练几十秒就有第一张预览图；`brush-run.py` 同时把启动参数、评测/导出间隔、每次推进的步数写进 `train.log`（Brush 自己的 stdout 是空的，日志面板否则一片空白）。前端这边点击成功后立刻 `toast("已开始训练：<实验名>")` 并立即 `pollState()`，不等 0.9 s 的定时器，避免「点了没反馈」的错觉。
 
 24. **公开数据集转 nerfstudio，坏在两处「图和数据不是一套」**（2026-12-02）：镜像站给的 Mip-NeRF 360 图**已经被缩过**（bonsai/counter 是 1/2，bicycle/flowers/garden/stump/treehill 是 1/4），但 COLMAP 相机内参仍是原图尺寸，nerfstudio 加载时直接断言失败：`AssertionError: The size of image (779, 519) loaded does not match the camera parameters ((1559, 1039))`；同时 COLMAP 里注册的图**会少几张**（bonsai 少 17、tanks train 少 14），少的那几帧会在 datamanager 阶段 `FileNotFoundError`。所以 `scripts/colmap-to-ns.py` 转换后必须做两件事：按第一张图真实尺寸等比缩放 `fl_x/fl_y/cx/cy`（含每帧覆盖值），并把图片不存在的帧从 frames 里丢掉。**这两步必须同时做**，只缩内参不删帧、或只删帧不缩内参都还是跑不起来。
+
+25. **预览大图的「跟随」标志不能绑实验名**（2026-12-02，用户第二次报「预览不会自行切换最新图片」）：
+    - 现象：训练在跑、胶片条一帧帧变多，大图却停在某一帧不动。
+    - 原因：`state.follow` 只有点缩略图才会变 false，而重置条件写的是「`s.run.experiment` 与上次不同」；同名实验重跑（或换成另一个 run 但实验名一样）时实验名没变，重置分支根本不进，follow 一直是上一轮点缩略图留下的 false。
+    - 修法：`pollState()` 改用 `s.run.run_dir` 作为 run 身份（`var key = s.run ? (s.run.run_dir || s.run.experiment) : null`），key 变了就 `selStep=null; follow=true; curShot=null` 并清 `strip._sig`/`ticks._sig`；另外把「点最新一帧」也视为恢复跟随（`state.follow = (newest === null || e.step === newest)`），否则用户点了历史帧后没有任何回到跟随的入口。
+    - 顺带修：`renderSheet` 重建时把 `cur` 类判在 `state.selStep` 更新之前，跟随新帧时最新缩略图不高亮；新增 `markCur(step)`（读 `b.dataset.step`）在 `updatePreview` 设完 `selStep` 后再标一次。
 
 **实测记录（2026-11-28）**
 

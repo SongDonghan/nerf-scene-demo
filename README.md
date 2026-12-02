@@ -204,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ~~~
 
 - 零依赖：`scripts\ns-gui.py` 用标准库 `http.server` 起服务（**不再需要 Streamlit**），前端是 `scripts/gui/` 里的 `index.html` + `style.css` + `app.js`，深色极光工作台（玻璃卡片、等宽数字、顶部五锚点单列）
-- 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，**大图默认跟着最新帧走**，点一下胶片条才钉在那一帧，下方胶片条可回看历史帧）+ 带坐标刻度的 PSNR 折线 + 训练日志窗口
+- 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + **实时预览**（固定 3 个机位，每 N 步渲染一次，双图交叉淡入，**大图默认跟着最新帧走**，点一下胶片条才钉在那一帧、点回最新一帧或换 run 会自动恢复跟随，下方胶片条可回看历史帧）+ 带坐标刻度的 PSNR 折线 + 训练日志窗口
 - 右侧面板：数据集 / 模型 / 迭代数 / 分辨率缩放 / 预览步长 / 实验名，以及「开始训练」「停止」「渲染视频」「viewer」
 - 训练与预览是**两个进程**：`ns-run.py` 负责训练，`ns-preview.py` 常驻轮询 `nerfstudio_models/*.ckpt`，一有新 checkpoint 就 `load_state_dict` 后渲染固定机位。预览约占 0.5~1 GB 显存，显存紧就在面板里关掉「训练时实时预览」
 - 停止按钮：GUI 在运行目录写 `stop.flag`，`ns-run.py` 收到后自己 `terminate()` 训练子进程（父杀子永远允许，比外部 `taskkill` 稳），最终状态记为 `stopped`
@@ -225,7 +225,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 - **实时区块**（与评测平级，不藏在页签里）：`scripts/ns-preview.py` 每渲染完一个 checkpoint，顺带在 8 个固定机位（0°/3°/63°/123°/183°/243°/303°/333°，0.75 分辨率、40k 点采样）算 PSNR、低频 PSNR、深度 abs_rel 与点云精度，追加一行到 `outputs/_runs/<时间戳>_<模型>/preview/live.jsonl`；前端每 3 s 拉 `/api/eval_live` 画成四行小图，右侧给出当前值、下方列出每个 checkpoint 的明细。实测一次 3000 迭代的运行：第 1000 步 PSNR 14.01 / 低频 15.45 / abs_rel 0.843 / 点云 4.15 m，第 2500 步 14.33 / 16.27 / 0.840 / 3.73 m——**四个指标同屏看涨，比单看训练 PSNR 诚实得多**
 - 每个 checkpoint 不止四个数字，还落三件可视化证据：`live/step_%06d_view.png`（方位角 63° 的中间视角，GT | 预测并排 960×360）、`live/step_%06d_geo.png`（2×2 的 GT 深度 / 预测深度 / GT 法线 / 深度误差热图，960×720）、`live/step_%06d_cloud.bin`（该步 40k 个高斯的中心与误差，20 字节/点）。区块右侧三个按钮 `跨视角 / 几何 / 点云` 直接切图；点「点云」**在原位**把图片位换成 WebGL 画布（真值 63,344 点 + 预测 40,000 点），下排再给 `叠合 / 预测 / 真值 / 误差` 四种着色，拖拽旋转、滚轮缩放都在这个画布内完成，**不再跳去评测页签**；评测区「点云」页签保留的是 30 万点的整场景点云，两者共用 `scripts/gui/pointcloud.js` 里的同一个查看器工厂（`PC` 与 `LPC` 两个实例）
-- 踩过的三个坑：① 训练进程正在写 `.ckpt` 时 `torch.load` 会卡死，worker 现在先取两次 `stat()` 比对大小、并要求 mtime 距今 >1 s 才加载；② 大图原来只认第一帧（`selStep` 被首帧钉死），改成显式 `follow` 标志，点缩略图才取消跟随；③ GUI 重启后旧 worker 变孤儿，同一 run 会有两个进程写同一份 `live.jsonl`，现在 `ns-preview.py` 用 `preview/.worker.pid` 独占锁，第二个进程直接退出
+- 踩过的三个坑：① 训练进程正在写 `.ckpt` 时 `torch.load` 会卡死，worker 现在先取两次 `stat()` 比对大小、并要求 mtime 距今 >1 s 才加载；② 大图原来只认第一帧（`selStep` 被首帧钉死），改成显式 `follow` 标志：点历史帧取消跟随、点最新帧恢复、换 run（按 `run_dir` 判断，不看实验名）一律重置，否则同名实验重跑时会一直停在上一轮的帧上；③ GUI 重启后旧 worker 变孤儿，同一 run 会有两个进程写同一份 `live.jsonl`，现在 `ns-preview.py` 用 `preview/.worker.pid` 独占锁，第二个进程直接退出
 
 ![实时区块：四条指标曲线 + 每个 checkpoint 的 GT/预测对照](docs/images/gui-live-2026-12-02.png)
 
