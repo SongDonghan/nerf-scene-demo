@@ -25,7 +25,7 @@
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
-| 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
+| 训练控制台 | **二版重做**（2026-12-02）：零依赖 `http.server` + 手写深色工作台（顶部条 + 单列主区、极光背景、15% 白玻璃卡片、平滑过渡折线、自定义滚动条、Vercel 风格 toast、悬停微交互），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
 | 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云 / 实时 / 对比六个页签，前四个直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
 | 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
@@ -196,7 +196,7 @@ tools\brush\brush_app.exe data\synthetic_tex_ns --total-steps 30000 --max-resolu
 
 ![控制台下半部分：固定机位预览、胶片条、训练日志与右侧训练表单](docs/images/gui-controls-2026-12-02.png)
 
-> 界面按「控制台」重做：左侧深色导轨（概览 / 预览 / 日志 / 评测）常驻，中间是当前运行的大号进度与固定机位预览，右侧是训练表单，底部是评测区。所有颜色、圆角、动效都走 `:root` 令牌（见 `scripts/gui/style.css` 顶部），只在外壳与两处浮层用毛玻璃，降低动效与透明度分别由 `prefers-reduced-motion` / `prefers-reduced-transparency` 兜底。
+> 界面按「深色极光 + 玻璃」重做：顶部一条窄栏放站点标记、四个锚点、数据集计数、GPU 显存与运行状态，主区单列（页头大进度 → 预览 + 表单 → 日志 → 评测），**不再有左侧导轨与侧栏**。卡片是 12px 高斯模糊 + 15% 透明白的玻璃层，背景是深蓝紫四团极光，44 秒一轮只动位移与缩放。折线改成单调三次贝塞尔，数据变化时 420ms 逐点插值过渡；滚动条换成 3px 半透明细轨（原生条隐藏）；操作反馈统一走右下角深色 toast，不再用 alert；所有可点元素悬停抬升 1px + 阴影加深、按下回弹。全部颜色/圆角/时长仍走 `:root` 令牌，`prefers-reduced-motion`，`prefers-reduced-transparency`，`prefers-contrast` 三档降级齐全（见 `scripts/gui/style.css` 末尾「视觉二版」）。
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1

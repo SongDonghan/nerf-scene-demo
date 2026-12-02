@@ -8,13 +8,60 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
+  var REDUCE = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var ANIM = {};
+  var CH = { prev: null, sig: "" };
+
+  /* 折线过渡：缓出三次，只动 transform 与画布内容，420ms 收尾 */
+  function anim(key, draw) {
+    var rec = ANIM[key];
+    if (rec && rec.raf) cancelAnimationFrame(rec.raf);
+    if (REDUCE) { draw(1); return; }
+    var t0 = performance.now(), dur = 420;
+    function step(now) {
+      var p = Math.min(1, (now - t0) / dur);
+      draw(1 - Math.pow(1 - p, 3));
+      ANIM[key] = { raf: p < 1 ? requestAnimationFrame(step) : 0 };
+    }
+    ANIM[key] = { raf: requestAnimationFrame(step) };
+  }
+
+  /* 水平中点贝塞尔：拐点不尖，读数仍落在真实数据点上 */
+  function curveTo(ctx, pts, cont) {
+    if (!pts.length) return;
+    if (cont) ctx.lineTo(pts[0].x, pts[0].y);
+    else ctx.moveTo(pts[0].x, pts[0].y);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var a = pts[i], b = pts[i + 1], mx = (a.x + b.x) / 2;
+      ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y);
+    }
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    if (h <= 0) return;
+    r = Math.min(r, w / 2, h);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
   function toast(msg) {
     var t = $("toast");
     if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
     t.textContent = msg;
+    t.setAttribute("role", "status");
+    t.setAttribute("aria-live", "polite");
+    t.classList.remove("show");
+    void t.offsetWidth;
     t.classList.add("show");
     clearTimeout(t._h);
-    t._h = setTimeout(function () { t.classList.remove("show"); }, 2400);
+    t._h = setTimeout(function () { t.classList.remove("show"); }, 2800);
   }
 
   function api(path, opts) {
@@ -115,37 +162,41 @@
     c.height = Math.round(h * dpr);
     var ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
 
-    var ink = cssVar("--ink") || "#1b1a17";
-    var ink3 = cssVar("--ink-3") || "#9a9387";
-    var rule = cssVar("--rule") || "#ddd7ca";
-    var accent = cssVar("--accent") || "#b8401f";
+    var ink = cssVar("--ink") || "#F3F4FA";
+    var ink3 = cssVar("--ink-3") || "#7983A3";
+    var rule = cssVar("--rule") || "rgba(255,255,255,.10)";
+    var accent = cssVar("--accent") || "#8CA0FF";
+    var wash = cssVar("--accent-wash") || "rgba(140,160,255,.22)";
+    var mono = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
 
     var pad = { l: 38, r: 10, t: 16, b: 22 };
     var innerW = w - pad.l - pad.r;
     var innerH = h - pad.t - pad.b;
 
-    ctx.strokeStyle = rule;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(pad.l, h - pad.b + 0.5);
-    ctx.lineTo(w - pad.r, h - pad.b + 0.5);
-    ctx.stroke();
-
-    var pts = hist.filter(function (p) { return typeof p.psnr === "number"; });
-    var vals = pts.map(function (p) { return p.psnr; });
+    var pts = hist.filter(function (q) { return typeof q.psnr === "number"; });
+    var vals = pts.map(function (q) { return q.psnr; });
     if (!vals.length) {
+      ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = ink3;
       ctx.font = '12px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.textAlign = "center";
       ctx.fillText("第一个检查点之后出现 PSNR 曲线", w / 2, h / 2);
       ctx.textAlign = "left";
+      CH.prev = null; CH.sig = "";
       return;
     }
 
+    var sig = vals.map(function (v) { return v.toFixed(3); }).join(",");
+    var from = CH.prev && CH.prev.length === vals.length ? CH.prev : null;
+    CH.prev = vals.slice();
+
     var lo = Math.min.apply(null, vals);
     var hi = Math.max.apply(null, vals);
+    if (from) {
+      lo = Math.min(lo, Math.min.apply(null, from));
+      hi = Math.max(hi, Math.max.apply(null, from));
+    }
     if (hi - lo < 1) { hi += 0.5; lo -= 0.5; }
     var padV = (hi - lo) * 0.18;
     lo -= padV; hi += padV;
@@ -153,52 +204,73 @@
     function X(i) { return pad.l + innerW * (vals.length > 1 ? i / (vals.length - 1) : 0.5); }
     function Y(v) { return pad.t + innerH * (1 - (v - lo) / (hi - lo)); }
 
-    ctx.strokeStyle = rule;
-    ctx.fillStyle = ink3;
-    ctx.font = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
-    ctx.textAlign = "right";
-    for (var g = 0; g <= 3; g++) {
-      var gy = pad.t + innerH * g / 3;
-      ctx.beginPath(); ctx.moveTo(pad.l, gy + 0.5); ctx.lineTo(w - pad.r, gy + 0.5); ctx.stroke();
-      var gv = hi - (hi - lo) * g / 3;
-      ctx.fillText(gv.toFixed(1), pad.l - 10, gy + 3.6);
+    function draw(p) {
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = rule;
+      ctx.fillStyle = ink3;
+      ctx.font = mono;
+      ctx.textAlign = "right";
+      for (var g = 0; g <= 3; g++) {
+        var gy = pad.t + innerH * g / 3;
+        ctx.beginPath(); ctx.moveTo(pad.l, gy + 0.5); ctx.lineTo(w - pad.r, gy + 0.5); ctx.stroke();
+        var gv = hi - (hi - lo) * g / 3;
+        ctx.fillText(gv.toFixed(1), pad.l - 10, gy + 3.6);
+      }
+      ctx.textAlign = "left";
+
+      var shown = vals.map(function (v, i) { return from ? from[i] + (v - from[i]) * p : v; });
+      var list = shown.map(function (v, i) { return { x: X(i), y: Y(v) }; });
+
+      var reveal = !from;
+      if (reveal) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(pad.l - 2, 0, innerW * p + 2, h);
+        ctx.clip();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(list[0].x, h - pad.b);
+      ctx.lineTo(list[0].x, list[0].y);
+      curveTo(ctx, list, true);
+      ctx.lineTo(list[list.length - 1].x, h - pad.b);
+      ctx.closePath();
+      ctx.fillStyle = wash;
+      ctx.fill();
+
+      ctx.beginPath();
+      curveTo(ctx, list);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      if (reveal) ctx.restore();
+
+      var li = vals.length - 1;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(list[li].x, list[li].y, p > 0.9 ? 3.2 : 3.2 * p, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = ink;
+      ctx.font = '12px "Cascadia Mono", Consolas, ui-monospace, monospace';
+      ctx.textAlign = "right";
+      ctx.fillText(vals[li].toFixed(2) + " dB", w - pad.r, Math.max(12, list[li].y - 10));
+
+      ctx.fillStyle = ink3;
+      ctx.font = mono;
+      ctx.textAlign = "left";
+      ctx.fillText(String(pts[0].step), pad.l, h - 5);
+      ctx.textAlign = "right";
+      ctx.fillText(String(pts[li].step), w - pad.r, h - 5);
+      ctx.textAlign = "left";
     }
-    ctx.textAlign = "left";
 
-    ctx.beginPath();
-    ctx.moveTo(X(0), h - pad.b);
-    for (var i = 0; i < vals.length; i++) ctx.lineTo(X(i), Y(vals[i]));
-    ctx.lineTo(X(vals.length - 1), h - pad.b);
-    ctx.closePath();
-    ctx.fillStyle = cssVar("--accent-wash") || "rgba(184,64,31,.1)";
-    ctx.fill();
-
-    ctx.beginPath();
-    for (i = 0; i < vals.length; i++) {
-      if (i) ctx.lineTo(X(i), Y(vals[i]));
-      else ctx.moveTo(X(i), Y(vals[i]));
-    }
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.6;
-    ctx.lineJoin = "round";
-    ctx.stroke();
-
-    var li = vals.length - 1;
-    ctx.fillStyle = accent;
-    ctx.fillRect(X(li) - 2.5, Y(vals[li]) - 2.5, 5, 5);
-
-    ctx.fillStyle = ink;
-    ctx.font = '12px "Cascadia Mono", Consolas, ui-monospace, monospace';
-    ctx.textAlign = "right";
-    ctx.fillText(vals[li].toFixed(2) + " dB", w - pad.r, Math.max(12, Y(vals[li]) - 10));
-
-    ctx.fillStyle = ink3;
-    ctx.font = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
-    ctx.textAlign = "left";
-    ctx.fillText(String(pts[0].step), pad.l, h - 5);
-    ctx.textAlign = "right";
-    ctx.fillText(String(pts[li].step), w - pad.r, h - 5);
-    ctx.textAlign = "left";
+    if (sig === CH.sig) draw(1);
+    else { CH.sig = sig; anim("chart", draw); }
   }
 
   /* ------------------------------------------------------------- preview */
@@ -349,15 +421,16 @@
       var lo = Math.min.apply(null, good), hi = Math.max.apply(null, good);
       if (hi - lo < 1e-9) { hi = lo + 1; lo -= 1; }
       var ph = rh - 30;
-      var lx = left, ly = 0;
-      ctx.beginPath();
+      var lx = left, ly = 0, lp = [];
       vals.forEach(function (v, i) {
         var px = left + iw * (i / Math.max(vals.length - 1, 1));
         var py = y0 + 10 + ph * (1 - ((typeof v === "number" ? v : lo) - lo) / (hi - lo));
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        lp.push({ x: px, y: py });
         lx = px; ly = py;
       });
-      ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.beginPath();
+      curveTo(ctx, lp);
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.7; ctx.lineCap = "round"; ctx.stroke();
       ctx.fillStyle = accent;
       ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = cssVar("--ink") || "#1b1a17";
@@ -373,8 +446,9 @@
 
 
   /* 三条技术路线的 PSNR 对照：柱子按协议排列，协议说明放右侧列表 */
-  function drawCompare(ctx, w, h, d) {
+  function drawCompare(ctx, w, h, d, P) {
     var rows = (d && d.compare && d.compare.rows) || [];
+    P = P === undefined ? 1 : P;
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
     var accent = cssVar("--accent") || "#b8401f";
@@ -405,7 +479,8 @@
       var bh = ih * v / hi;
       var x0 = left + bw * i + bw * 0.18;
       ctx.fillStyle = r.tech === "brush" ? accent : (cssVar("--ink-2") || "#6b655a");
-      ctx.fillRect(x0, top + ih - bh, bw * 0.6, bh);
+      roundRect(ctx, x0, top + ih - bh * P, bw * 0.6, bh * P, 6);
+      ctx.fill();
       ctx.fillStyle = cssVar("--ink") || "#1b1a17";
       ctx.fillText(v.toFixed(1), left + bw * (i + 0.5), top + ih - bh - 7);
       ctx.font = sans;
@@ -421,6 +496,19 @@
 
   function drawEvalChart() {
     var c = $("evalChart");
+    if (!c || c.hidden) return;
+    var sig = [EV.tab, EV.idx, EV.live ? ((EV.live.points || []).length) : 0, c.clientWidth].join("|");
+    if (sig !== EV._animSig) {
+      EV._animSig = sig;
+      anim("eval", drawEvalChartBody);
+    } else {
+      drawEvalChartBody(1);
+    }
+  }
+
+  function drawEvalChartBody(P) {
+    P = P === undefined ? 1 : P;
+    var c = $("evalChart");
     if (!c) return;
     if (c.hidden) return;
     var dpr = window.devicePixelRatio || 1;
@@ -432,7 +520,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (EV.tab === "live") { drawLive(ctx, w, h); return; }
-    if (EV.tab === "compare") { drawCompare(ctx, w, h, EV.data); return; }
+    if (EV.tab === "compare") { drawCompare(ctx, w, h, EV.data, P); return; }
 
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
@@ -472,23 +560,38 @@
       function X(i) { return pad.l + iw * (n > 1 ? i / (n - 1) : 0.5); }
       function Y(v) { return pad.t + ih * (1 - (v - lo) / (hi - lo)); }
 
+      var list = [];
+      for (var k = 0; k < n; k++) list.push({ x: X(k), y: Y(vals[k]) });
+
+      var reveal = P < 1;
+      if (reveal) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(pad.l - 2, 0, iw * P + 2, h);
+        ctx.clip();
+      }
+
       ctx.beginPath();
-      ctx.moveTo(X(0), h - pad.b);
-      for (var i = 0; i < n; i++) ctx.lineTo(X(i), Y(vals[i]));
-      ctx.lineTo(X(n - 1), h - pad.b);
+      ctx.moveTo(list[0].x, h - pad.b);
+      ctx.lineTo(list[0].x, list[0].y);
+      curveTo(ctx, list, true);
+      ctx.lineTo(list[n - 1].x, h - pad.b);
       ctx.closePath();
       ctx.fillStyle = wash;
       ctx.fill();
 
       ctx.beginPath();
-      for (i = 0; i < n; i++) { if (i) ctx.lineTo(X(i), Y(vals[i])); else ctx.moveTo(X(i), Y(vals[i])); }
+      curveTo(ctx, list);
       ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.stroke();
 
       ctx.fillStyle = accent;
-      (marks || []).forEach(function (i) { ctx.fillRect(X(i) - 1.8, Y(vals[i]) - 1.8, 3.6, 3.6); });
+      (marks || []).forEach(function (i) { ctx.beginPath(); ctx.arc(X(i), Y(vals[i]), 2.2, 0, Math.PI * 2); ctx.fill(); });
+
+      if (reveal) ctx.restore();
 
       if (cur !== null && cur !== undefined) {
         ctx.strokeStyle = ink3;
@@ -512,9 +615,10 @@
       var bw = iw / Math.max(1, vals.length);
       ctx.font = mono;
       for (var i = 0; i < vals.length; i++) {
-        var bh = ih * (vals[i] / hi2);
+        var bh = ih * (vals[i] / hi2) * P;
         ctx.fillStyle = accent;
-        ctx.fillRect(pad.l + bw * i + bw * 0.18, pad.t + ih - bh, bw * 0.64, bh);
+        roundRect(ctx, pad.l + bw * i + bw * 0.18, pad.t + ih - bh, bw * 0.64, bh, 6);
+        ctx.fill();
         ctx.fillStyle = cssVar("--ink") || "#1b1a17";
         ctx.textAlign = "center";
         ctx.fillText(vals[i].toFixed(1), pad.l + bw * i + bw * 0.5, pad.t + ih - bh - 6);
@@ -536,11 +640,13 @@
         var acc = (runs[j].accuracy || {}).mean || 0;
         var com = (runs[j].completeness || {}).mean || 0;
         var x0 = pad.l + bw2 * j;
-        var h1 = ih * (acc / hi3), h2 = ih * (com / hi3);
+        var h1 = ih * (acc / hi3) * P, h2 = ih * (com / hi3) * P;
         ctx.fillStyle = accent;
-        ctx.fillRect(x0 + bw2 * 0.16, pad.t + ih - h1, bw2 * 0.26, h1);
+        roundRect(ctx, x0 + bw2 * 0.16, pad.t + ih - h1, bw2 * 0.26, h1, 5);
+        ctx.fill();
         ctx.fillStyle = (cssVar("--ink-2") || "#6b655a");
-        ctx.fillRect(x0 + bw2 * 0.5, pad.t + ih - h2, bw2 * 0.26, h2);
+        roundRect(ctx, x0 + bw2 * 0.5, pad.t + ih - h2, bw2 * 0.26, h2, 5);
+        ctx.fill();
         ctx.fillStyle = cssVar("--ink") || "#1b1a17";
         ctx.textAlign = "center";
         ctx.fillText(acc.toFixed(2), x0 + bw2 * 0.29, pad.t + ih - h1 - 6);
