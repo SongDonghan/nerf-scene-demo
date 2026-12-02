@@ -1,0 +1,55 @@
+{
+  "note": "协议不同，数字不可直接横向比较；splatfacto 的两行分别对应训练视角与中间视角。",
+  "rows": [
+    {
+      "tech": "splatfacto",
+      "protocol": "训练视角 30（全部帧参与训练）",
+      "views": 30,
+      "psnr": 28.7,
+      "ssim": 0.917,
+      "lpips": 0.082,
+      "bl_psnr": null,
+      "source": "outputs/eval-synth-tex-30k.json"
+    },
+    {
+      "tech": "splatfacto",
+      "protocol": "跨视角 120（训练视角之间 3°）",
+      "views": 120,
+      "psnr": 17.36,
+      "ssim": 0.409,
+      "lpips": null,
+      "bl_psnr": 13.94,
+      "source": "results/cross_30k_grid120.json"
+    },
+    {
+      "tech": "splatfacto",
+      "protocol": "中间视角 90（unseen）",
+      "views": 90,
+      "psnr": 13.62,
+      "ssim": 0.241,
+      "lpips": null,
+      "bl_psnr": 9.13,
+      "source": "results/cross_30k_grid120.json"
+    },
+    {
+      "tech": "brush",
+      "protocol": "held-out 4 of 30 views (eval-split)",
+      "views": 4,
+      "psnr": 15.1283,
+      "ssim": 0.3234,
+      "lpips": 0.4741,
+      "bl_psnr": 8.5907,
+      "source": "results/brush_eval.json"
+    },
+    {
+      "tech": "mininerf",
+      "protocol": "训练光线 PSNR（滑动平均，不可比）",
+      "views": null,
+      "psnr": 20.91,
+      "ssim": null,
+      "lpips": null,
+      "bl_psnr": null,
+      "source": "outputs/demo/train_log.jsonl"
+    }
+  ]
+}

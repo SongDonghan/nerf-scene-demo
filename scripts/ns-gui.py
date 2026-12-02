@@ -348,6 +348,13 @@ class Handler(BaseHTTPRequestHandler):
                 "runs": clean(pc.get("runs")),
             }
 
+        cmp = load("tech_compare.json")
+        if cmp:
+            out["compare"] = {
+                "note": cmp.get("note"),
+                "rows": clean(cmp.get("rows") or []),
+            }
+
         return out
 
     # ---- GET
@@ -457,6 +464,23 @@ class Handler(BaseHTTPRequestHandler):
             iters = int(body.get("iters") or 30000)
             res = float(body.get("res_scale") or 1.0)
             exp = body.get("exp") or (model + "-" + Path(data).name)
+
+            # Brush / mininerf 不是 nerfstudio，走各自的包装启动器：
+            # 它们自己写同构的 status.json，所以 /api/state、/api/log 不用改。
+            if model in ("brush", "mininerf"):
+                if model == "brush":
+                    cmd = [PY, ROOT / "scripts" / "brush-run.py",
+                           "--data", data, "--iters", str(iters),
+                           "--experiment-name", exp,
+                           "--max-resolution", str(int(640 * res))]
+                else:
+                    cmd = [PY, ROOT / "scripts" / "mininerf-run.py",
+                           "--data", data, "--iters", str(iters),
+                           "--experiment-name", exp,
+                           "--downscale", str(1 if res >= 0.75 else 2)]
+                proc = spawn(cmd)
+                return {"ok": True, "pid": proc.pid}
+
             cmd = [PY, ROOT / "scripts" / "ns-run.py",
                    "--model", model, "--data", data, "--iters", str(iters),
                    "--res-scale", str(res), "--experiment-name", exp, "--vis", "tensorboard"]

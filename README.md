@@ -26,7 +26,7 @@
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 | 训练控制台 | **已重做**（2026-12-02）：零依赖 `http.server` + 手写浅色工作台界面（大号进度、固定机位预览时间轴、带刻度的 PSNR 折线、日志窗口），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
-| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云 / 实时五个页签，前四个直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
+| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云 / 实时 / 对比六个页签，前四个直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
 | 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
 
@@ -145,8 +145,17 @@ $env:PYTHONUTF8 = "1"
 ### 4) 3DGS 对照（零编译）
 
 ~~~powershell
-tools\brush\brush_app.exe data\scene --with-viewer --total-steps 30000
+# 输入必须是「带 COLMAP 初始化点云」的目录：data\synthetic_tex_ns 有 sparse_pc.ply；
+# data\synthetic_tex 只有图片，Brush 会 panic: cannot sample empty range
+tools\brush\brush_app.exe data\synthetic_tex_ns --with-viewer --total-steps 30000
+
+# 无窗口训练 + 每 2000 步留出 4 个视角（GUI 里跑的就是这条）
+tools\brush\brush_app.exe data\synthetic_tex_ns --total-steps 30000 --max-resolution 640 ^
+  --eval-split-every 3 --eval-every 2000 --eval-save-to-disk ^
+  --export-every 5000 --export-path outputs\brush\full30k --export-name export_{iter}.ply
 ~~~
+
+> 实测（30k 步 / 30 帧 / 640×480）：约 **13 分钟**，留出 4/30 视角 **PSNR 15.13 ± 1.78 / SSIM 0.323 / LPIPS 0.474 / BL-PSNR 8.59**（`scripts\brush-eval.py` → `results/brush_eval.json`）。注意 Brush 在非 tty 下 **stdout 是 0 字节**，拿不到 loss/PSNR，进度只能靠导出文件名 `export_<step>.ply` 与 `eval_<step>/` 目录推断——所以 GUI 里 Brush 的 PSNR 显示 `--`。
 
 ### 5) 训练控制台（终端进度条 + 网页 GUI）
 
@@ -170,7 +179,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
-- 页面底部的**评测区**把已有实验变成可点的证据，五个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）；`实时` 是训练过程中每出一个 checkpoint 就地现算的四条曲线（PSNR / 低频 PSNR / 深度 abs_rel / 点云精度），只有开着「训练时实时预览」才有数据。后端只多了三个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）、`GET /api/eval_live`（读最近一次运行的 `preview/live.jsonl`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
+- 页面底部的**评测区**把已有实验变成可点的证据，六个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）；`实时` 是训练过程中每出一个 checkpoint 就地现算的四条曲线（PSNR / 低频 PSNR / 深度 abs_rel / 点云精度），只有开着「训练时实时预览」才有数据；`对比` 把三种技术摆到一张柱状图上，每一行都标着协议（见下）。后端只多了三个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）、`GET /api/eval_live`（读最近一次运行的 `preview/live.jsonl`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
 
 ![评测区：跨视角 PSNR 曲线与 GT/预测并排图](docs/images/gui-eval-2026-12-02.png)
 
@@ -186,6 +195,9 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 踩过的三个坑：① 训练进程正在写 `.ckpt` 时 `torch.load` 会卡死，worker 现在先取两次 `stat()` 比对大小、并要求 mtime 距今 >1 s 才加载；② 大图原来只认第一帧（`selStep` 被首帧钉死），改成显式 `follow` 标志，点缩略图才取消跟随；③ GUI 重启后旧 worker 变孤儿，同一 run 会有两个进程写同一份 `live.jsonl`，现在 `ns-preview.py` 用 `preview/.worker.pid` 独占锁，第二个进程直接退出
 
 ![评测区实时页签：四个指标 + 每个 checkpoint 的 GT/预测对照](docs/images/gui-eval-live-2026-12-02.png)
+
+- **对比页签**：`scripts/research-tech-compare.py` 把散在各处的指标汇总成 `results/tech_compare.json`（每行带 `protocol` 字段），前端画成柱状图 + 逐行明细：splatfacto 训练视角 28.70 / 跨视角 120 个视角 17.36 / 中间 unseen 90 个视角 13.62 / Brush 留出 4 of 30 15.13 / mininerf 训练光线 20.91。**这个页签要讲的第一句话不是谁高谁低，而是「协议不同」**——28.70 是全参与训练的视角、15.13 是留出视角，两者根本不是一件事，所以标题直接写「5 条协议 · 数字不可横向比较」，mininerf 那行还额外标注「滑动平均、不可比」。
+- 模型下拉里现在有四条路线：`splatfacto`（nerfstudio）、`brush`、`mininerf`、`nerfacto`。Brush 与 mininerf 由各自的启动器 `scripts/brush-run.py` / `scripts/mininerf-run.py` 拉起，但它们写的是**同一份 `status.json` 契约**（state / step / total / percent / psnr / psnr_history / elapsed_s / eta_s + `preview/` 帧），所以 `/api/state` 与 `/api/preview` 一行没改：Brush 的进度来自导出文件名、PSNR 留空显示 `--`；mininerf 读 `train_log.jsonl` 的 psnr，并把 `preview.png` 镜像成 `preview/frames/` 时间轴。三个启动器共用的状态与预览逻辑在 `scripts/runner_compat.py`。
 
 ![实时页签点云模式：该 checkpoint 的高斯云与真值点云叠加](docs/images/gui-eval-live-cloud-2026-12-02.png)
 
@@ -246,6 +258,18 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![同一视角上下对照：上 nerfacto-7k，下 splatfacto-7k](docs/images/compare-nerfacto-splatfacto.png)
 
+### 三条技术路线同表（2026-12-02，协议不同，不可横比）
+
+| 技术 | 协议 | PSNR | SSIM | 备注 |
+|---|---|---|---|---|
+| splatfacto 30k | 训练视角 30 个（全部参与训练） | **28.70** | 0.917 | 上线标准，最乐观 |
+| splatfacto 30k | 跨视角网格 120 个（训练视角之间 3°） | 17.36 | 0.409 | 同一模型，只换评价视角 |
+| splatfacto 30k | 中间视角 90 个（unseen） | 13.62 | 0.241 | 与两张 GT 相隔 3° 的 15.38 同量级 |
+| Brush 30k | 留出 4 of 30 视角（`--eval-split-every 3`） | 15.13 ± 1.78 | 0.323 | 零编译、13 分钟；训练视角未报 |
+| mininerf 70k | 训练光线滑动平均 | 20.91 | — | 不是留出指标，只作保底参考 |
+
+汇总脚本 `scripts/research-tech-compare.py` 会把这张表写成 `results/tech_compare.json`，GUI「对比」页签直接读它。**答辩时必须先说协议再说数字**：28.70 与 15.13 不是同一把尺子。
+
 结论：本机 8 GB 卡上，**演示用 splatfacto**（又快又准）。**nerfacto 已弃用**——整图评测连跑两次都在第 35~40 分钟被打断（单张 60~80 秒），训练也要 34 分钟才到 17.4；它的数字留在文档里，只用于讲"连续场表示 vs 显式高斯基元"的时间/质量 trade-off。复现命令与踩坑见 [DEVELOPMENT.md 8.4](docs/DEVELOPMENT.md)。
 
 ### 创新点实测（2026-12-01）
@@ -304,6 +328,11 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | 几何评测：渲染深度 vs 解析深度真值（abs_rel / delta1 / 法线夹角，按 seen/unseen 分组） | `scripts/research-geometry-eval.py` |
 | 几何评测：点云精度/完整度（3DGS 高斯中心 ↔ 真值表面） | `scripts/research-pointcloud-eval.py` |
 | 点云导出（GUI 查看器用，20 字节/点二进制） | `scripts/export-pointcloud.py` |
+| Brush 评测（留出视角 PSNR / SSIM / LPIPS / 分带） | `scripts/brush-eval.py` |
+| Brush 训练启动器（GUI 用，写 status.json + 预览帧） | `scripts/brush-run.py` |
+| mininerf 训练启动器（GUI 用，同上） | `scripts/mininerf-run.py` |
+| 启动器共享件（status.json 原子写 / 预览帧镜像） | `scripts/runner_compat.py` |
+| 三条技术路线指标汇总（GUI 对比页签） | `scripts/research-tech-compare.py` |
 | nerfstudio 官方 CLI 包装（eval / viewer / render / export / process-data） | `scripts/ns-tool.py` |
 | 对比实验训练器（nerfacto 换 VanillaDataManager，无命名管道） | `scripts/ns-exp.py` |
 | 给 VanillaDataManager 的 checkpoint 算指标 | `scripts/ns-eval-vanilla.py` |
@@ -326,7 +355,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | M2 | 真实场景重建 | 1 个真实场景可漫游 + 环绕视频 |
 | M3 | 对比实验 | nerfacto vs splatfacto 指标表 **已达成**（见「两种表示方式的对照」） |
 | M4 | 演示包装 | 10 分钟脚本 + 全量录屏备份；训练控制台（网页 GUI + 中间产物时间轴）**已完成**（2026-12-02） |
-| M5 | 交互式证据 | 评测区五页签（含实时）+ 点云查看器 + 代表视角图入库 **已完成**（2026-12-02），PSNR 28.7 与 unseen 13.6 能当场点出来 |
+| M5 | 交互式证据 | 评测区六页签（含实时、三技术对比）+ 点云查看器 + 代表视角图入库 **已完成**（2026-12-02），PSNR 28.7 与 unseen 13.6 能当场点出来，Brush / mininerf 也能在同一个控制台里启动 |
 
 ## Windows 上的坑（都已在文档里写清）
 

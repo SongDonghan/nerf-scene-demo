@@ -432,10 +432,18 @@ powershell -ExecutionPolicy Bypass -File scripts\process-photos.ps1 -Images D:\n
 **Brush（3DGS 对照，零编译）**：
 
 ~~~powershell
-tools\brush\brush_app.exe --help          # 已验证可运行
-tools\brush\brush_app.exe data\synthetic_ns --with-viewer --total-steps 30000
-# 输入既支持 COLMAP 输出目录，也支持 nerfstudio 的 transforms.json
+tools\brush\brush_app.exe --help          # 已验证可运行（v0.3.0，151.4 MB，官方预编译）
+# 目录里必须有 COLMAP 初始化点云：data\synthetic_tex_ns 有 sparse_pc.ply；
+# data\synthetic_tex 只有 images，Brush 会 panic: cannot sample empty range
+tools\brush\brush_app.exe data\synthetic_tex_ns --with-viewer --total-steps 30000
+
+# 无窗口训练 + 留出评测（GUI 里就是这条）
+tools\brush\brush_app.exe data\synthetic_tex_ns --total-steps 30000 --max-resolution 640 ^
+  --eval-split-every 3 --eval-every 2000 --eval-save-to-disk ^
+  --export-every 5000 --export-path outputs\brush\full30k --export-name export_{iter}.ply
 ~~~
+
+> 实测 30k 步 / 30 帧 / 640×480：约 **13 分钟**；留出 4/30 视角 PSNR **15.13 ± 1.78** / SSIM 0.323 / LPIPS 0.474 / BL-PSNR 8.59（`scripts/brush-eval.py`）。Brush 每次 eval 只写 **4 张**图（`frame_00009/12/15/18.png`），帧号是 **1-based 图像序号**，对应 `data/synthetic_tex_ns/images/frame_0000N.png`。
 
 #### 3.2.7 训练控制台：终端进度条 + 网页 GUI（新增）
 
@@ -446,7 +454,7 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/ns-run.py` | 训练启动器：注入编译环境 → 拉起 `ns-train` → 解析日志 → 画终端进度条 → 把状态写进 `outputs/_runs/<时间戳>_<模型>/status.json` |
 | `scripts/ns-gui.py` | 控制台后端：标准库 `http.server` 起的本地服务（127.0.0.1:8501），提供 `/api/state`、`/api/log`、`/api/preview`、`/preview?run=&f=`、`/api/eval`、`/api/eval_live`、`/results/<path>` 与 `/api/start|stop|render_video|viewer`；`/api/eval` 聚合 `results/*.json` 并把 `Infinity` 清成 `null`（否则前端 `JSON.parse` 直接炸），`/results/<path>` 只服务 `results/` 目录内文件（`resolve()` 后校验前缀，防目录穿越）；后台线程按 `status.json` 自动拉起/回收 `ns-preview.py` |
 | `scripts/ns-preview.py` | 实时预览 worker：常驻加载 pipeline，轮询 `nerfstudio_models/*.ckpt`，有新 checkpoint 就渲染固定机位写成 PNG + `index.json` 时间轴；同时（`--live`）在 8 个固定机位现算 PSNR / 低频 PSNR / 深度 abs_rel / 点云精度，追加进 `preview/live.jsonl`；训练结束或状态停更自动退出 |
-| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口、底部评测区（五页签 + 视角滑块 + canvas 图，含实时页签的四行小倍图） |
+| `scripts/gui/index.html` `style.css` `app.js` | 前端（无框架、无构建）：浅色工作台（暖纸底 + 单一朱红强调 + 等宽数字）、大号百分比与进度轨、双图淡入预览、胶片条、带刻度的 canvas PSNR 折线、日志窗口、底部评测区（六页签 + 视角滑块 + canvas 图，含实时页签的四行小倍图与对比页签的协议柱状图） |
 | `scripts/gui/pointcloud.js` | 点云页签里的 WebGL1 查看器（无依赖）：读 `/results/pointcloud_scene/meta.json` + `pred.bin` / `gt.bin`，`gl.POINTS` 画 30 万点，拖拽旋转 / 滚轮缩放 / 双击复位；四种着色 `预测 / 真值 / 叠合 / 误差`（误差按到真值表面距离做灰→橙→砖红 ramp） |
 | `scripts/start-gui.ps1` | 一行启动：`python scripts/ns-gui.py` 并打开 `http://127.0.0.1:8501` |
 | `scripts/ns-video.py` | 视频渲染，三种轨迹：**`--mode path`（默认）沿训练相机序列 Catmull-Rom 插值**（每帧落在训练视角上，稀疏采集唯一稳的选项）、`--mode orbit` 绕圈（先用 `check-coverage.py` 确认覆盖 ≥320°，且间隔够密）、`--mode spiral` 复现 nerfstudio 原版。目标点 = 训练相机射线最小二乘交点 → 逐帧 `pipeline.model.get_outputs_for_camera` → PNG 序列 → ffmpeg 编码 mp4。**支持 splatfacto**（`ns-render spiral` 不支持），默认 240 帧 / 8 秒 |
@@ -457,6 +465,11 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/diag-render-cams.py` | 诊断：把训练相机与 eval 相机各渲染几张存 PNG，并打印 TensorBoard 里的 train/eval PSNR，用来区分「重建坏了」和「镜头轨迹坏了」 |
 | `scripts/research-geometry-eval.py` | 几何评测：模型渲染的深度 ↔ 生成器的解析深度真值，报 abs_rel / rmse / delta1 / 法线夹角，按 seen/unseen 分组；`--save-vis` 出 2×2 对比面板 |
 | `scripts/research-pointcloud-eval.py` | 点云评测：3DGS 高斯中心 ↔ 真值深度反投影点云，报精度 / 完整度 / chamfer，支持逗号分隔多档 opacity 阈值 |
+| `scripts/brush-eval.py` | Brush 评测：读 `eval_<step>/frame_*.png`（帧号 1-based，映射到 `images/` 字典序），与 GT 逐张算 PSNR / SSIM / LPIPS / 分带 BL-PSNR / f_eff20，写 `summary` + `views[]` + `protocol`；LPIPS 用 `torchmetrics` 而不是 `lpips` 包（venv 里没有），SSIM 用 skimage `channel_axis=2, data_range=1.0`，PSNR 前必须把图转 float32/255（`research-spectral.py` 的 `psnr()` 假定范围 1.0），低通只吃二维灰度（先 `to_luma()`） |
+| `scripts/brush-run.py` | Brush 训练启动器：校验 `images/` + `sparse_pc.ply`\|`colmap/`，拉起 `brush_app.exe`（`--eval-split-every 3 --eval-save-to-disk`），每 1 s 扫 `export_*.ply` / `eval_*` 取最大 step 当进度（Brush 非 tty 下 stdout 0 字节），eval 首图镜像成预览帧，`stop.flag` → terminate |
+| `scripts/mininerf-run.py` | mininerf 训练启动器：spawn `python -m mininerf.train --out <run>/model`（`PYTHONPATH=src`），解析 `train_log.jsonl` 的 step/psnr 写 `status.json` + `psnr_history`，`preview.png` 变化时镜像成 `preview/frames/` |
+| `scripts/runner_compat.py` | 三个启动器的共享件：`write_status`（原子写 + 8 次重试）、`new_run_dir`、`snapshot`、`push_preview`（写 `frame_%06d_0.png` + `latest_0.png` + 更新 `index.json`） |
+| `scripts/research-tech-compare.py` | 汇总 `outputs/eval-synth-tex-30k.json`、`results/{cross_30k_grid120,spectral_30k,brush_eval}.json`、`outputs/demo/train_log.jsonl` → `results/tech_compare.json`（`note` + `rows[{tech,protocol,views,psnr,ssim,lpips,bl_psnr,source}]`），GUI 对比页签的数据源 |
 | `scripts/export-pointcloud.py` | 给 GUI 查看器导出点云：读 checkpoint 的 `gauss_params`（means/opacities/features_dc），按不透明度过滤 + 固定种子降采样到 30 万点，SH 直流项还原颜色，反变换回世界坐标；同时把 `data/eval_grid_120` 的解析深度反投影成 239,760 点真值；每点 20 字节（xyz float32 + rgb uint8 + pad + err uint16 + pad）写成 `pred.bin` / `gt.bin`，`meta.json` 记中心、半径、计数、字节数 |
 
 **终端进度条**
@@ -488,12 +501,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ~~~
 
 - 架构：`ns-gui.py` 只用标准库 `ThreadingHTTPServer`（没有 Streamlit / 没有前端构建），静态页从 `scripts/gui/` 读；状态来自 `outputs/_runs/*/status.json`，日志取同目录 `train.log` 末 220 行
-- 评测区（页面底部整行）：五个页签 `跨视角` / `频谱` / `几何` / `点云` / `实时`，数据全部来自 `results/cross_30k_grid120.json`、`results/spectral_30k.json`、`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json` 与 `results/renders/{grid120_30k,geometry_30k}/`；无图页签（频谱/点云）走 `evalbody.bare` 单列布局，把数字摊在图表下方；图像缺失时隐藏 `evalshot` 而不是留黑块
+- 评测区（页面底部整行）：六个页签 `跨视角` / `频谱` / `几何` / `点云` / `实时` / `对比`，数据全部来自 `results/cross_30k_grid120.json`、`results/spectral_30k.json`、`results/geometry_30k_grid120.json`、`results/pointcloud_30k.json` 与 `results/renders/{grid120_30k,geometry_30k}/`；无图页签（频谱/点云）走 `evalbody.bare` 单列布局，把数字摊在图表下方；图像缺失时隐藏 `evalshot` 而不是留黑块
 - 点云页签左侧不是图表而是 `pointcloud.js` 的 WebGL 画布（`canvas#pcCanvas` 340px 高），右侧上方换成四个着色按钮（`#pcCtl` 的 `data-pc=pred|gt|both|err`，默认 `pred`），下方仍是三档不透明度数字与明细；`meta.json` 缺失或 WebGL 不可用时不报错，`PC.has()` 为假就退回柱状图
 - 两个必须记住的技术坑：① **WebGL1 的 stride 必须是 4 的倍数**——最初每点 18 字节（xyz 12 + rgb 3 + err 2 + pad 1），`gl.getError()` 直接返回 `1282 INVALID_OPERATION`、画布全空，改成 20 字节才对；② **`/results/<path>` 不能缓存**——原来发 `Cache-Control: public, max-age=600`，浏览器拿到的还是上一版 18 字节的 bin，按 20 字节读就是满屏彩色噪点（看起来像数据坏了，其实是缓存），现在后端发 `no-store`、前端 bin 的 URL 带 `?v=<bytes>` 做指纹，meta 再带 `?t=<timestamp>`
 - 点云数据不进库（`results/pointcloud_scene/` 已在 `.gitignore` 里），换 checkpoint 后重跑 `python scripts/export-pointcloud.py --load-config <config.yml>` 即可刷新；导出默认 `--opacity 0.5 --max-points 300000 --gt-stride 12`
 - 实时页签的可视化三件套：每个 checkpoint 除了 `live.jsonl` 里的数字，`write_visuals()` 还写 `live/step_%06d_view.png`（az 最接近 63° 的那台相机，GT | pred 横向拼接 960×360）与 `live/step_%06d_geo.png`（2×2 960×720：GT 深度 / 预测深度走 viridis，GT 法线 / 深度误差走 magma，误差按该帧 p95 归一、下限 1.0 m）；点云由 `pack_cloud()` 写 `live/step_%06d_cloud.bin`（每点 20 字节：xyz float32 + rgb uint8 + pad 3 + err uint16 + pad 2），`live/gt.bin` 是 8 视角真值深度反投影出的 63,344 点。前端 `PC.loadFrom(spec)` 直接吃这份数据（`trim: 0, scale: 1.8`，不做误差裁剪，因为早停模型的精度本来就有几米）
 - 实时页签：`ns-preview.py --live` 每个 checkpoint 写一行 `{step, ts, views, psnr, bl_psnr, abs_rel, pc_acc, pc_med}` 到 `<run>/preview/live.jsonl`（8 个机位 = 0/3/63/123/183/243/303/333°，`--eval-scale 0.75`、`--pc-samples 40000`）；前端 `drawLive()` 画四行共享 x 轴的小倍图，`pollLive()` 每 3 s 拉 `/api/eval_live`。实测 3000 迭代：step1000 14.01/15.45/0.843/4.15 m → step2500 14.33/16.27/0.840/3.73 m，口径与 `research-cross-eval.py` / `research-geometry-eval.py` 一致
+- 三个启动器共用一个契约：`brush-run.py` / `mininerf-run.py` 与 `ns-run.py` 写同一份 `status.json`（state / step / total / percent / psnr / psnr_history / elapsed_s / eta_s / updated_at / model / data / iters / experiment / run_dir / log_path / cmd / pid）与同一套 `preview/index.json` + `frames/`，因此 `/api/state`、`/api/preview` 一行都没改。Brush 没法和「步」对齐时 `psnr` 写 `null`（前端显示 `--`），进度用导出文件名推断；mininerf 只有 `preview.png`，由 runner 定期镜像进 `frames/`。`ns-gui.py` 的 `do_start` 按 `model` 路由：`brush` → `brush-run.py`（`--max-resolution 640*res`）、`mininerf` → `mininerf-run.py`（`res<1` → `--downscale 2`）、其余走 `ns-run.py`
+- 对比页签：`/api/eval` 在原有 `results/*.json` 聚合之外多返回 `compare: {note, rows}`（读 `results/tech_compare.json`）；前端 `drawCompare()` 画柱状图（灰=splatfacto、朱红=brush），`renderEvalSide()` 的 `compare` 分支隐藏视角滑块、显示「N 条协议 · 数字不可横向比较」与三个数字、列表逐行 `protocol + PSNR/SSIM`。**这张图的全部意义是把「协议不同」摆在数字旁边**
 - 首页：顶栏（GPU 占用/状态）+ 大号百分比与进度轨 + 实验/已用/剩余/PSNR + 实时预览（3 个固定机位，双图交叉淡入 + 胶片条，大图默认 `state.follow = true` 跟随最新帧，点缩略图才钉住）+ canvas PSNR 折线（y 轴 4 条网格线与数值、x 轴首尾步数）+ 日志窗口；右侧是训练表单与「开始/停止/渲染视频/viewer」
 - 设计约束（Hallmark 技能）：颜色与字体全部走 `:root` token、只用一种强调色、标签全部 sentence case 且不加字距、卡片不套卡片、每个可交互元素有 `:focus-visible`、`html,body { overflow-x: clip }`；界面里不放任何小字提示语。`node <hallmark>/scripts/sloplint.mjs scripts/gui/index.html` 当前 0 FAIL
 - **中间产物时间轴**：预览由独立进程 `ns-preview.py` 做——`eval_setup` 加载一次 pipeline，轮询 `nerfstudio_models/*.ckpt` 的 mtime，发现新 checkpoint 就 `pipeline.load_state_dict(state['pipeline'])` 后渲染固定机位，写 `preview/frames/frame_%06d_%d.png` 与 `preview/latest_%d.png`，并把 `{step, ts, files}` 追加进 `preview/index.json`；GUI 每 2.5 s 拉 `/api/preview`，前端只换图片 URL，所以能顺着胶片条看「从噪声到清晰」
@@ -515,7 +530,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 6. **预览帧的相对路径**：`index.json` 里存 `frames/xxx.png` 而不是裸文件名，否则前端拼 `?f=xxx.png` 会 404；同一 checkpoint 被重复写入时按 step 去重，胶片条才不会出现重复帧。
 7. **大图只认第一帧**：`updatePreview` 原条件是 `state.selStep === null || state.selStep === last.step`，第一帧就把 `selStep` 钉死，之后永远停在那一帧。改成显式 `follow` 标志（默认 true、点缩略图置 false、换实验时重置），大图才会跟着训练长大。
 
-**十八个必须知道的新坑**
+**二十二个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -553,6 +568,16 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **同一 run 被拉起两个 worker**：GUI 重启后旧 `ns-preview.py` 变成孤儿还在轮询，新进程又来一个，两边同时渲染同一 checkpoint、同时追加 `live.jsonl`（同一 step 出现两行、点云点数还不一样），显存直接翻倍、指标也乱。修法：`ns-preview.py` 启动时用 `preview/.worker.pid` 做独占锁（`os.O_CREAT | os.O_EXCL`，内容里的 pid 已死就抢占），第二个进程打印一行说明后退出。
     - **WebGL 点云裁剪把早停模型裁空**：查看器在 `pred` 模式默认按误差裁剪（`uTrim = 0.35`），但 3000 步模型的点云精度是 3~5 m，裁剪后只剩零星几十个点，看起来像没加载成功。修法：`PC.loadFrom(spec)` 支持 `trim: 0`（实时点云一律不裁）与 `scale: 1.8`（放大点尺寸），页面上的误差着色仍然保留。
     - **前端 `var` 提升不等于能用**：`renderEval()` 里新加的 `body.classList.toggle("livewide", !!lpts.length)` 写在了 `var lpts = ...` 之上，`lpts` 此时是 `undefined`，访问 `.length` 抛 `TypeError`，而异常发生在 `onclick` 里、只进 console——表现是「点页签毫无反应」。所以调试这类静默失败要先 `window.addEventListener("error", ...)` 抓一行错误，别靠读代码猜。
+
+19. **Brush 在非 tty 下 stdout 是 0 字节，且离了 COLMAP 点云直接 panic**（2026-12-02，接 GUI 时踩到）：
+    - 现象一：`brush_app.exe data/synthetic_tex_ns --total-steps 50 --export-every 50 ...` 退出码 0、`.tmp/brush_smoke.log` **0 字节**，既没有 loss 也没有 PSNR。所以 GUI 里不能像 splatfacto 那样解析进度，只能每 1 s 扫导出文件名 `export_<step>.ply` 与 `eval_<step>/` 目录取最大 step；PSNR 列写 `null`（前端显示 `--`）。
+    - 现象二：`data/synthetic_tex`（30 张图、无 `sparse_pc.ply`）直接 panic `cannot sample empty range`。Brush 需要 COLMAP 初始化点云，`data/synthetic_tex_ns` 才有（`sparse_pc.ply` + `colmap/`）。`brush-run.py` 因此在启动前先校验目录，缺就打印中文提示并以 2 退出。
+
+20. **Brush 的 eval 帧号是 1-based 图像序号**（2026-12-02）：`--eval-split-every 3` 会留出 4 张，写出 `eval_2000/frame_00009.png`、`frame_00012.png`、`frame_00015.png`、`frame_00018.png`，它们对应 `data/synthetic_tex_ns/images/frame_00009.png` 等（**不是** 0-based 下标 9/12/15/18，也不是 `transforms.json` 里的帧——那份只有 18 帧，且 COLMAP `database.db` 里是 30 张）。第一版按 0-based 取图导致 30k 时 PSNR 虚高到 18.56，改成 `idx = NN - 1` 后落在 15.13。
+
+21. **Brush 评测复用了 frequency 评测的两个隐含口径**（2026-12-02）：`research-spectral.py` 里的 `psnr()` 假定输入范围是 1.0（PNG 读进来是 uint8 0~255，必须先 `float32/255`，否则 PSNR 直接是负的）；`lowpass()` 只接受二维灰度（先 `spec.to_luma()`）。另外 venv 里**没有** `lpips` 包，改用 `torchmetrics.image.lpip.LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)`；SSIM 用 `skimage.metrics.structural_similarity(channel_axis=2, data_range=1.0)`。
+
+22. **给非 nerfstudio 技术接 GUI，只能靠「契约兼容」而不是改前端**（2026-12-02）：`/api/state` 只取 `status.json` 里 12 个字段、`/api/preview` 只读 `preview/index.json` + `frames/`，于是 Brush / mininerf 只要写同构的状态与帧就能直接出现在首页（进度、PSNR 曲线、胶片条全部复用）。代价是两件事必须自己兜：①`psnr` 允许 `null`，前端要画成断线而不是 `NaN`；②预览源不是逐 checkpoint 的 PNG（Brush 是一组 eval 图、mininerf 只有一张 `preview.png`），必须在 runner 里按 step 去重镜像，否则胶片条会重复或跳步。三个启动器共用的部分已抽到 `scripts/runner_compat.py`。
 
 **实测记录（2026-11-28）**
 

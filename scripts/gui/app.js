@@ -349,6 +349,49 @@
     ctx.fillText(t1, left + iw - ctx.measureText(t1).width, h - 6);
   }
 
+
+  /* 三条技术路线的 PSNR 对照：柱子按协议排列，协议说明放右侧列表 */
+  function drawCompare(ctx, w, h, d) {
+    var rows = (d && d.compare && d.compare.rows) || [];
+    var ink3 = cssVar("--ink-3") || "#9a9387";
+    var rule = cssVar("--rule") || "#ddd7ca";
+    var accent = cssVar("--accent") || "#b8401f";
+    var mono = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    ctx.font = mono;
+    var left = 46, right = 14, top = 24, bottom = 48;
+    var iw = w - left - right, ih = h - top - bottom;
+    if (!rows.length) {
+      ctx.fillStyle = ink3;
+      ctx.fillText("暂无对比结果", left, top + 20);
+      return;
+    }
+    var vals = rows.map(function (r) { return typeof r.psnr === "number" ? r.psnr : 0; });
+    var hi = Math.max.apply(null, vals) * 1.15 || 1;
+    ctx.textAlign = "right";
+    for (var g = 0; g <= 4; g++) {
+      var gy = top + ih * g / 4;
+      ctx.strokeStyle = rule;
+      ctx.beginPath(); ctx.moveTo(left, gy + 0.5); ctx.lineTo(w - right, gy + 0.5); ctx.stroke();
+      ctx.fillStyle = ink3;
+      ctx.fillText((hi - hi * g / 4).toFixed(0), left - 10, gy + 3.6);
+    }
+    ctx.textAlign = "center";
+    var bw = iw / rows.length;
+    rows.forEach(function (r, i) {
+      var v = typeof r.psnr === "number" ? r.psnr : 0;
+      var bh = ih * v / hi;
+      var x0 = left + bw * i + bw * 0.18;
+      ctx.fillStyle = r.tech === "brush" ? accent : (cssVar("--ink-2") || "#6b655a");
+      ctx.fillRect(x0, top + ih - bh, bw * 0.64, bh);
+      ctx.fillStyle = cssVar("--ink") || "#1b1a17";
+      ctx.fillText(v.toFixed(1), left + bw * (i + 0.5), top + ih - bh - 6);
+      ctx.fillStyle = ink3;
+      ctx.fillText(r.tech, left + bw * (i + 0.5), h - 26);
+      ctx.fillText(String(i + 1), left + bw * (i + 0.5), h - 10);
+    });
+    ctx.textAlign = "left";
+  }
+
   function drawEvalChart() {
     var c = $("evalChart");
     if (!c) return;
@@ -362,6 +405,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (EV.tab === "live") { drawLive(ctx, w, h); return; }
+    if (EV.tab === "compare") { drawCompare(ctx, w, h, EV.data); return; }
 
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
@@ -533,7 +577,9 @@
     if (EV.tab === "live") {
       var livePts = (EV.live && EV.live.points) || [];
       if (!livePts.length) {
-        $("evalMeta").textContent = "等待 checkpoint";
+        var liveModel = (state.run && state.run.model) || "";
+        $("evalMeta").textContent = (liveModel === "brush" || liveModel === "mininerf")
+          ? (liveModel + " 不产出实时评测") : "等待 checkpoint";
         img.classList.remove("on");
         bare(true);
         nav.hidden = true;
@@ -572,6 +618,22 @@
       img.classList.remove("on");
       bare(true);
       nav.hidden = true;
+      return;
+    }
+    if (EV.tab === "compare") {
+      var crows = (d.compare && d.compare.rows) || [];
+      bare(true);
+      nav.hidden = true;
+      $("evalEmpty").hidden = true;
+      img.classList.remove("on");
+      $("evalMeta").textContent = crows.length + " 条协议 · 数字不可横向比较";
+      figs.appendChild(evalFig("splatfacto 训练", num(crows[0] && crows[0].psnr, 2) + " dB"));
+      figs.appendChild(evalFig("Brush 留出", num((crows.filter(function (r) { return r.tech === "brush"; })[0] || {}).psnr, 2) + " dB"));
+      figs.appendChild(evalFig("splatfacto 中间", num((crows.filter(function (r) { return r.protocol && r.protocol.indexOf("unseen") >= 0; })[0] || {}).psnr, 2) + " dB"));
+      rows(crows.map(function (r, i) {
+        return [r.tech + " · " + r.protocol,
+          num(r.psnr, 2) + " dB" + (r.ssim ? " · SSIM " + num(r.ssim, 3) : "")];
+      }));
       return;
     }
     if (EV.tab === "cross" || EV.tab === "geometry") {

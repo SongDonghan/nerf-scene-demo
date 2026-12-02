@@ -1,0 +1,160 @@
+"""Brush 训练启动器：把 brush_app.exe 包装成 GUI 认识的 status.json。
+
+Brush 的关键限制（见 docs/DEVELOPMENT.md）：非 tty 下 stdout 是空的，拿不到
+loss/PSNR，所以进度只能从产物文件名推断——export_<step>.ply 与 eval_<step>/
+目录名里的步数就是它的真实进度。
+
+预览帧来自 Brush 自己写的 eval 渲染图（前提是加 --eval-save-to-disk），
+所以预览条的节奏由 --eval-every 决定。
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from runner_compat import (ROOT, draw_bar, human, new_run_dir, push_preview,
+                          snapshot, write_status)
+
+
+def parse_step(name: str, prefix: str):
+    m = re.fullmatch(prefix + r"_(\d+)", name)
+    return int(m.group(1)) if m else None
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+    ap = argparse.ArgumentParser(description="Brush 训练（GUI 兼容启动器）")
+    ap.add_argument("--data", required=True, help="数据集目录（需含 sparse_pc.ply 或 colmap/）")
+    ap.add_argument("--iters", type=int, default=30000)
+    ap.add_argument("--experiment-name", default=None)
+    ap.add_argument("--max-resolution", type=int, default=640)
+    ap.add_argument("--eval-every", type=int, default=None,
+                    help="默认取总步数的 1/10（最少 500）")
+    ap.add_argument("--echo", action="store_true")
+    args = ap.parse_args()
+
+    data_root = ROOT / args.data
+    if not (data_root / "images").is_dir():
+        print("[错误] 不是数据集目录：%s" % data_root)
+        return 2
+    if not ((data_root / "sparse_pc.ply").exists() or (data_root / "colmap").is_dir()):
+        print("[错误] Brush 需要 COLMAP 初始化点云：%s 缺少 sparse_pc.ply / colmap/" % data_root)
+        return 2
+
+    exp = args.experiment_name or ("brush-" + data_root.name)
+    run_dir = new_run_dir("brush", exp)
+    status_path = run_dir / "status.json"
+    log_path = run_dir / "train.log"
+    eval_every = args.eval_every or max(500, args.iters // 10)
+    export_every = eval_every
+
+    exe = ROOT / "tools" / "brush" / "brush_app.exe"
+    if not exe.exists():
+        print("[错误] 找不到 %s" % exe)
+        return 2
+
+    cmd = [
+        str(exe), str(data_root),
+        "--total-steps", str(args.iters),
+        "--max-resolution", str(args.max_resolution),
+        "--eval-split-every", "3",
+        "--eval-every", str(eval_every),
+        "--eval-save-to-disk",
+        "--export-every", str(export_every),
+        "--export-path", str(run_dir),
+        "--export-name", "export_{iter}.ply",
+    ]
+    base = {"model": "brush", "data": str(args.data).replace("\\", "/"),
+            "iters": args.iters, "experiment": exp, "run_dir": str(run_dir),
+            "log_path": str(log_path), "cmd": cmd}
+
+    started = time.time()
+    write_status(status_path, snapshot("starting", step=0, total=args.iters,
+                                       elapsed=0.0, psnr=None, history=[],
+                                       last_line="", pid=None, **base))
+    print("[目录] %s" % run_dir)
+    print("[命令] %s" % " ".join(cmd))
+
+    log = log_path.open("w", encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.DEVNULL,
+                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    base["pid"] = proc.pid
+    write_status(status_path, snapshot("running", step=0, total=args.iters,
+                                       elapsed=0.0, psnr=None, history=[],
+                                       last_line="Brush 启动", **base))
+
+    stop_flag = run_dir / "stop.flag"
+    step = 0
+    seen_evals = set()
+    stopped = False
+    last_note = 0.0
+    while proc.poll() is None:
+        if stop_flag.exists():
+            stopped = True
+            print("\n[停止] 收到 stop.flag，结束 Brush 进程 ...")
+            proc.terminate()
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            break
+
+        exports = [s for s in (parse_step(p.stem, "export") for p in run_dir.glob("export_*.ply")) if s]
+        evals = [s for s in (parse_step(p.name, "eval") for p in run_dir.glob("eval_*")) if s]
+        new_step = max(exports + evals + [0])
+        if new_step > step:
+            step = new_step
+            log.write("[brush] 产物推进到 %d 步\n" % step)
+            log.flush()
+        for ev in sorted(evals):
+            if ev in seen_evals:
+                continue
+            seen_evals.add(ev)
+            shots = sorted((run_dir / ("eval_%d" % ev)).glob("frame_*.png"))
+            if shots:
+                push_preview(run_dir, ev, shots[0])
+
+        snap = snapshot("running", step=step, total=args.iters,
+                        elapsed=time.time() - started, psnr=None, history=[],
+                        last_line="Brush 第 %d 步" % step, **base)
+        write_status(status_path, snap)
+        now = time.time()
+        if now - last_note > 1.0:
+            sys.stdout.write(draw_bar(snap) + "   ")
+            sys.stdout.flush()
+            last_note = now
+        time.sleep(1.0)
+
+    code = proc.wait()
+    log.close()
+    elapsed = time.time() - started
+    if stopped:
+        code = -2
+    state = "finished" if code == 0 else ("stopped" if code == -2 else "failed")
+    for ev in sorted(seen_evals):
+        shots = sorted((run_dir / ("eval_%d" % ev)).glob("frame_*.png"))
+        if shots:
+            push_preview(run_dir, ev, shots[0])
+    final = snapshot(state, step=(args.iters if code == 0 else step), total=args.iters,
+                     elapsed=elapsed, psnr=None, history=[],
+                     last_line="Brush 结束（%s）" % state, exit_code=code, **base)
+    if code == 0:
+        final["percent"] = 100.0
+        final["eta_s"] = 0.0
+    write_status(status_path, final)
+    print("\n[%s] 退出码 %s，用时 %s，日志 %s" % (state, code, human(elapsed), log_path))
+    return 0 if code == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
