@@ -464,8 +464,11 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         stop.set()
 
-    if stop_flag.exists():
-        code = -2  # 被 stop.flag 请求终止：统一记成 stopped，而不是 failed
+    if stop_flag.exists() and code != 0:
+        # 被 stop.flag 请求终止：统一记成 stopped，而不是 failed。
+        # 注意 code == 0 时不能改写：GUI 里晚到的「停止」会在训练已经跑完之后
+        # 才落下 stop.flag，若照旧覆盖成 -2，一次完整训练会被记成 stopped。
+        code = -2
     state = "finished" if code == 0 else ("stopped" if code == -2 else "failed")
     snap = tracker.snapshot(state, config=str(config_path) if config_path else None,
                             exit_code=code, **base)
