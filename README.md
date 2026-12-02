@@ -29,8 +29,33 @@
 | 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云 / 实时 / 对比六个页签，前四个直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
 | 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
+| 公开数据集 | **已落地 20 个场景**（Blender 8 / Mip-NeRF 360 8 / nerfstudio 3 / Tanks and Temples 1），全部转成 nerfstudio 格式，控制台下拉框直接能选（见 §3「公开数据集」） |
 
 > 已知限制：tiny-cuda-nn 以 `--no-networks` 构建，**哈希编码可用、CUTLASS 融合 MLP 不可用**。注意 nerfacto 的默认实现其实是 `implementation: "tcnn"`（`nerfstudio/models/nerfacto.py:125`），会去构造 `tcnn.NetworkWithInputEncoding` 并直接报 "not compiled with neural network support" —— 所以 **本项目 `scripts/ns-run.py` 对 nerfacto 系列自动追加 `--pipeline.model.implementation torch`**（哈希编码仍走 tcnn，MLP 走 PyTorch，显存更省）。手写 `ns-train` 命令时要自己加这个参数；另外 tcnn 编码输出是 fp16，接 torch MLP 前必须 `.float()`。
+
+## 公开数据集（已下载，控制台里直接选）
+
+合成场景只够讲原理。想现场说「真实照片也行」，需要几张公开数据兜底——全部落在 `data/ext/`（原始下载）和 `data/ns/`（转好的 nerfstudio 格式），**不入库**，重下用下面两条命令。
+
+| 数据集 | 场景 | 张数 | 特点 |
+|---|---|---|---|
+| Blender / NeRF Synthetic | chair, drums, ficus, hotdog, lego, materials, mic, ship | 100 训练 + 200 测试 | 合成物体，指标干净，官方协议就是 PSNR/SSIM/LPIPS |
+| Mip-NeRF 360 | bicycle, bonsai, counter, flowers, garden, kitchen, stump, treehill | 125–279 | 真实室内外，无界场景，最能体现 NeRF 的「真实感」 |
+| nerfstudio captures | poster, dozer, redwoods2 | 100（仓库自带 images_2/4/8） | 官方示例，位姿已经是 nerfstudio 格式 |
+| Tanks and Temples | train | 287 | 大口径室外，纹理丰富，考验视角覆盖 |
+
+~~~powershell
+# 1) 拉数据（python 标准库，走 hf-mirror，支持断点续传）
+.venv\Scripts\python.exe scripts\fetch-hf.py --repo nvs-bench/mipnerf360 --dest data\ext\mipnerf360
+
+# 2) COLMAP → nerfstudio（自动写入 transforms.json + sparse_pc.ply，顺带修图和内参尺寸）
+.venv\Scripts\python.exe scripts\colmap-to-ns.py --src data\ext\mipnerf360\bonsai ^
+    --model data\ext\mipnerf360\bonsai\sparse\0 --out data\ns\360_bonsai
+~~~
+
+控制台会自动把 `data/**/transforms.json` 与 `data/**/transforms_train.json` 都列进「数据集」下拉；Blender 那种只有 `transforms_train.json` 的目录会走 `blender-data` 解析器（`scripts\ns-gui.py` 按文件名自动判断，无需手选）。
+
+> 为什么不用 `ns-process-data images --skip-colmap`：它第一步就 `check_colmap_installed`（跑 `colmap -h`），本机没装 COLMAP 会直接 `sys.exit(1)`。`scripts/colmap-to-ns.py` 直接调 `nerfstudio.process_data.colmap_utils.colmap_to_json`，不需要 COLMAP 可执行文件。
 
 ## 三条可选路线
 

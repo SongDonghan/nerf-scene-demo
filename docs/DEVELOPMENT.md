@@ -530,7 +530,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 6. **预览帧的相对路径**：`index.json` 里存 `frames/xxx.png` 而不是裸文件名，否则前端拼 `?f=xxx.png` 会 404；同一 checkpoint 被重复写入时按 step 去重，胶片条才不会出现重复帧。
 7. **大图只认第一帧**：`updatePreview` 原条件是 `state.selStep === null || state.selStep === last.step`，第一帧就把 `selStep` 钉死，之后永远停在那一帧。改成显式 `follow` 标志（默认 true、点缩略图置 false、换实验时重置），大图才会跟着训练长大。
 
-**二十三个必须知道的新坑**
+**二十四个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -580,6 +580,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 22. **给非 nerfstudio 技术接 GUI，只能靠「契约兼容」而不是改前端**（2026-12-02）：`/api/state` 只取 `status.json` 里 12 个字段、`/api/preview` 只读 `preview/index.json` + `frames/`，于是 Brush / mininerf 只要写同构的状态与帧就能直接出现在首页（进度、PSNR 曲线、胶片条全部复用）。代价是两件事必须自己兜：①`psnr` 允许 `null`，前端要画成断线而不是 `NaN`；②预览源不是逐 checkpoint 的 PNG（Brush 是一组 eval 图、mininerf 只有一张 `preview.png`），必须在 runner 里按 step 去重镜像，否则胶片条会重复或跳步。三个启动器共用的部分已抽到 `scripts/runner_compat.py`。
 
 23. **Brush 的进度粒度就是它的「有没有反应」**（2026-12-02，用户点开始训练以为没启动）：Brush 在非 tty 下不打印 loss，GUI 的进度只能靠 `eval_*` / `export_*` 产物名推进，而评测点原本默认 `max(500, iters/10)`——30k 训练前 1.5 分钟界面停在 0.0%、预览全黑、PSNR 是 `--`，看起来完全没启动。现在评测点默认 `max(100, min(500, iters/40))`、导出点 `max(1000, iters/10)`，30k 训练几十秒就有第一张预览图；`brush-run.py` 同时把启动参数、评测/导出间隔、每次推进的步数写进 `train.log`（Brush 自己的 stdout 是空的，日志面板否则一片空白）。前端这边点击成功后立刻 `toast("已开始训练：<实验名>")` 并立即 `pollState()`，不等 0.9 s 的定时器，避免「点了没反馈」的错觉。
+
+24. **公开数据集转 nerfstudio，坏在两处「图和数据不是一套」**（2026-12-02）：镜像站给的 Mip-NeRF 360 图**已经被缩过**（bonsai/counter 是 1/2，bicycle/flowers/garden/stump/treehill 是 1/4），但 COLMAP 相机内参仍是原图尺寸，nerfstudio 加载时直接断言失败：`AssertionError: The size of image (779, 519) loaded does not match the camera parameters ((1559, 1039))`；同时 COLMAP 里注册的图**会少几张**（bonsai 少 17、tanks train 少 14），少的那几帧会在 datamanager 阶段 `FileNotFoundError`。所以 `scripts/colmap-to-ns.py` 转换后必须做两件事：按第一张图真实尺寸等比缩放 `fl_x/fl_y/cx/cy`（含每帧覆盖值），并把图片不存在的帧从 frames 里丢掉。**这两步必须同时做**，只缩内参不删帧、或只删帧不缩内参都还是跑不起来。
 
 **实测记录（2026-11-28）**
 
@@ -857,6 +859,20 @@ ns-process-data video --data raw/scene_a.mp4 --output-dir data/scene_a --num-fra
 ~~~
 
 常用可选参数：--num-downscales（降采样层数，显存紧张时加大）、--matching-method（特征匹配器）、--skip-colmap（已有位姿时跳过）。
+
+### 7.1b 公开数据集（已有 COLMAP，不需要重跑 SfM）
+
+~~~bash
+# 拉取（标准库 urllib，走 hf-mirror，断点续传；--prefix 只取部分场景）
+.venv\Scripts\python.exe scripts\fetch-hf.py --repo nvs-bench/mipnerf360 --dest data\ext\mipnerf360
+
+# COLMAP → nerfstudio：复制 images、写 transforms.json、写 Brush 需要的 sparse_pc.ply，
+# 并按真实图尺寸修正内参、剔除图片缺失的帧
+.venv\Scripts\python.exe scripts\colmap-to-ns.py --src data\ext\mipnerf360\bonsai ^
+    --model data\ext\mipnerf360\bonsai\sparse\0 --out data\ns\360_bonsai
+~~~
+
+落地位置：`data/ext/`（原样）→ `data/ns/`（可直接训）；下拉框会自动收录 `data/**/transforms.json` 与 `data/**/transforms_train.json`，后者（Blender）走 `blender-data` 解析器。
 
 ### 7.2 训练
 

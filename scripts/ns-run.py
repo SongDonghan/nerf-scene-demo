@@ -269,7 +269,7 @@ def write_status(path: Path, snap: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="带进度条的 nerfstudio 训练启动器")
     parser.add_argument("--model", default="nerfacto", help="nerfacto / splatfacto / ...")
-    parser.add_argument("--data", required=True, help="含 transforms.json 的目录")
+    parser.add_argument("--data", required=True, help="含 transforms.json / transforms_train.json 的目录")
     parser.add_argument("--iters", type=int, default=5000)
     parser.add_argument("--res-scale", type=float, default=1.0, help="相机分辨率缩放系数")
     parser.add_argument("--rays", type=int, default=None, help="每批光线数（显存不足时调小）")
@@ -288,6 +288,8 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="透传给 dataparser 子命令的参数（放在 nerfstudio-data 之后），例如 --dp-args=--orientation-method --dp-args=none",
     )
+    parser.add_argument("--parser", default="nerfstudio-data",
+                        help="dataparser 子命令：nerfstudio-data（transforms.json）或 blender-data（transforms_train.json）")
     parser.add_argument("--echo", action="store_true", help="把子进程输出同时打到终端")
     args = parser.parse_args(argv)
 
@@ -295,8 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     prepare_env()
 
     data = (ROOT / args.data).resolve() if not Path(args.data).is_absolute() else Path(args.data)
-    if not (data / "transforms.json").exists():
-        raise SystemExit(f"[错误] {data} 下没有 transforms.json")
+    if not ((data / "transforms.json").exists() or (data / "transforms_train.json").exists()):
+        raise SystemExit(f"[错误] {data} 下没有 transforms.json / transforms_train.json")
 
     exp = args.experiment_name or f"{args.model}-{data.name}"
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -329,9 +331,9 @@ def main(argv: list[str] | None = None) -> int:
     cmd += args.extra
     # dataparser 在 ns-train 的命令行上是位置子命令，必须放在所有选项之后；
     # 默认 eval_mode=fraction 会挖掉部分图，环绕视频经过这些方向时会渲染成噪声。
-    if args.all_frames or args.dp_args:
-        cmd += ["nerfstudio-data"]
-        if args.all_frames:
+    if args.all_frames or args.dp_args or args.parser != "nerfstudio-data":
+        cmd += [args.parser]
+        if args.all_frames and args.parser == "nerfstudio-data":
             cmd += ["--eval-mode", "all"]
             print("[提示] 所有图参与训练（dataparser 子命令放在命令末尾）")
         cmd += args.dp_args

@@ -158,8 +158,12 @@ def gpu_info() -> dict:
 
 
 def datasets() -> list:
-    return sorted(str(p.parent.relative_to(ROOT)).replace("\\", "/")
-                  for p in (ROOT / "data").glob("*/transforms.json"))
+    root = ROOT / "data"
+    found = set()
+    for pat in ("*/transforms.json", "*/*/transforms.json", "*/transforms_train.json", "*/*/transforms_train.json"):
+        for p in root.glob(pat):
+            found.add(str(p.parent.relative_to(ROOT)).replace("\\", "/"))
+    return sorted(found)
 
 
 def preview_state(run_dir: Path | None) -> dict:
@@ -458,7 +462,10 @@ class Handler(BaseHTTPRequestHandler):
         LIVE_ENABLED = bool(body.get("live", True))
         try:
             data = body.get("dataset") or ""
-            if not (ROOT / data / "transforms.json").exists():
+            ddir = (ROOT / data).resolve()
+            if ROOT.resolve() / "data" not in ddir.parents and ddir != (ROOT / "data").resolve():
+                return {"error": "数据集必须在 data/ 下：" + data}
+            if not ((ddir / "transforms.json").exists() or (ddir / "transforms_train.json").exists()):
                 return {"error": "数据集不存在：" + data}
             model = body.get("model") or "splatfacto"
             iters = int(body.get("iters") or 30000)
@@ -481,9 +488,12 @@ class Handler(BaseHTTPRequestHandler):
                 proc = spawn(cmd)
                 return {"ok": True, "pid": proc.pid}
 
+            # Blender 数据集用 transforms_train.json，走 blender-data；其余一律 nerfstudio-data。
+            parser = "blender-data" if (ddir / "transforms_train.json").exists() else "nerfstudio-data"
             cmd = [PY, ROOT / "scripts" / "ns-run.py",
                    "--model", model, "--data", data, "--iters", str(iters),
-                   "--res-scale", str(res), "--experiment-name", exp, "--vis", "tensorboard"]
+                   "--res-scale", str(res), "--experiment-name", exp, "--vis", "tensorboard",
+                   "--parser", parser]
             if body.get("all_frames", True):
                 cmd.append("--all-frames")
             if LIVE_ENABLED:
