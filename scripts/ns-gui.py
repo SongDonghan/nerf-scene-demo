@@ -40,6 +40,28 @@ JOB: dict = {}                              # 长任务（渲染视频）状态
 GPU_CACHE = {"at": 0.0, "data": None}
 SAFE_NAME = re.compile(r"^[\w.\-]+$")
 
+# 真值点云只有一份：results/pointcloud_scene/gt.bin 与 run 里的 preview/live/gt.bin
+# 都是从 data/eval_grid_120（合成球场景）的深度反投影出来的。只有在同一场景上
+# 训练，「真值」才能和预测对上；换成别的数据集时必须只给预测（见坑 29）。
+GT_DATA = "data/eval_grid_120"
+GT_SCENES = ("data/synthetic_tex", "data/synthetic_tex_ns",
+             "data/eval_grid_120", "data/eval_grid_smooth_120")
+
+
+def norm_data(value) -> str:
+    """数据集路径归一化：去掉仓库前缀、统一正斜杠、去尾部斜杠。"""
+    s = str(value or "").replace("\\", "/").strip().rstrip("/")
+    root = str(ROOT).replace("\\", "/").rstrip("/") + "/"
+    if s.lower().startswith(root.lower()):
+        s = s[len(root):]
+    return s
+
+
+def gt_matches(data_rel) -> bool:
+    """当前 run 的数据集是否和真值点云同一个场景。"""
+    d = norm_data(data_rel)
+    return any(d == s or d.startswith(s + "/") for s in GT_SCENES)
+
 
 def tool_env() -> dict:
     env = dict(os.environ)
@@ -461,6 +483,13 @@ class Handler(BaseHTTPRequestHandler):
                 "note": cmp.get("note"),
                 "rows": clean(cmp.get("rows") or []),
             }
+
+        # 真值点云的归属：前端据此决定要不要给「真值」「叠合」「误差」三个按钮
+        rd = latest_run_dir()
+        st = read_status(rd) if rd else None
+        run_data = norm_data((st or {}).get("data"))
+        out["gt"] = {"dataset": GT_DATA, "run": rd.name if rd else "",
+                     "run_data": run_data, "match": gt_matches(run_data)}
 
         return out
 

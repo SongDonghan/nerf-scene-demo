@@ -378,6 +378,25 @@
 
   var EV = { data: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null };
 
+  /* 真值点云只有合成球场景一份（data/eval_grid_120）。后端 /api/eval 的 gt.match
+     说明当前 run 的数据集是不是同一场景；不是就只能看预测。 */
+  function gtOk() {
+    var g = EV.data && EV.data.gt;
+    return !g || g.match !== false;
+  }
+
+  function shortData(v) {
+    return String(v || "").replace(/\\/g, "/").replace(/^.*?data\//i, "data/");
+  }
+
+  function gtNote() {
+    if (gtOk()) return "";
+    var g = EV.data.gt;
+    var run = shortData((state.run && state.run.data) || g.run_data || "");
+    return "真值点云只有合成球场景一份（" + (g.dataset || "data/eval_grid_120") +
+      "），当前 run 是 " + run + "，不是同一个场景，所以只显示预测。";
+  }
+
   var EV_IMG = { cross: "grid120_30k", geometry: "geometry_30k" };
 
   function num(v, d) {
@@ -820,19 +839,33 @@
     }
 
     if (EV.tab === "pointcloud" && d.pointcloud) {
+      var okgt = gtOk();
       if (EV.pcLive) {
         var lv = EV.pcLive;
         $("evalMeta").textContent = "第 " + lv.step + " 步";
-        figs.appendChild(evalFig("平均精度", num(lv.acc, 2)));
-        figs.appendChild(evalFig("中位精度", num(lv.med, 2)));
+        if (okgt) {
+          figs.appendChild(evalFig("平均精度", num(lv.acc, 2)));
+          figs.appendChild(evalFig("中位精度", num(lv.med, 2)));
+        }
         figs.appendChild(evalFig("检查点", lv.step + " 步"));
-        rows([["第 " + lv.step + " 步", "高斯 " + num(lv.pred, 0) + " 点，真值 " + num(lv.gt, 0) + " 点",
-          num(lv.acc, 2) + " / " + num(lv.med, 2), "平均 / 中位"]]);
+        rows([["第 " + lv.step + " 步",
+          "高斯 " + num(lv.pred, 0) + " 点" + (okgt ? "，真值 " + num(lv.gt, 0) + " 点" : "（没有真值可比）"),
+          okgt ? num(lv.acc, 2) + " / " + num(lv.med, 2) : "只预测", okgt ? "平均 / 中位" : ""]]);
+        if (!okgt) {
+          $("evalNote").hidden = false;
+          $("evalNote").textContent = gtNote();
+        }
         return;
       }
       var runs = d.pointcloud.runs || [];
       var pcCounts = window.PC && PC.counts ? PC.counts() : { pred: 0, gt: 0 };
-      $("evalMeta").textContent = "真值 " + (pcCounts.gt || d.pointcloud.gt_points || 0) + " 点，高斯 " + (pcCounts.pred || 0) + " 点";
+      $("evalMeta").textContent = okgt
+        ? "真值 " + (pcCounts.gt || d.pointcloud.gt_points || 0) + " 点，高斯 " + (pcCounts.pred || 0) + " 点"
+        : "高斯 " + (pcCounts.pred || 0) + " 点，没有真值";
+      if (!okgt) {
+        $("evalNote").hidden = false;
+        $("evalNote").textContent = gtNote();
+      }
       runs.forEach(function (r) {
         rows([["阈值 " + r.opacity_threshold, "中位精度 / 中位完整度",
           num((r.accuracy || {}).median, 2) + " / " + num((r.completeness || {}).median, 2),
@@ -848,6 +881,8 @@
     var el = $("eval");
     var from = (animate && el) ? el.getBoundingClientRect().height : 0;
     var pcon = EV.tab === "pointcloud" && window.PC && PC.has();
+    var okgt = gtOk();
+    if (!okgt && EV.pcMode !== "pred") EV.pcMode = "pred";   // 没真值就只能看预测
     $("evalChart").hidden = !!pcon;
     $("pcCtl").hidden = !pcon;
     /* 画布本体只在点云页签出现：两个查看器各管各的 canvas，谁都不许抢 */
@@ -859,9 +894,14 @@
       b.setAttribute("aria-selected", on ? "true" : "false");
       b.classList.toggle("is-on", on);
     });
+    if (window.PC && pcon) PC.setMode(EV.pcMode);
     Array.prototype.forEach.call($("pcCtl").children, function (b) {
-      b.classList.toggle("is-on", b.dataset.pc === EV.pcMode);
-      b.setAttribute("aria-pressed", b.dataset.pc === EV.pcMode ? "true" : "false");
+      var off = !okgt && b.dataset.pc !== "pred";
+      b.disabled = off;
+      b.setAttribute("aria-disabled", off ? "true" : "false");
+      var on = !off && b.dataset.pc === EV.pcMode;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
     if (animate && el && !REDUCE && el.animate) {
       el.animate(
@@ -875,8 +915,8 @@
     api("/api/eval").then(function (d) {
       EV.data = d || null;
       EV.loaded = true;
-      if (d && d.pointcloud && window.PC && !PC.has()) {
-        PC.load().then(function (meta) {
+      if (d && d.pointcloud && window.PC && (!PC.has() || PC.hasGt() !== gtOk())) {
+        PC.load(gtOk()).then(function (meta) {
           if (meta) { EV.idx = 0; renderEval(); }
         });
       }
@@ -964,6 +1004,7 @@
     var list = $("liveList");
     figs.innerHTML = "";
     list.innerHTML = "";
+    if ($("liveNote")) $("liveNote").hidden = true;
     if (!pts.length) {
       if (steps.length) { renderLiveSplat(); return; }
       body.classList.add("bare");
@@ -997,6 +1038,21 @@
     $("liveRange").value = String(i);
     $("livePcCtl").hidden = !wantCloud;
     if (wantCloud) {
+      var okgt = gtOk();
+      if (!okgt && LPC_STATE.mode !== "pred") LPC_STATE.mode = "pred";
+      Array.prototype.forEach.call($("livePcCtl").children, function (b) {
+        var off = !okgt && b.dataset.lp !== "pred";
+        b.disabled = off;
+        b.setAttribute("aria-disabled", off ? "true" : "false");
+        var on = !off && b.dataset.lp === LPC_STATE.mode;
+        b.classList.toggle("is-on", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      var ln = $("liveNote");
+      if (ln) {
+        ln.hidden = okgt;
+        if (!okgt) ln.textContent = gtNote();
+      }
       img.classList.remove("on");
       var empty = $("liveCloudEmpty");
       if (p.cloud) {
@@ -1168,7 +1224,7 @@
     LPC.loadFrom({
       center: c.center, radius: c.radius, maxErr: c.maxErr,
       pred: { url: base + encodeURIComponent(c.pred.file) + "&v=" + c.pred.bytes, bytes: c.pred.bytes },
-      gt: c.gt ? { url: base + encodeURIComponent(c.gt.file), bytes: c.gt.bytes } : null,
+      gt: (c.gt && gtOk()) ? { url: base + encodeURIComponent(c.gt.file), bytes: c.gt.bytes } : null,
       trim: 0, scale: 1.8
     }).then(function (m) {
       LPC_STATE.busy = false;

@@ -241,17 +241,26 @@
     clouds[name] = { buf: b, count: Math.floor(data.byteLength / STRIDE) };
   }
 
-  function load() {
-    if (S.meta) return Promise.resolve(S.meta);
+  /* withGt=false 时只下载预测：真值点云只覆盖合成球场景，
+     别的数据集（如 data/ns/360_garden）没有可用真值，硬叠上去就是错的。 */
+  function load(withGt) {
+    var wantGt = withGt !== false;
+    if (S.meta && S.meta._static && S.meta._gt === wantGt) return Promise.resolve(S.meta);
     return fetch(META + "?t=" + Date.now(), { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error("no meta");
       return r.json();
     }).then(function (meta) {
       if (!initGL()) throw new Error("no webgl");
+      var gtJob = (wantGt && meta.gt)
+        ? fetchBuf("/results/pointcloud_scene/" + meta.gt.file + "?v=" + meta.gt.bytes)
+        : Promise.resolve(null);
       return Promise.all([fetchBuf("/results/pointcloud_scene/" + meta.pred.file + "?v=" + meta.pred.bytes),
-                          fetchBuf("/results/pointcloud_scene/" + meta.gt.file + "?v=" + meta.gt.bytes)]).then(function (bufs) {
+                          gtJob]).then(function (bufs) {
         upload("pred", bufs[0]);
-        upload("gt", bufs[1]);
+        if (bufs[1]) upload("gt", bufs[1]);
+        else clouds.gt = null;
+        meta._static = true;
+        meta._gt = !!bufs[1];
         S.meta = meta;
         S.trim = 0.35;
         bindPointer();
@@ -271,6 +280,7 @@
       .then(function (bufs) {
         upload("pred", bufs[0]);
         if (bufs[1]) upload("gt", bufs[1]);
+        else clouds.gt = null;   // 换了检查点/数据集：别把上一份真值留在画布上
         S.meta = { center: spec.center || [0, 0, 0], radius: spec.radius || 4, max_err: spec.maxErr || 4 };
         S.trim = spec.trim === undefined ? 0.35 : spec.trim;
         S.scale = spec.scale || 1;
@@ -288,7 +298,7 @@
   }
 
   function setMode(mode) {
-    S.mode = mode;
+    S.mode = (mode !== "pred" && !clouds.gt) ? "pred" : mode;   // 没真值就退回预测
     S.dirty = true;
     want();
   }
@@ -338,6 +348,7 @@
     setMode: setMode,
     reset: reset,
     has: function () { return !!S.meta; },
+    hasGt: function () { return !!(clouds.gt && clouds.gt.count); },
     counts: function () {
       return { pred: clouds.pred ? clouds.pred.count : 0, gt: clouds.gt ? clouds.gt.count : 0, maxErr: S.meta ? S.meta.max_err : 0 };
     }
