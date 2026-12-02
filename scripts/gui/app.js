@@ -942,12 +942,14 @@
     };
     post("/api/start", body).then(function (r) {
       if (r.error) return toast(r.error);
+      toast("已开始训练：" + (body.exp || body.model));
+      $("btnStart").disabled = true;
       state.selStep = null;
       state.curShot = null;
       $("strip")._sig = null;
       $("ticks")._sig = null;
       $("stageEmpty").classList.remove("off");
-      setTimeout(pollState, 900);
+      pollState();
     }).catch(function (e) { toast("启动失败：" + e.message); });
   };
 

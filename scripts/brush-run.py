@@ -55,8 +55,10 @@ def main() -> int:
     run_dir = new_run_dir("brush", exp)
     status_path = run_dir / "status.json"
     log_path = run_dir / "train.log"
-    eval_every = args.eval_every or max(500, args.iters // 10)
-    export_every = eval_every
+    # 评测点决定预览帧与进度粒度：默认让它落在总步数的 2.5% 以内（最多 500 步），
+    # 否则短训时 GUI 在前几分钟完全没有画面，看起来像没启动。
+    eval_every = args.eval_every or max(100, min(500, args.iters // 40))
+    export_every = max(1000, args.iters // 10)
 
     exe = ROOT / "tools" / "brush" / "brush_app.exe"
     if not exe.exists():
@@ -86,12 +88,16 @@ def main() -> int:
     print("[命令] %s" % " ".join(cmd))
 
     log = log_path.open("w", encoding="utf-8", errors="replace")
+    log.write("[brush] 总步数 %d，评测间隔 %d，导出间隔 %d\n"
+              % (args.iters, eval_every, export_every))
+    log.write("[brush] Brush 在非 tty 下不输出 loss，进度按 eval/export 产物步数推断\n")
+    log.flush()
     proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.DEVNULL,
                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     base["pid"] = proc.pid
     write_status(status_path, snapshot("running", step=0, total=args.iters,
                                        elapsed=0.0, psnr=None, history=[],
-                                       last_line="Brush 启动", **base))
+                                       last_line="预热，第一个评测点在第 %d 步" % eval_every, **base))
 
     stop_flag = run_dir / "stop.flag"
     step = 0
@@ -114,7 +120,8 @@ def main() -> int:
         new_step = max(exports + evals + [0])
         if new_step > step:
             step = new_step
-            log.write("[brush] 产物推进到 %d 步\n" % step)
+            log.write("[brush] 产物推进到 %d 步（%.1f%%）\n"
+                      % (step, 100.0 * step / max(1, args.iters)))
             log.flush()
         for ev in sorted(evals):
             if ev in seen_evals:

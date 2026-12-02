@@ -466,7 +466,7 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/research-geometry-eval.py` | 几何评测：模型渲染的深度 ↔ 生成器的解析深度真值，报 abs_rel / rmse / delta1 / 法线夹角，按 seen/unseen 分组；`--save-vis` 出 2×2 对比面板 |
 | `scripts/research-pointcloud-eval.py` | 点云评测：3DGS 高斯中心 ↔ 真值深度反投影点云，报精度 / 完整度 / chamfer，支持逗号分隔多档 opacity 阈值 |
 | `scripts/brush-eval.py` | Brush 评测：读 `eval_<step>/frame_*.png`（帧号 1-based，映射到 `images/` 字典序），与 GT 逐张算 PSNR / SSIM / LPIPS / 分带 BL-PSNR / f_eff20，写 `summary` + `views[]` + `protocol`；LPIPS 用 `torchmetrics` 而不是 `lpips` 包（venv 里没有），SSIM 用 skimage `channel_axis=2, data_range=1.0`，PSNR 前必须把图转 float32/255（`research-spectral.py` 的 `psnr()` 假定范围 1.0），低通只吃二维灰度（先 `to_luma()`） |
-| `scripts/brush-run.py` | Brush 训练启动器：校验 `images/` + `sparse_pc.ply`\|`colmap/`，拉起 `brush_app.exe`（`--eval-split-every 3 --eval-save-to-disk`），每 1 s 扫 `export_*.ply` / `eval_*` 取最大 step 当进度（Brush 非 tty 下 stdout 0 字节），eval 首图镜像成预览帧，`stop.flag` → terminate |
+| `scripts/brush-run.py` | Brush 训练启动器：校验 `images/` + `sparse_pc.ply`\|`colmap/`，拉起 `brush_app.exe`（`--eval-split-every 3 --eval-save-to-disk`），每 1 s 扫 `export_*.ply` / `eval_*` 取最大 step 当进度（Brush 非 tty 下 stdout 0 字节）；评测点默认 `min(500, iters/40)`（最少 100 步），导出点 `max(1000, iters/10)`——评测点决定预览帧与进度粒度，间隔太大时 30k 短训前几分钟完全没有画面；eval 首图镜像成预览帧，启动/推进信息写进 `train.log`，`stop.flag` → terminate |
 | `scripts/mininerf-run.py` | mininerf 训练启动器：spawn `python -m mininerf.train --out <run>/model`（`PYTHONPATH=src`），解析 `train_log.jsonl` 的 step/psnr 写 `status.json` + `psnr_history`，`preview.png` 变化时镜像成 `preview/frames/` |
 | `scripts/runner_compat.py` | 三个启动器的共享件：`write_status`（原子写 + 8 次重试）、`new_run_dir`、`snapshot`、`push_preview`（写 `frame_%06d_0.png` + `latest_0.png` + 更新 `index.json`） |
 | `scripts/research-tech-compare.py` | 汇总 `outputs/eval-synth-tex-30k.json`、`results/{cross_30k_grid120,spectral_30k,brush_eval}.json`、`outputs/demo/train_log.jsonl` → `results/tech_compare.json`（`note` + `rows[{tech,protocol,views,psnr,ssim,lpips,bl_psnr,source}]`），GUI 对比页签的数据源 |
@@ -530,7 +530,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 6. **预览帧的相对路径**：`index.json` 里存 `frames/xxx.png` 而不是裸文件名，否则前端拼 `?f=xxx.png` 会 404；同一 checkpoint 被重复写入时按 step 去重，胶片条才不会出现重复帧。
 7. **大图只认第一帧**：`updatePreview` 原条件是 `state.selStep === null || state.selStep === last.step`，第一帧就把 `selStep` 钉死，之后永远停在那一帧。改成显式 `follow` 标志（默认 true、点缩略图置 false、换实验时重置），大图才会跟着训练长大。
 
-**二十二个必须知道的新坑**
+**二十三个必须知道的新坑**
 
 1. **torch 默认缓存目录写不进去**：splatfacto 的 LPIPS 会 `torchvision.models.alexnet(weights=...)` 下 233MB 权重到 `C:\Users\<你>\.cache\torch`，受限账户直接 `PermissionError: [WinError 5]`。解法就是 `TORCH_HOME` 重定向（已内置在 `ns-run.py`），首次训练会下到 `tools/cache/torch`。
 2. **nerfacto 起不来（`WinError 5` @ `parallel_datamanager.py:244`）**：nerfacto 用 `ParallelDataManager`，靠 `mp.Queue` 在进程间传数据，Windows 下就是创建命名管道；在禁止建命名管道的终端里（受限令牌 / 沙箱）必崩。`splatfacto` 用 `FullImageDatamanager`（单进程读图）不受影响。判断方法：`python -c "import multiprocessing as mp; mp.Queue(4)"` 报 `PermissionError` 即命中。
@@ -578,6 +578,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 21. **Brush 评测复用了 frequency 评测的两个隐含口径**（2026-12-02）：`research-spectral.py` 里的 `psnr()` 假定输入范围是 1.0（PNG 读进来是 uint8 0~255，必须先 `float32/255`，否则 PSNR 直接是负的）；`lowpass()` 只接受二维灰度（先 `spec.to_luma()`）。另外 venv 里**没有** `lpips` 包，改用 `torchmetrics.image.lpip.LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)`；SSIM 用 `skimage.metrics.structural_similarity(channel_axis=2, data_range=1.0)`。
 
 22. **给非 nerfstudio 技术接 GUI，只能靠「契约兼容」而不是改前端**（2026-12-02）：`/api/state` 只取 `status.json` 里 12 个字段、`/api/preview` 只读 `preview/index.json` + `frames/`，于是 Brush / mininerf 只要写同构的状态与帧就能直接出现在首页（进度、PSNR 曲线、胶片条全部复用）。代价是两件事必须自己兜：①`psnr` 允许 `null`，前端要画成断线而不是 `NaN`；②预览源不是逐 checkpoint 的 PNG（Brush 是一组 eval 图、mininerf 只有一张 `preview.png`），必须在 runner 里按 step 去重镜像，否则胶片条会重复或跳步。三个启动器共用的部分已抽到 `scripts/runner_compat.py`。
+
+23. **Brush 的进度粒度就是它的「有没有反应」**（2026-12-02，用户点开始训练以为没启动）：Brush 在非 tty 下不打印 loss，GUI 的进度只能靠 `eval_*` / `export_*` 产物名推进，而评测点原本默认 `max(500, iters/10)`——30k 训练前 1.5 分钟界面停在 0.0%、预览全黑、PSNR 是 `--`，看起来完全没启动。现在评测点默认 `max(100, min(500, iters/40))`、导出点 `max(1000, iters/10)`，30k 训练几十秒就有第一张预览图；`brush-run.py` 同时把启动参数、评测/导出间隔、每次推进的步数写进 `train.log`（Brush 自己的 stdout 是空的，日志面板否则一片空白）。前端这边点击成功后立刻 `toast("已开始训练：<实验名>")` 并立即 `pollState()`，不等 0.9 s 的定时器，避免「点了没反馈」的错觉。
 
 **实测记录（2026-11-28）**
 

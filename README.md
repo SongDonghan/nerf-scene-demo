@@ -199,7 +199,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - **对比页签**：`scripts/research-tech-compare.py` 把散在各处的指标汇总成 `results/tech_compare.json`（每行带 `tech / label / protocol / detail`），前端画成柱状图 + 逐行明细：splatfacto 训练视角 28.70 / 跨视角 120 个视角 17.36 / 中间 unseen 90 个视角 13.62 / Brush 留出 4 of 30 15.13 / mininerf 训练光线 20.91。**这个页签要讲的第一句话不是谁高谁低，而是「协议不同」**——28.70 是全参与训练的视角、15.13 是留出视角，两者根本不是一件事；所以每行都带自己的协议说明，末尾用一行正文写「各行的评测协议不同，PSNR 不可直接横向比较」，mininerf 那行再注明「滑动平均，没有留出视角评测」。
 ![评测区对比页签：五种协议同屏，每行自带协议说明](docs/images/gui-eval-compare-2026-12-02.png)
 
-- 模型下拉里现在有四条路线：`splatfacto`（nerfstudio）、`brush`、`mininerf`、`nerfacto`。Brush 与 mininerf 由各自的启动器 `scripts/brush-run.py` / `scripts/mininerf-run.py` 拉起，但它们写的是**同一份 `status.json` 契约**（state / step / total / percent / psnr / psnr_history / elapsed_s / eta_s + `preview/` 帧），所以 `/api/state` 与 `/api/preview` 一行没改：Brush 的进度来自导出文件名、PSNR 留空显示 `--`；mininerf 读 `train_log.jsonl` 的 psnr，并把 `preview.png` 镜像成 `preview/frames/` 时间轴。三个启动器共用的状态与预览逻辑在 `scripts/runner_compat.py`。
+- 模型下拉里现在有四条路线：`splatfacto`（nerfstudio）、`brush`、`mininerf`、`nerfacto`。Brush 与 mininerf 由各自的启动器 `scripts/brush-run.py` / `scripts/mininerf-run.py` 拉起，但它们写的是**同一份 `status.json` 契约**（state / step / total / percent / psnr / psnr_history / elapsed_s / eta_s + `preview/` 帧），所以 `/api/state` 与 `/api/preview` 一行没改：Brush 的进度来自 eval / export 产物文件名（评测点默认 `min(500, iters/40)`，所以 30k 训练几十秒就有第一张预览图）、PSNR 留空显示 `--`；mininerf 读 `train_log.jsonl` 的 psnr，并把 `preview.png` 镜像成 `preview/frames/` 时间轴。三个启动器共用的状态与预览逻辑在 `scripts/runner_compat.py`。
 
 ![实时页签点云模式：该 checkpoint 的高斯云与真值点云叠加](docs/images/gui-eval-live-cloud-2026-12-02.png)
 
