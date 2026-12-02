@@ -4,6 +4,13 @@
 它自己留出的 eval 视角；mininerf 没有留出视角评测），所以表里必须带
 protocol 字段，禁止把数字直接横向比。
 
+每行输出：
+    tech      技术名
+    label     图表与列表用的短标题（如「splatfacto 训练」）
+    protocol  评测协议，一句话、不带括号说明
+    detail    可选的第二行补充
+
+
 数据来源（全部是已有产物，不重算）：
     outputs/eval-synth-tex-30k.json       splatfacto 官方 ns-eval，30 个训练视角
     results/cross_30k_grid120.json        splatfacto 跨视角评测，120 视角（seen 30 / unseen 90）
@@ -52,7 +59,9 @@ def main() -> int:
         r = official.get("results") or {}
         rows.append({
             "tech": "splatfacto",
-            "protocol": "训练视角 30（全部帧参与训练）",
+            "label": "splatfacto 训练",
+            "protocol": "训练视角 30",
+            "detail": "30 帧全部参与训练",
             "views": 30,
             "psnr": round(float(r.get("psnr") or 0), 2),
             "ssim": round(float(r.get("ssim") or 0), 3),
@@ -67,7 +76,9 @@ def main() -> int:
         s = cross.get("summary") or {}
         rows.append({
             "tech": "splatfacto",
-            "protocol": "跨视角 120（训练视角之间 3°）",
+            "label": "splatfacto 跨视角",
+            "protocol": "跨视角 120",
+            "detail": "训练视角之间的 120 个机位，间隔 3°",
             "views": s.get("n") or 120,
             "psnr": round(float(s.get("psnr") or 0), 2),
             "ssim": round(float(s.get("ssim") or 0), 3),
@@ -79,7 +90,9 @@ def main() -> int:
         u = cross.get("summary_unseen") or {}
         rows.append({
             "tech": "splatfacto",
-            "protocol": "中间视角 90（unseen）",
+            "label": "splatfacto 中间",
+            "protocol": "中间视角 90",
+            "detail": "90 个机位未参与训练",
             "views": u.get("n") or 90,
             "psnr": round(float(u.get("psnr") or 0), 2),
             "ssim": round(float(u.get("ssim") or 0), 3),
@@ -94,7 +107,9 @@ def main() -> int:
         s = brush.get("summary") or {}
         rows.append({
             "tech": "brush",
-            "protocol": brush.get("protocol") or "留出视角",
+            "label": "Brush 留出",
+            "protocol": "留出视角 4",
+            "detail": "30 帧里留出 4 帧不训练",
             "views": (s.get("psnr") or {}).get("n"),
             "psnr": (s.get("psnr") or {}).get("mean"),
             "ssim": (s.get("ssim") or {}).get("mean"),
@@ -107,7 +122,9 @@ def main() -> int:
     if mini and mini.get("psnr"):
         rows.append({
             "tech": "mininerf",
-            "protocol": "训练光线 PSNR（滑动平均，不可比）",
+            "label": "mininerf 光线",
+            "protocol": "训练光线",
+            "detail": "滑动平均，没有留出视角评测",
             "views": None,
             "psnr": round(float(mini["psnr"]), 2),
             "ssim": None,
@@ -117,7 +134,7 @@ def main() -> int:
         })
 
     payload = {
-        "note": "协议不同，数字不可直接横向比较；splatfacto 的两行分别对应训练视角与中间视角。",
+        "note": "各行的评测协议不同，PSNR 不可直接横向比较。",
         "rows": rows,
     }
     out = RESULTS / "tech_compare.json"

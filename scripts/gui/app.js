@@ -137,7 +137,7 @@
 
     ctx.strokeStyle = rule;
     ctx.fillStyle = ink3;
-    ctx.font = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    ctx.font = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
     ctx.textAlign = "right";
     for (var g = 0; g <= 3; g++) {
       var gy = pad.t + innerH * g / 3;
@@ -175,7 +175,7 @@
     ctx.fillText(vals[li].toFixed(2) + " dB", w - pad.r, Math.max(12, Y(vals[li]) - 10));
 
     ctx.fillStyle = ink3;
-    ctx.font = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    ctx.font = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
     ctx.textAlign = "left";
     ctx.fillText(String(pts[0].step), pad.l, h - 5);
     ctx.textAlign = "right";
@@ -296,7 +296,7 @@
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
     var accent = cssVar("--accent") || "#b8401f";
-    var mono = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    var mono = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
     var defs = [
       ["PSNR", "psnr", "dB", 1],
       ["低频 PSNR", "bl_psnr", "dB", 1],
@@ -307,9 +307,13 @@
     var iw = w - left - right;
     var rh = (h - top - bottom) / defs.length;
     if (!pts.length) {
-      ctx.fillStyle = ink3;
-      ctx.font = mono;
-      ctx.fillText("等待第一个 checkpoint", left, top + 24);
+      var m = (state.run && state.run.model) || "";
+      var say = (m === "brush" || m === "mininerf") ? (m + " 没有实时评测") : "等第一个检查点";
+      ctx.fillStyle = cssVar("--ink-2") || "#6b655a";
+      ctx.font = '14px "Segoe UI Variable Text", "Segoe UI", system-ui, "Microsoft YaHei", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(say, w / 2, h / 2);
+      ctx.textAlign = "left";
       return;
     }
     defs.forEach(function (def, ri) {
@@ -356,9 +360,10 @@
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
     var accent = cssVar("--accent") || "#b8401f";
-    var mono = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    var mono = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    var sans = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, "Microsoft YaHei", sans-serif';
     ctx.font = mono;
-    var left = 46, right = 14, top = 24, bottom = 48;
+    var left = 46, right = 14, top = 24, bottom = 58;
     var iw = w - left - right, ih = h - top - bottom;
     if (!rows.length) {
       ctx.fillStyle = ink3;
@@ -382,12 +387,16 @@
       var bh = ih * v / hi;
       var x0 = left + bw * i + bw * 0.18;
       ctx.fillStyle = r.tech === "brush" ? accent : (cssVar("--ink-2") || "#6b655a");
-      ctx.fillRect(x0, top + ih - bh, bw * 0.64, bh);
+      ctx.fillRect(x0, top + ih - bh, bw * 0.6, bh);
       ctx.fillStyle = cssVar("--ink") || "#1b1a17";
-      ctx.fillText(v.toFixed(1), left + bw * (i + 0.5), top + ih - bh - 6);
+      ctx.fillText(v.toFixed(1), left + bw * (i + 0.5), top + ih - bh - 7);
+      ctx.font = sans;
+      var shortName = r.tech === "mininerf" ? "mininerf" : (r.tech === "brush" ? "Brush" : "splatfacto");
+      ctx.fillStyle = cssVar("--ink-2") || "#6b655a";
+      ctx.fillText(shortName, left + bw * (i + 0.5), h - 34);
       ctx.fillStyle = ink3;
-      ctx.fillText(r.tech, left + bw * (i + 0.5), h - 26);
-      ctx.fillText(String(i + 1), left + bw * (i + 0.5), h - 10);
+      ctx.fillText(r.protocol || "", left + bw * (i + 0.5), h - 18);
+      ctx.font = mono;
     });
     ctx.textAlign = "left";
   }
@@ -411,7 +420,7 @@
     var rule = cssVar("--rule") || "#ddd7ca";
     var accent = cssVar("--accent") || "#b8401f";
     var wash = cssVar("--accent-wash") || "rgba(184,64,31,.1)";
-    var mono = '10.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    var mono = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
     var d = EV.data;
     if (!d) return;
 
@@ -558,6 +567,7 @@
     figs.innerHTML = "";
     list.innerHTML = "";
     figs.classList.remove("stacked");
+    $("evalNote").hidden = true;
     function bare(on) {
       shotEl.hidden = on;
       body.classList.toggle("bare", on);
@@ -565,25 +575,39 @@
     function rows(items) {
       items.forEach(function (it) {
         var li = document.createElement("li");
-        var s = document.createElement("span");
-        s.textContent = it[0];
+        var who = document.createElement("div");
+        who.className = "who";
+        var name = document.createElement("span");
+        name.className = "name";
+        name.textContent = it[0];
+        who.appendChild(name);
+        if (it[1]) {
+          var meta = document.createElement("span");
+          meta.className = "meta";
+          meta.textContent = it[1];
+          who.appendChild(meta);
+        }
+        li.appendChild(who);
         var b = document.createElement("b");
-        b.textContent = it[1];
-        li.appendChild(s);
+        b.textContent = it[2];
         li.appendChild(b);
+        if (it[3]) {
+          var sub = document.createElement("span");
+          sub.className = "sub";
+          sub.textContent = it[3];
+          li.appendChild(sub);
+        }
         list.appendChild(li);
       });
     }
     if (EV.tab === "live") {
       var livePts = (EV.live && EV.live.points) || [];
       if (!livePts.length) {
-        var liveModel = (state.run && state.run.model) || "";
-        $("evalMeta").textContent = (liveModel === "brush" || liveModel === "mininerf")
-          ? (liveModel + " 不产出实时评测") : "等待 checkpoint";
+        $("evalMeta").textContent = "";
         img.classList.remove("on");
         bare(true);
         nav.hidden = true;
-        $("evalEmpty").hidden = false;
+        $("evalEmpty").hidden = true;
         return;
       }
       var li = EV.liveIdx === null ? livePts.length - 1 : Math.max(0, Math.min(EV.liveIdx, livePts.length - 1));
@@ -603,13 +627,15 @@
         img.src = "/preview?run=" + encodeURIComponent(EV.live.run || "") +
           "&f=" + encodeURIComponent(mode === "geo" ? lp.geo : lp.view) + "&v=" + lp.step + mode;
       }
-      $("evalMeta").textContent = "第 " + lp.step + " 步 / " + livePts.length + " 个检查点 · 视角 " + num(lp.view_az, 1) + "°";
+      $("evalMeta").textContent = "共 " + livePts.length + " 个检查点";
       figs.appendChild(evalFig("PSNR", num(lp.psnr, 2) + " dB"));
       figs.appendChild(evalFig("低频 PSNR", num(lp.bl_psnr, 2) + " dB"));
       figs.appendChild(evalFig("深度 abs_rel", num(lp.abs_rel, 3)));
-      rows(livePts.slice(-4).reverse().map(function (p, k) {
-        return ["第 " + p.step + " 步 · " + num(p.psnr, 2) + " dB",
-          "低频 " + num(p.bl_psnr, 2) + " · 深度 " + num(p.abs_rel, 3) + " · 点云 " + num(p.pc_acc, 2) + " m"];
+      rows(livePts.slice(-4).reverse().map(function (p) {
+        return ["第 " + p.step + " 步",
+          "低频 " + num(p.bl_psnr, 2) + "，深度 " + num(p.abs_rel, 3),
+          num(p.psnr, 2) + " dB",
+          "点云 " + num(p.pc_acc, 2) + " m"];
       }));
       return;
     }
@@ -626,13 +652,12 @@
       nav.hidden = true;
       $("evalEmpty").hidden = true;
       img.classList.remove("on");
-      $("evalMeta").textContent = crows.length + " 条协议 · 数字不可横向比较";
-      figs.appendChild(evalFig("splatfacto 训练", num(crows[0] && crows[0].psnr, 2) + " dB"));
-      figs.appendChild(evalFig("Brush 留出", num((crows.filter(function (r) { return r.tech === "brush"; })[0] || {}).psnr, 2) + " dB"));
-      figs.appendChild(evalFig("splatfacto 中间", num((crows.filter(function (r) { return r.protocol && r.protocol.indexOf("unseen") >= 0; })[0] || {}).psnr, 2) + " dB"));
-      rows(crows.map(function (r, i) {
-        return [r.tech + " · " + r.protocol,
-          num(r.psnr, 2) + " dB" + (r.ssim ? " · SSIM " + num(r.ssim, 3) : "")];
+      $("evalMeta").textContent = crows.length + " 种评测协议";
+      $("evalNote").hidden = false;
+      $("evalNote").textContent = "各行的评测协议不同，PSNR 不可直接横向比较。";
+      rows(crows.map(function (r) {
+        return [r.label || r.tech, r.protocol + (r.detail ? "，" + r.detail : ""),
+          num(r.psnr, 2) + " dB", r.ssim ? "SSIM " + num(r.ssim, 3) : ""];
       }));
       return;
     }
@@ -656,12 +681,12 @@
       $("evalRange").max = String(names.length - 1);
       $("evalRange").value = String(EV.idx);
       if (EV.tab === "cross") {
-        $("evalMeta").textContent = names.length + " 视角 · 训练 " + num(d.cross.seen && d.cross.seen.psnr, 1) + " / 中间 " + num(d.cross.unseen && d.cross.unseen.psnr, 1) + " dB";
+        $("evalMeta").textContent = names.length + " 个视角";
         figs.appendChild(evalFig("PSNR", num(v.psnr, 2)));
         figs.appendChild(evalFig("SSIM", num(v.ssim, 3)));
         figs.appendChild(evalFig("方位", num(v.az, 1) + "°"));
       } else {
-        $("evalMeta").textContent = names.length + " 视角 · 训练 " + num(set.seen && set.seen.abs_rel, 3) + " / 中间 " + num(set.unseen && set.unseen.abs_rel, 3);
+        $("evalMeta").textContent = names.length + " 个视角";
         figs.appendChild(evalFig("绝对相对误差", num(v.abs_rel, 3)));
         figs.appendChild(evalFig("δ<1.25", num(v.delta1, 3)));
         figs.appendChild(evalFig("法线误差", num(v.normal, 1) + "°"));
@@ -676,7 +701,7 @@
       var sum = d.spectral.summary || {};
       var seen = d.spectral.seen || {};
       var unseen = d.spectral.unseen || {};
-      $("evalMeta").textContent = "全部 " + sum.n + " 视角 · 训练 " + seen.n + " / 中间 " + unseen.n;
+      $("evalMeta").textContent = (sum.n || 0) + " 个视角";
       figs.appendChild(evalFig("BL-PSNR", num((sum.bl_psnr || {}).mean, 2)));
       figs.appendChild(evalFig("f_eff20", num((sum.f_eff20 || {}).mean, 3)));
       figs.appendChild(evalFig("全频 PSNR", num((sum.full_psnr || {}).mean, 2)));
@@ -684,8 +709,9 @@
       keys.sort(function (a, b) { return parseFloat(b.slice(7)) - parseFloat(a.slice(7)); });
       keys.forEach(function (k, ki) {
         var band = sum["psnr_band_" + ki] || {};
-        rows([["低通 " + parseFloat(k.slice(7)) + " · 训练 / 中间",
-          num(sum[k].mean, 1) + " · " + num(seen[k] && seen[k].mean, 1) + " / " + num(unseen[k] && unseen[k].mean, 1)]]);
+        rows([["低通 " + parseFloat(k.slice(7)),
+          "训练 " + num(seen[k] && seen[k].mean, 1) + "，中间 " + num(unseen[k] && unseen[k].mean, 1),
+          num(sum[k].mean, 1) + " dB"]]);
       });
       return;
     }
@@ -693,23 +719,21 @@
     if (EV.tab === "pointcloud" && d.pointcloud) {
       if (EV.pcLive) {
         var lv = EV.pcLive;
-        $("evalMeta").textContent = "第 " + lv.step + " 步 · 高斯 " + num(lv.pred, 0) + " 点 · 真值 " + num(lv.gt, 0) + " 点";
+        $("evalMeta").textContent = "第 " + lv.step + " 步";
         figs.appendChild(evalFig("平均精度", num(lv.acc, 2)));
         figs.appendChild(evalFig("中位精度", num(lv.med, 2)));
         figs.appendChild(evalFig("检查点", lv.step + " 步"));
-        rows([["第 " + lv.step + " 步 · 平均精度 / 中位精度", num(lv.acc, 2) + " / " + num(lv.med, 2)]]);
+        rows([["第 " + lv.step + " 步", "高斯 " + num(lv.pred, 0) + " 点，真值 " + num(lv.gt, 0) + " 点",
+          num(lv.acc, 2) + " / " + num(lv.med, 2), "平均 / 中位"]]);
         return;
       }
       var runs = d.pointcloud.runs || [];
       var pcCounts = window.PC && PC.counts ? PC.counts() : { pred: 0, gt: 0 };
-      $("evalMeta").textContent = "真值 " + (pcCounts.gt || d.pointcloud.gt_points || 0) + " 点 · 高斯 " + (pcCounts.pred || 0) + " 点";
+      $("evalMeta").textContent = "真值 " + (pcCounts.gt || d.pointcloud.gt_points || 0) + " 点，高斯 " + (pcCounts.pred || 0) + " 点";
       runs.forEach(function (r) {
-        figs.appendChild(evalFig("阈值 " + r.opacity_threshold,
-          num((r.accuracy || {}).mean, 2) + " / " + num((r.completeness || {}).mean, 2)));
-        rows([["阈值 " + r.opacity_threshold + " · 中位精度 / 中位完整度",
-          num((r.accuracy || {}).median, 2) + " / " + num((r.completeness || {}).median, 2)],
-          ["阈值 " + r.opacity_threshold + " · P95 精度 / P95 完整度 · Chamfer",
-          num((r.accuracy || {}).p95, 2) + " / " + num((r.completeness || {}).p95, 2) + " · " + num(r.chamfer, 2)]]);
+        rows([["阈值 " + r.opacity_threshold, "中位精度 / 中位完整度",
+          num((r.accuracy || {}).median, 2) + " / " + num((r.completeness || {}).median, 2),
+          "P95 " + num((r.accuracy || {}).p95, 2) + " / " + num((r.completeness || {}).p95, 2) + "，Chamfer " + num(r.chamfer, 2)]]);
       });
       return;
     }

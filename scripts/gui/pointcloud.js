@@ -9,9 +9,9 @@
   var S = {
     meta: null,
     mode: "pred",
-    yaw: 0.7,
-    pitch: 0.32,
-    zoom: 1,
+    yaw: 0.62,
+    pitch: 0.18,
+    zoom: 0.72,
     dirty: true,
     lost: false,
     raf: 0
@@ -135,7 +135,9 @@
     ["uMVP", "uMode", "uMaxErr", "uSize", "uFade", "uCenter", "uRad", "uTrim"].forEach(function (n) {
       uni[n] = gl.getUniformLocation(prog, n);
     });
-    gl.clearColor(0.937, 0.925, 0.898, 1.0);
+    var stage = getComputedStyle(document.documentElement).getPropertyValue("--stage").trim() || "#121215";
+  var sc = stage.match(/^#(\w{2})(\w{2})(\w{2})$/);
+  gl.clearColor(sc ? parseInt(sc[1], 16) / 255 : 0.07, sc ? parseInt(sc[2], 16) / 255 : 0.07, sc ? parseInt(sc[3], 16) / 255 : 0.08, 1.0);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -288,7 +290,7 @@
   }
 
   function reset() {
-    S.yaw = 0.7; S.pitch = 0.32; S.zoom = 1;
+    S.yaw = 0.62; S.pitch = 0.18; S.zoom = 0.72;
     S.dirty = true;
     want();
   }
