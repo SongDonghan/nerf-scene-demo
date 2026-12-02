@@ -861,23 +861,60 @@
 
   /* ---------------------------------------------------------------- poll */
 
-  function fillDatasets(list) {
+  // 每个数据集支持哪些技术，由后端 dataset_caps() 给出；这里只负责置灰与提示。
+  var CAPS = {};
+  var MODEL_NOTE = {
+    brush: "Brush 需要 COLMAP 初始化点云",
+    mininerf: "mininerf 只认 transforms.json"
+  };
+
+  function applyModelRules() {
+    var model = $("fModel").value;
     var sel = $("fData");
-    if (sel._done || !list || !list.length) return;
-    sel._done = true;
-    list.forEach(function (d) {
-      var o = document.createElement("option");
-      o.value = d; o.textContent = d;
-      sel.appendChild(o);
+    var note = $("fNote");
+    var usable = [];
+    Array.prototype.forEach.call(sel.options, function (o) {
+      var cap = CAPS[o.value];
+      var ok = !cap || model === "nerfacto" || model === "splatfacto" ? true : !!cap[model];
+      o.disabled = !ok;
+      o.textContent = o.value + (ok ? "" : "（" + model + " 不可用）");
+      if (ok) usable.push(o.value);
     });
-    sel.value = list[list.length - 1];
-    if (!$("fExp").value || $("fExp").value.indexOf("-") < 0) {
-      $("fExp").value = "splatfacto-" + sel.value.split("/").pop();
+    if (usable.length && sel.value && usable.indexOf(sel.value) < 0) {
+      sel.value = usable[usable.length - 1];
+      $("fExp").value = model + "-" + sel.value.split("/").pop();
     }
-    $("fModel").onchange = function () {
-      $("fExp").value = $("fModel").value + "-" + $("fData").value.split("/").pop();
-    };
-    sel.onchange = function () { $("fModel").dispatchEvent(new Event("change")); };
+    var blocked = usable.length < sel.options.length;
+    if (MODEL_NOTE[model] && blocked) {
+      note.hidden = false;
+      note.textContent = MODEL_NOTE[model] + "，灰色数据集已禁用。";
+    } else {
+      note.hidden = true;
+    }
+  }
+
+  function fillDatasets(list, caps) {
+    var sel = $("fData");
+    if (!list || !list.length) return;
+    CAPS = caps || {};
+    if (!sel._done) {
+      sel._done = true;
+      list.forEach(function (d) {
+        var o = document.createElement("option");
+        o.value = d; o.textContent = d;
+        sel.appendChild(o);
+      });
+      sel.value = list[list.length - 1];
+      if (!$("fExp").value || $("fExp").value.indexOf("-") < 0) {
+        $("fExp").value = "splatfacto-" + sel.value.split("/").pop();
+      }
+      $("fModel").onchange = function () {
+        applyModelRules();
+        $("fExp").value = $("fModel").value + "-" + $("fData").value.split("/").pop();
+      };
+      sel.onchange = function () { $("fModel").dispatchEvent(new Event("change")); };
+    }
+    applyModelRules();
   }
 
   function showJob(j) {
@@ -892,7 +929,7 @@
 
   function pollState() {
     api("/api/state").then(function (s) {
-      fillDatasets(s.datasets || []);
+      fillDatasets(s.datasets || [], s.dataset_caps || {});
       var exp = s.run && s.run.experiment;
       if (exp && exp !== state.exp) {
         state.exp = exp;

@@ -57,6 +57,10 @@
 
 控制台会自动把 `data/**/transforms.json` 与 `data/**/transforms_train.json` 都列进「数据集」下拉；Blender 那种只有 `transforms_train.json` 的目录会走 `blender-data` 解析器（`scripts\ns-gui.py` 按文件名自动判断，无需手选）。
 
+数据集和技术并不是任意组合都能跑，控制台按后端给的 `dataset_caps` **把不可选项直接置灰并加后缀说明**：Brush 必须有 COLMAP 初始化点云（`sparse_pc.ply` 或 `colmap/sparse/*/images.bin`），Blender 的 `transforms_train.json` 目录和只有位姿的目录都不行；mininerf 只认 `transforms.json`，同样跑不了 Blender 拆分。选中不可用项时表单下方给一句原因，后端 `/api/start` 也会再拦一次（前端置灰只是防呆，不是唯一防线）。
+
+![选择 Brush 后不可用的数据集自动置灰](docs/images/gui-dataset-guard-2026-12-02.png)
+
 > 为什么不用 `ns-process-data images --skip-colmap`：它第一步就 `check_colmap_installed`（跑 `colmap -h`），本机没装 COLMAP 会直接 `sys.exit(1)`。`scripts/colmap-to-ns.py` 直接调 `nerfstudio.process_data.colmap_utils.colmap_to_json`，不需要 COLMAP 可执行文件。
 
 ## 三条可选路线

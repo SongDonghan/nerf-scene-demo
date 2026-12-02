@@ -166,6 +166,46 @@ def datasets() -> list:
     return sorted(found)
 
 
+def has_images(d: Path) -> bool:
+    img = d / "images"
+    if not img.is_dir():
+        return False
+    for f in img.iterdir():
+        if f.suffix.lower() in (".jpg", ".jpeg", ".png"):
+            return True
+    return False
+
+
+def dataset_caps(rel: str) -> dict:
+    """每种技术在某个数据集上能不能跑——前端据此把不可选项置灰。
+
+    blender：只有 transforms_train.json（Blender 的 train/test 拆分），
+             nerfstudio / Brush / mininerf 都读不了；
+    brush：  必须有 COLMAP 初始化点云（sparse_pc.ply 或 spare/colmap 的 images.bin），
+             只有 transforms.json 的目录它起不来；
+    mininerf：只认 transforms.json + images/。
+    """
+    d = ROOT / rel
+    blender = not (d / "transforms.json").exists() and (d / "transforms_train.json").exists()
+    pts = (d / "sparse_pc.ply").exists()
+    if not pts:
+        for pat in ("colmap/sparse/*/images.bin", "sparse/0/images.bin", "sparse/images.bin"):
+            if list(d.glob(pat)):
+                pts = True
+                break
+    return {
+        "parser": "blender-data" if blender else "nerfstudio-data",
+        "splatfacto": True,
+        "blender": blender,
+        "brush": (not blender) and pts and has_images(d),
+        "mininerf": (not blender) and has_images(d),
+    }
+
+
+def dataset_caps_all() -> dict:
+    return {rel: dataset_caps(rel) for rel in datasets()}
+
+
 def preview_state(run_dir: Path | None) -> dict:
     if run_dir is None:
         return {"entries": [], "base": "", "worker": False}
@@ -424,7 +464,8 @@ class Handler(BaseHTTPRequestHandler):
             tail = JOB.get("tail", [])
             job = {"name": JOB.get("name", "任务"), "running": p.poll() is None,
                    "ok": p.poll() == 0, "tail": tail[-12:]}
-        return {"run": run, "gpu": gpu_info(), "datasets": datasets(), "job": job}
+        return {"run": run, "gpu": gpu_info(), "datasets": datasets(),
+                "dataset_caps": dataset_caps_all(), "job": job}
 
     def log_payload(self) -> dict:
         rd = latest_run_dir()
@@ -462,12 +503,19 @@ class Handler(BaseHTTPRequestHandler):
         LIVE_ENABLED = bool(body.get("live", True))
         try:
             data = body.get("dataset") or ""
+            model = body.get("model") or "splatfacto"
             ddir = (ROOT / data).resolve()
             if ROOT.resolve() / "data" not in ddir.parents and ddir != (ROOT / "data").resolve():
                 return {"error": "数据集必须在 data/ 下：" + data}
             if not ((ddir / "transforms.json").exists() or (ddir / "transforms_train.json").exists()):
                 return {"error": "数据集不存在：" + data}
-            model = body.get("model") or "splatfacto"
+            caps = dataset_caps(data)
+            if model == "brush" and not caps["brush"]:
+                return {"error": "Brush 跑不了这个数据集：它需要 COLMAP 初始化点云（"
+                                 "sparse_pc.ply 或 colmap/sparse 下的 images.bin），当前目录只有位姿文件。"}
+            if model == "mininerf" and not caps["mininerf"]:
+                return {"error": "mininerf 只认 transforms.json + images/，当前目录是 Blender 的 "
+                                 "transforms_train.json 拆分，改用 splatfacto。"}
             iters = int(body.get("iters") or 30000)
             res = float(body.get("res_scale") or 1.0)
             exp = body.get("exp") or (model + "-" + Path(data).name)

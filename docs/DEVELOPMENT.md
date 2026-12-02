@@ -874,6 +874,16 @@ ns-process-data video --data raw/scene_a.mp4 --output-dir data/scene_a --num-fra
 
 落地位置：`data/ext/`（原样）→ `data/ns/`（可直接训）；下拉框会自动收录 `data/**/transforms.json` 与 `data/**/transforms_train.json`，后者（Blender）走 `blender-data` 解析器。
 
+**数据集 × 模型的能力矩阵**（`scripts/ns-gui.py` 的 `dataset_caps()`，`/api/state` 随 `datasets` 一起返回）：
+
+| 判定 | 条件 | 影响 |
+|---|---|---|
+| `blender` | 只有 `transforms_train.json`、没有 `transforms.json` | splatfacto 走 `blender-data`；Brush / mininerf 不可用 |
+| `brush` | 非 Blender，且有 `sparse_pc.ply` 或 `colmap/sparse/*/images.bin`，并有 `images/` | Brush 从 COLMAP 点云初始化，缺了点云会在启动瞬间 panic |
+| `mininerf` | 非 Blender，且有 `images/` | `src/mininerf/dataset.py` 只读 `transforms.json` |
+
+前端 `app.js` 的 `applyModelRules()` 按这三分支把不可选的数据集标 `disabled` 并改文案「（brush 不可用）」，当前选中项若变非法会自动切到最后一个可用项，表单下方 `.fnote` 给一句原因。后端 `do_start` 同条件再校验一次——**前端置灰只是防呆，不是唯一防线**。注意 `do_start` 里 `model = body.get("model")` 必须写在能力校验之前，否则 `caps` 分支会引用未定义变量；POST 的键名是 `dataset` 而不是 `data`。
+
 ### 7.2 训练
 
 ~~~bash
