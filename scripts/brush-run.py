@@ -127,7 +127,7 @@ def main() -> int:
             if ev in seen_evals:
                 continue
             seen_evals.add(ev)
-            shots = sorted((run_dir / ("eval_%d" % ev)).glob("frame_*.png"))
+            shots = sorted((run_dir / ("eval_%d" % ev)).glob("*.png"))
             if shots:
                 push_preview(run_dir, ev, shots[0])
 
@@ -149,7 +149,7 @@ def main() -> int:
         code = -2
     state = "finished" if code == 0 else ("stopped" if code == -2 else "failed")
     for ev in sorted(seen_evals):
-        shots = sorted((run_dir / ("eval_%d" % ev)).glob("frame_*.png"))
+        shots = sorted((run_dir / ("eval_%d" % ev)).glob("*.png"))
         if shots:
             push_preview(run_dir, ev, shots[0])
     final = snapshot(state, step=(args.iters if code == 0 else step), total=args.iters,

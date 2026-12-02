@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>nerf-scene-demo 训练控制台</title>
 <meta name="description" content="在本地浏览器里启动、监控并回看 nerf-scene-demo 的 3D 重建训练。" />
-<link rel="stylesheet" href="/style.css?v=37" />
+<link rel="stylesheet" href="/style.css?v=38" />
 </head>
 <body>
+<div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i></div>
 <div class="app">
 
   <header class="topbar">
@@ -19,6 +20,7 @@
       <a href="#hero">概览</a>
       <a href="#train">预览</a>
       <a href="#logCard">日志</a>
+      <a href="#live">实时</a>
       <a href="#eval">评测</a>
     </nav>
     <div class="topright">
@@ -146,6 +148,33 @@
       </aside>
     </div>
 
+    <section class="eval card livecard" id="live" aria-label="实时">
+      <div class="evalhead">
+        <h2>实时</h2>
+        <span class="evalmeta num" id="liveMeta"></span>
+      </div>
+      <div class="evalbody" id="liveBody">
+        <div class="evalchart"><canvas id="liveChart"></canvas></div>
+        <aside class="evalside">
+          <div class="evalshot" id="liveShot">
+            <img id="liveImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
+          </div>
+          <div class="pcctl" id="liveCtl" hidden>
+            <button class="btn is-on" type="button" data-lv="view">跨视角</button>
+            <button class="btn" type="button" data-lv="geo">几何</button>
+            <button class="btn" type="button" data-lv="cloud">点云</button>
+          </div>
+          <dl class="evalfigs" id="liveFigs"></dl>
+          <ul class="evallist" id="liveList"></ul>
+          <div class="evalnav" id="liveNav">
+            <button class="btn" id="livePrev" type="button">上一个</button>
+            <input id="liveRange" type="range" min="0" max="0" value="0" />
+            <button class="btn" id="liveNext" type="button">下一个</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
     <section class="eval card" id="eval" aria-label="评测">
       <div class="evalhead">
         <h2>评测</h2>
@@ -154,7 +183,6 @@
           <button class="tab" type="button" role="tab" aria-selected="false" data-tab="spectral">频谱</button>
           <button class="tab" type="button" role="tab" aria-selected="false" data-tab="geometry">几何</button>
           <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pointcloud">点云</button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="live">实时</button>
           <button class="tab" type="button" role="tab" aria-selected="false" data-tab="compare">对比</button>
         </div>
         <span class="evalmeta num" id="evalMeta"></span>
@@ -193,6 +221,6 @@
 </div>
 
 <script src="/pointcloud.js?v=28"></script>
-<script src="/app.js?v=38"></script>
+<script src="/app.js?v=39"></script>
 </body>
 </html>

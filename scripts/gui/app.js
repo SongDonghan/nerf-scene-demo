@@ -381,7 +381,14 @@
   }
 
   /* 实时评测：每个 checkpoint 算一次，四行小倍图按 step 逐跳刷新 */
-  function drawLive(ctx, w, h) {
+  function drawLive(ctx, w, h, P) {
+    P = P === undefined ? 1 : P;
+    if (P < 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w * P, h);
+      ctx.clip();
+    }
     var pts = (EV.live && EV.live.points) || [];
     var ink3 = cssVar("--ink-3") || "#9a9387";
     var rule = cssVar("--rule") || "#ddd7ca";
@@ -519,7 +526,6 @@
     var ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (EV.tab === "live") { drawLive(ctx, w, h); return; }
     if (EV.tab === "compare") { drawCompare(ctx, w, h, EV.data, P); return; }
 
     var ink3 = cssVar("--ink-3") || "#9a9387";
@@ -724,45 +730,6 @@
         list.appendChild(li);
       });
     }
-    if (EV.tab === "live") {
-      var livePts = (EV.live && EV.live.points) || [];
-      if (!livePts.length) {
-        $("evalMeta").textContent = "";
-        img.classList.remove("on");
-        bare(true);
-        nav.hidden = true;
-        $("evalEmpty").hidden = true;
-        return;
-      }
-      var li = EV.liveIdx === null ? livePts.length - 1 : Math.max(0, Math.min(EV.liveIdx, livePts.length - 1));
-      EV.liveIdx = li;
-      var lp = livePts[li];
-      var hasGeo = !!lp.geo;
-      var mode = EV.liveView === "geo" && hasGeo ? "geo" : "view";
-      bare(!lp.view);
-      shotEl.hidden = !lp.view;
-      shotEl.classList.toggle("wide", mode === "view");
-      $("evalEmpty").hidden = true;
-      nav.hidden = false;
-      $("evalRange").max = String(livePts.length - 1);
-      $("evalRange").value = String(li);
-      if (lp.view) {
-        img.onload = function () { img.classList.add("on"); };
-        img.src = "/preview?run=" + encodeURIComponent(EV.live.run || "") +
-          "&f=" + encodeURIComponent(mode === "geo" ? lp.geo : lp.view) + "&v=" + lp.step + mode;
-      }
-      $("evalMeta").textContent = "共 " + livePts.length + " 个检查点";
-      figs.appendChild(evalFig("PSNR", num(lp.psnr, 2) + " dB"));
-      figs.appendChild(evalFig("低频 PSNR", num(lp.bl_psnr, 2) + " dB"));
-      figs.appendChild(evalFig("深度 abs_rel", num(lp.abs_rel, 3)));
-      rows(livePts.slice(-4).reverse().map(function (p) {
-        return ["第 " + p.step + " 步",
-          "低频 " + num(p.bl_psnr, 2) + "，深度 " + num(p.abs_rel, 3),
-          num(p.psnr, 2) + " dB",
-          "点云 " + num(p.pc_acc, 2) + " m"];
-      }));
-      return;
-    }
     if (!d) {
       $("evalMeta").textContent = "暂无结果";
       img.classList.remove("on");
@@ -865,15 +832,12 @@
     $("evalMeta").textContent = "暂无结果";
   }
 
-  function renderEval() {
+  function renderEval(animate) {
+    var el = $("eval");
+    var from = (animate && el) ? el.getBoundingClientRect().height : 0;
     var pcon = EV.tab === "pointcloud" && window.PC && PC.has();
-    var lpts = (EV.live && EV.live.points) || [];
-    var body = $("evalBody");
-    if (body) body.classList.toggle("livewide", EV.tab === "live" && !!lpts.length);
     $("evalChart").hidden = !!pcon;
     $("pcCtl").hidden = !pcon;
-    $("liveCtl").hidden = !(EV.tab === "live" && lpts.length);
-    if (window.PC) PC.show(!!pcon);
     drawEvalChart();
     renderEvalSide();
     Array.prototype.forEach.call($("evalTabs").children, function (b) {
@@ -883,10 +847,12 @@
       b.classList.toggle("is-on", b.dataset.pc === EV.pcMode);
       b.setAttribute("aria-pressed", b.dataset.pc === EV.pcMode ? "true" : "false");
     });
-    Array.prototype.forEach.call($("liveCtl").children, function (b) {
-      b.classList.toggle("is-on", b.dataset.lv === EV.liveView);
-      b.setAttribute("aria-pressed", b.dataset.lv === EV.liveView ? "true" : "false");
-    });
+    if (animate && el && !REDUCE && el.animate) {
+      el.animate(
+        [{ opacity: .35, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+        { duration: 240, easing: "cubic-bezier(.22,.61,.36,1)" }
+      );
+    }
   }
 
   function loadEval() {
@@ -910,66 +876,171 @@
       EV.tab = b.dataset.tab;
       EV.pcLive = null;
       EV.idx = 0;
-      renderEval();
+      renderEval(true);
     };
   });
 
-  function liveStep() {
-    var pts = (EV.live && EV.live.points) || [];
-    EV.liveIdx = Math.max(0, Math.min(EV.liveIdx === null ? pts.length - 1 : EV.liveIdx, pts.length - 1));
-    return EV.liveIdx;
-  }
-
   function stepEval(delta) {
-    if (EV.tab === "live") {
-      var pts = (EV.live && EV.live.points) || [];
-      if (!pts.length) return;
-      EV.liveIdx = Math.max(0, Math.min(liveStep() + delta, pts.length - 1));
-    } else {
-      EV.idx = Math.max(0, EV.idx + delta);
-    }
+    EV.idx = Math.max(0, EV.idx + delta);
     renderEval();
   }
-
   $("evalPrev").onclick = function () { stepEval(-1); };
   $("evalNext").onclick = function () { stepEval(1); };
   $("evalRange").oninput = function () {
-    if (EV.tab === "live") EV.liveIdx = Number(this.value) || 0;
-    else EV.idx = Number(this.value) || 0;
+    EV.idx = Number(this.value) || 0;
     renderEval();
   };
 
+
+  /* ---- 实时：与评测平级的一整块，每个 checkpoint 一张跨视角图 + 一张几何图 */
+  var LIVE = { idx: null, view: "view", _sig: null, _n: -1 };
+
+  function livePoints() { return (EV.live && EV.live.points) || []; }
+
+  function liveStep() {
+    var pts = livePoints();
+    LIVE.idx = Math.max(0, Math.min(LIVE.idx === null ? pts.length - 1 : LIVE.idx, pts.length - 1));
+    return LIVE.idx;
+  }
+
+  function drawLiveChart() {
+    var c = $("liveChart");
+    if (!c) return;
+    var sig = [livePoints().length, c.clientWidth].join("|");
+    if (sig !== LIVE._sig) {
+      LIVE._sig = sig;
+      anim("live", drawLiveBody);
+    } else {
+      drawLiveBody(1);
+    }
+  }
+
+  function drawLiveBody(P) {
+    var c = $("liveChart");
+    if (!c) return;
+    var dpr = window.devicePixelRatio || 1;
+    var w = c.clientWidth || 640;
+    var h = c.clientHeight || 220;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    var ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    drawLive(ctx, w, h, P === undefined ? 1 : P);
+  }
+
+  function renderLive() {
+    var pts = livePoints();
+    var body = $("liveBody");
+    var meta = $("liveMeta");
+    var shot = $("liveShot");
+    var img = $("liveImg");
+    var nav = $("liveNav");
+    var figs = $("liveFigs");
+    var list = $("liveList");
+    figs.innerHTML = "";
+    list.innerHTML = "";
+    if (!pts.length) {
+      body.classList.add("bare");
+      shot.hidden = true;
+      $("liveCtl").hidden = true;
+      nav.hidden = true;
+      var m = (state.run && state.run.model) || "";
+      meta.textContent = (m === "brush" || m === "mininerf") ? m + " 没有实时评测" : "";
+      drawLiveChart();
+      return;
+    }
+    body.classList.remove("bare");
+    shot.hidden = false;
+    $("liveCtl").hidden = false;
+    nav.hidden = false;
+    var i = liveStep();
+    var p = pts[i];
+    var hasGeo = !!p.geo;
+    var mode = LIVE.view === "geo" && hasGeo ? "geo" : "view";
+    shot.classList.toggle("wide", mode === "view");
+    $("liveRange").max = String(pts.length - 1);
+    $("liveRange").value = String(i);
+    if (p.view) {
+      img.onload = function () { img.classList.add("on"); };
+      img.src = "/preview?run=" + encodeURIComponent(EV.live.run || "") +
+        "&f=" + encodeURIComponent(mode === "geo" ? p.geo : p.view) + "&v=" + p.step + mode;
+    } else {
+      img.classList.remove("on");
+    }
+    meta.textContent = "共 " + pts.length + " 个检查点";
+    figs.appendChild(evalFig("PSNR", num(p.psnr, 2) + " dB"));
+    figs.appendChild(evalFig("低频 PSNR", num(p.bl_psnr, 2) + " dB"));
+    figs.appendChild(evalFig("深度 abs_rel", num(p.abs_rel, 3)));
+    pts.slice(-4).reverse().forEach(function (q) {
+      var li = document.createElement("li");
+      var who = document.createElement("div");
+      who.className = "who";
+      var nm = document.createElement("span");
+      nm.className = "name";
+      nm.textContent = "第 " + q.step + " 步";
+      var mt = document.createElement("span");
+      mt.className = "meta";
+      mt.textContent = "低频 " + num(q.bl_psnr, 2) + "，深度 " + num(q.abs_rel, 3);
+      who.appendChild(nm); who.appendChild(mt);
+      var b = document.createElement("b");
+      b.textContent = num(q.psnr, 2) + " dB";
+      var sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = "点云 " + num(q.pc_acc, 2) + " m";
+      li.appendChild(who); li.appendChild(b); li.appendChild(sub);
+      list.appendChild(li);
+    });
+    Array.prototype.forEach.call($("liveCtl").children, function (b) {
+      b.classList.toggle("is-on", b.dataset.lv === LIVE.view);
+      b.setAttribute("aria-pressed", b.dataset.lv === LIVE.view ? "true" : "false");
+    });
+    drawLiveChart();
+  }
+
+  $("livePrev").onclick = function () {
+    LIVE.idx = Math.max(0, liveStep() - 1);
+    renderLive();
+  };
+  $("liveNext").onclick = function () {
+    LIVE.idx = Math.min(livePoints().length - 1, liveStep() + 1);
+    renderLive();
+  };
+  $("liveRange").oninput = function () {
+    LIVE.idx = Number(this.value) || 0;
+    renderLive();
+  };
   Array.prototype.forEach.call($("liveCtl").children, function (b) {
     b.onclick = function () {
       var mode = b.dataset.lv;
       if (mode === "cloud") return openLiveCloud();
-      EV.liveView = mode;
-      renderEval();
+      LIVE.view = mode;
+      renderLive();
     };
   });
 
-  /* 把这个 checkpoint 的点云塞进 WebGL 查看器，再切到点云页签 */
+  /* 把这个 checkpoint 的点云塞进 WebGL 查看器，再切到评测区的点云页签 */
   function openLiveCloud() {
-    var pts = (EV.live && EV.live.points) || [];
-    var lp = pts[liveStep()];
-    if (!lp || !lp.cloud || !window.PC) return;
-    var c = lp.cloud;
+    var pts = livePoints();
+    var p = pts[liveStep()];
+    if (!p || !p.cloud || !window.PC) return;
+    var c = p.cloud;
     var base = "/preview?run=" + encodeURIComponent(EV.live.run || "") + "&f=";
     PC.loadFrom({
       center: c.center, radius: c.radius, maxErr: c.maxErr,
       pred: { url: base + encodeURIComponent(c.pred.file) + "&v=" + c.pred.bytes, bytes: c.pred.bytes },
       gt: c.gt ? { url: base + encodeURIComponent(c.gt.file), bytes: c.gt.bytes } : null,
       trim: 0, scale: 1.8
-    }).then(function (meta) {
-      if (!meta) return toast("点云还没导出");
-      EV.pcLive = { step: lp.step, acc: lp.pc_acc, med: lp.pc_med, pred: c.pred.count, gt: c.gt ? c.gt.count : 0 };
+    }).then(function (m) {
+      if (!m) return toast("点云还没导出");
+      EV.pcLive = { step: p.step, acc: p.pc_acc, med: p.pc_med, pred: c.pred.count, gt: c.gt ? c.gt.count : 0 };
       EV.pcMode = "both";
       if (window.PC) PC.setMode("both");
       EV.tab = "pointcloud";
       renderEval();
+      $("eval").scrollIntoView({ behavior: REDUCE ? "auto" : "smooth", block: "start" });
     });
   }
-
   Array.prototype.forEach.call($("pcCtl").children, function (b) {
     b.onclick = function () {
       EV.pcMode = b.dataset.pc;
@@ -1076,11 +1147,15 @@
       var before = EV.live && EV.live.points ? EV.live.points.length : 0;
       EV.live = d;
       var after = (d && d.points) ? d.points.length : 0;
-      if (EV.liveIdx !== null && after > before) EV.liveIdx = after - 1;
-      if (EV.tab === "live") renderEval();
+      if (after > before) {
+        if (LIVE.idx !== null || before > 0) LIVE.idx = after - 1;
+        renderLive();
+      } else if (LIVE._n !== after) {
+        renderLive();
+      }
+      LIVE._n = after;
     }).catch(function () {});
   }
-
   /* ------------------------------------------------------------- actions */
 
   function post(path, body) {
@@ -1158,7 +1233,139 @@
   window.addEventListener("resize", function () {
     drawChart((state.run && state.run.psnr_history) || []);
     drawEvalChart();
+    drawLiveChart();
   });
 
-  pollState(); pollPreview(); pollLog(); loadEval();
+  pollState(); pollPreview(); pollLog(); loadEval(); renderLive();
+
+  /* ---- 自有下拉：原生 select 继续持有值与 change 事件，面板自己画（玻璃 + 自有滚动条） */
+  function enhanceSelect(sel) {
+    if (!sel || sel._sel) return;
+    var wrap = document.createElement("div");
+    wrap.className = "sel";
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.classList.add("native-sel");
+    sel.tabIndex = -1;
+
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "selbtn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    var val = document.createElement("span");
+    val.className = "selval";
+    var chev = document.createElement("i");
+    chev.className = "selchev";
+    btn.appendChild(val);
+    btn.appendChild(chev);
+
+    var panel = document.createElement("div");
+    panel.className = "selpanel";
+    panel.hidden = true;
+    var ul = document.createElement("ul");
+    ul.setAttribute("role", "listbox");
+    panel.appendChild(ul);
+
+    wrap.appendChild(btn);
+    wrap.appendChild(panel);
+
+    function options() { return Array.prototype.slice.call(sel.options); }
+    function current() { return sel.options[sel.selectedIndex]; }
+    function label() {
+      var o = current();
+      val.textContent = o ? o.text : "";
+      btn.title = o ? o.text : "";
+    }
+    function close() {
+      panel.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+    }
+    function choose(o) {
+      if (!o || o.disabled) return;
+      sel.value = o.value;
+      close();
+      label();
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      btn.focus();
+    }
+    function build() {
+      ul.innerHTML = "";
+      options().forEach(function (o) {
+        var li = document.createElement("li");
+        li.className = "selopt";
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", o.selected ? "true" : "false");
+        if (o.disabled) li.setAttribute("aria-disabled", "true");
+        var t = document.createElement("span");
+        var raw = o.text || "";
+        var cut = raw.indexOf("（");
+        if (cut > 0 && raw.slice(-1) === "）") {
+          t.textContent = raw.slice(0, cut);
+          var tag = document.createElement("em");
+          tag.textContent = raw.slice(cut + 1, -1).replace(/^brush\s*/, "");
+          li.appendChild(t);
+          li.appendChild(tag);
+        } else {
+          t.textContent = raw;
+          li.appendChild(t);
+        }
+        li.onclick = function () { choose(o); };
+        ul.appendChild(li);
+      });
+    }
+    function open() {
+      build();
+      panel.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      var active = ul.querySelector('[aria-selected="true"]');
+      if (active && active.scrollIntoView) {
+        active.scrollIntoView({ block: "center" });
+      }
+    }
+    function move(dir) {
+      var list = options();
+      var i = sel.selectedIndex;
+      for (var n = 0; n < list.length; n++) {
+        i += dir;
+        if (i < 0) i = list.length - 1;
+        if (i >= list.length) i = 0;
+        if (!list[i].disabled) { choose(list[i]); return; }
+      }
+    }
+
+    btn.onclick = function (e) {
+      e.stopPropagation();
+      if (panel.hidden) open(); else close();
+    };
+    btn.onkeydown = function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (panel.hidden) open();
+        else move(e.key === "ArrowDown" ? 1 : -1);
+      } else if (e.key === "Escape") {
+        close();
+      }
+    };
+    panel.onclick = function (e) { e.stopPropagation(); };
+    document.addEventListener("click", close);
+
+    sel.addEventListener("change", function () {
+      label();
+      if (!panel.hidden) build();
+    });
+    if (window.MutationObserver) {
+      new MutationObserver(function () { label(); if (!panel.hidden) build(); })
+        .observe(sel, { childList: true, subtree: true, attributes: true });
+    }
+    label();
+    sel._sel = true;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("select"), enhanceSelect);
+  window.__selSync = function () {
+    Array.prototype.forEach.call(document.querySelectorAll("select"), function (s) {
+      if (s._sel) s.dispatchEvent(new Event("change"));
+    });
+  };
+
 })();

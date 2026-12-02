@@ -25,8 +25,8 @@
 | 合成数据 | **已完成**：解析法渲染的条纹球 + 棋盘地板 + 斑点纹理，可直接当训练数据 |
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式 |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
-| 训练控制台 | **二版重做**（2026-12-02）：零依赖 `http.server` + 手写深色工作台（顶部条 + 单列主区、极光背景、15% 白玻璃卡片、平滑过渡折线、自定义滚动条、Vercel 风格 toast、悬停微交互），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
-| 评测区（GUI 内） | 已完成：跨视角 / 频谱 / 几何 / 点云 / 实时 / 对比六个页签，前四个直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
+| 训练控制台 | **三版重做**（2026-12-02）：零依赖 `http.server` + 手写深色工作台（顶部条 + 单列主区、珠光流动背景、15% 白玻璃卡片、平滑过渡折线、自绘下拉、自定义滚动条、Vercel 风格 toast、悬停微交互），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
+| 评测区（GUI 内） | 已完成：五个页签（跨视角 / 频谱 / 几何 / 点云 / 对比）+ 与评测平级的独立「实时」区块，页签直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
 | 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |
 | 公开数据集 | **已落地 20 个场景**（Blender 8 / Mip-NeRF 360 8 / nerfstudio 3 / Tanks and Temples 1），全部转成 nerfstudio 格式，控制台下拉框直接能选（见 §3「公开数据集」） |
@@ -196,7 +196,7 @@ tools\brush\brush_app.exe data\synthetic_tex_ns --total-steps 30000 --max-resolu
 
 ![控制台下半部分：固定机位预览、胶片条、训练日志与右侧训练表单](docs/images/gui-controls-2026-12-02.png)
 
-> 界面按「深色极光 + 玻璃」重做：顶部一条窄栏放站点标记、四个锚点、数据集计数、GPU 显存与运行状态，主区单列（页头大进度 → 预览 + 表单 → 日志 → 评测），**不再有左侧导轨与侧栏**。卡片是 12px 高斯模糊 + 15% 透明白的玻璃层，背景是深蓝紫四团极光，44 秒一轮只动位移与缩放。折线改成单调三次贝塞尔，数据变化时 420ms 逐点插值过渡；滚动条换成 3px 半透明细轨（原生条隐藏）；操作反馈统一走右下角深色 toast，不再用 alert；所有可点元素悬停抬升 1px + 阴影加深、按下回弹。全部颜色/圆角/时长仍走 `:root` 令牌，`prefers-reduced-motion`，`prefers-reduced-transparency`，`prefers-contrast` 三档降级齐全（见 `scripts/gui/style.css` 末尾「视觉二版」）。
+> 界面按「深色极光 + 玻璃」重做：顶部一条窄栏放站点标记、五个锚点（概览 / 预览 / 日志 / 实时 / 评测）、数据集计数、GPU 显存与运行状态，主区单列（页头大进度 → 预览 + 表单 → 日志 → 实时 → 评测），**不再有左侧导轨与侧栏**。卡片是 12px 高斯模糊 + 15% 透明白的玻璃层；背景换成「珠光流动」——两团大色块各自带一条 46 s / 61 s 的关键帧动画，边漂移边旋转，圆角半径也在四个值之间来回变，所以形状一直在缓慢变形，而不是两块定住的光斑。折线改成单调三次贝塞尔，数据变化时 420 ms 逐点插值过渡；页签切换时内容淡入 + 上浮 6 px（不动高度，避免整块卡片跳变）。数据集与模型下拉改成自绘面板：原生 `<select>` 只留值与 `change` 事件（透明覆盖），面板是圆角玻璃、自有 3 px 滚动条、超长数据集名省略号 + 「不可用」小标签右对齐。滚动条换成 3 px 半透明细轨（原生条隐藏）；操作反馈统一走右下角深色 toast，不再用 alert；所有可点元素悬停抬升 1 px + 阴影加深、按下回弹。全部颜色 / 圆角 / 时长走 `:root` 令牌，`prefers-reduced-motion`、`prefers-reduced-transparency`、`prefers-contrast` 三档降级齐全（见 `scripts/gui/style.css` 末尾「视觉三版」）。
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
@@ -212,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
-- 页面底部的**评测区**把已有实验变成可点的证据，六个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）；`实时` 是训练过程中每出一个 checkpoint 就地现算的四条曲线（PSNR / 低频 PSNR / 深度 abs_rel / 点云精度），只有开着「训练时实时预览」才有数据；`对比` 把三种技术摆到一张柱状图上，每一行都标着协议（见下）。后端只多了三个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）、`GET /api/eval_live`（读最近一次运行的 `preview/live.jsonl`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
+- 页面底部的**评测区**把已有实验变成可点的证据，五个页签都只读本地文件、完全离线：`跨视角` 是 120 个方位角的 PSNR 曲线（训练视角 28.6 / 中间 13.6 dB）+ 逐视角 GT 与预测并排图；`频谱` 是分带 PSNR 与 BL-PSNR / f_eff20；`几何` 是绝对相对误差曲线 + 深度/法线 2×2 对照；`点云` 是精度 / 完整度 / Chamfer 随不透明度阈值变化，左侧图表换成一个**可拖拽的三维点云**（见下）；`对比` 把三种技术摆到一张柱状图上，每一行都标着协议（见下）。后端只多了三个路由：`GET /api/eval`（聚合 `results/*.json`，把 `Infinity` 清洗成 `null`）、`GET /api/eval_live`（读最近一次运行的 `preview/live.jsonl`）与 `GET /results/<path>`（限定在 `results/` 内，防目录穿越、不缓存）
 
 ![评测区：跨视角 PSNR 曲线与 GT/预测并排图](docs/images/gui-eval-2026-12-02.png)
 
@@ -223,11 +223,11 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![点云查看器：真值（球壳 + 条纹地面）](docs/images/gui-pointcloud-2026-12-02.png)
 
-- **实时页签**：`scripts/ns-preview.py` 每渲染完一个 checkpoint，顺带在 8 个固定机位（0°/3°/63°/123°/183°/243°/303°/333°，0.75 分辨率、40k 点采样）算 PSNR、低频 PSNR、深度 abs_rel 与点云精度，追加一行到 `outputs/_runs/<时间戳>_<模型>/preview/live.jsonl`；前端每 3 s 拉 `/api/eval_live` 画成四行小图，右侧给出当前值、下方列出每个 checkpoint 的明细。实测一次 3000 迭代的运行：第 1000 步 PSNR 14.01 / 低频 15.45 / abs_rel 0.843 / 点云 4.15 m，第 2500 步 14.33 / 16.27 / 0.840 / 3.73 m——**四个指标同屏看涨，比单看训练 PSNR 诚实得多**
-- 每个 checkpoint 不止四个数字，还落三件可视化证据：`live/step_%06d_view.png`（方位角 63° 的中间视角，GT | 预测并排 960×360）、`live/step_%06d_geo.png`（2×2 的 GT 深度 / 预测深度 / GT 法线 / 深度误差热图，960×720）、`live/step_%06d_cloud.bin`（该步 40k 个高斯的中心与误差，20 字节/点）。页签右侧三个按钮 `跨视角 / 几何 / 点云` 直接切图；点「点云」会把这一步的点云塞进 WebGL 查看器（真值 63,344 点 + 预测），并跳到点云页签，可拖拽旋转
+- **实时区块**（与评测平级，不藏在页签里）：`scripts/ns-preview.py` 每渲染完一个 checkpoint，顺带在 8 个固定机位（0°/3°/63°/123°/183°/243°/303°/333°，0.75 分辨率、40k 点采样）算 PSNR、低频 PSNR、深度 abs_rel 与点云精度，追加一行到 `outputs/_runs/<时间戳>_<模型>/preview/live.jsonl`；前端每 3 s 拉 `/api/eval_live` 画成四行小图，右侧给出当前值、下方列出每个 checkpoint 的明细。实测一次 3000 迭代的运行：第 1000 步 PSNR 14.01 / 低频 15.45 / abs_rel 0.843 / 点云 4.15 m，第 2500 步 14.33 / 16.27 / 0.840 / 3.73 m——**四个指标同屏看涨，比单看训练 PSNR 诚实得多**
+- 每个 checkpoint 不止四个数字，还落三件可视化证据：`live/step_%06d_view.png`（方位角 63° 的中间视角，GT | 预测并排 960×360）、`live/step_%06d_geo.png`（2×2 的 GT 深度 / 预测深度 / GT 法线 / 深度误差热图，960×720）、`live/step_%06d_cloud.bin`（该步 40k 个高斯的中心与误差，20 字节/点）。区块右侧三个按钮 `跨视角 / 几何 / 点云` 直接切图；点「点云」会把这一步的点云塞进 WebGL 查看器（真值 63,344 点 + 预测），并跳到点云页签，可拖拽旋转
 - 踩过的三个坑：① 训练进程正在写 `.ckpt` 时 `torch.load` 会卡死，worker 现在先取两次 `stat()` 比对大小、并要求 mtime 距今 >1 s 才加载；② 大图原来只认第一帧（`selStep` 被首帧钉死），改成显式 `follow` 标志，点缩略图才取消跟随；③ GUI 重启后旧 worker 变孤儿，同一 run 会有两个进程写同一份 `live.jsonl`，现在 `ns-preview.py` 用 `preview/.worker.pid` 独占锁，第二个进程直接退出
 
-![评测区实时页签：四个指标 + 每个 checkpoint 的 GT/预测对照](docs/images/gui-eval-live-2026-12-02.png)
+![实时区块：四条指标曲线 + 每个 checkpoint 的 GT/预测对照](docs/images/gui-live-2026-12-02.png)
 
 - **对比页签**：`scripts/research-tech-compare.py` 把散在各处的指标汇总成 `results/tech_compare.json`（每行带 `tech / label / protocol / detail`），前端画成柱状图 + 逐行明细：splatfacto 训练视角 28.70 / 跨视角 120 个视角 17.36 / 中间 unseen 90 个视角 13.62 / Brush 留出 4 of 30 15.13 / mininerf 训练光线 20.91。**这个页签要讲的第一句话不是谁高谁低，而是「协议不同」**——28.70 是全参与训练的视角、15.13 是留出视角，两者根本不是一件事；所以每行都带自己的协议说明，末尾用一行正文写「各行的评测协议不同，PSNR 不可直接横向比较」，mininerf 那行再注明「滑动平均，没有留出视角评测」。
 ![评测区对比页签：五种协议同屏，每行自带协议说明](docs/images/gui-eval-compare-2026-12-02.png)
