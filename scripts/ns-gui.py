@@ -292,6 +292,30 @@ def latest_ply(run_dir: Path):
     return best
 
 
+def splat_steps(run_dir: Path) -> list:
+    """训练期间每导出一版 PLY 就转一份 bin，这里列出已有的版本（按步数升序）。"""
+    out = []
+    for d in sorted((run_dir / "preview" / "splat").glob("step_*")):
+        try:
+            step = int(d.name.split("_", 1)[1])
+        except ValueError:
+            continue
+        binp, metap = d / "splat.bin", d / "meta.json"
+        if not (binp.exists() and metap.exists()):
+            continue
+        try:
+            meta = json.loads(metap.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if meta.get("bytes") != binp.stat().st_size:
+            continue
+        out.append({"step": step, "file": "splat/%s/splat.bin" % d.name,
+                    "bytes": meta["bytes"], "count": meta.get("count"),
+                    "center": meta.get("center"), "radius": meta.get("radius"),
+                    "title": meta.get("title") or ("export_%05d" % step)})
+    return out
+
+
 def brush_splat(run_dir: Path) -> dict | None:
     """把最新 PLY 转成前端用的紧凑 bin（带缓存），返回 meta。"""
     ply = latest_ply(run_dir)
@@ -456,6 +480,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "splat.html")
         if u.path == "/splat.js":
             return self.send_file(GUI_DIR / "splat.js")
+        if u.path == "/splat-view.js":
+            return self.send_file(GUI_DIR / "splat-view.js")
         if u.path == "/api/splat":
             run = (q.get("run") or [""])[0]
             if not SAFE_NAME.match(run):
@@ -467,6 +493,15 @@ class Handler(BaseHTTPRequestHandler):
             if not meta:
                 return self.send_json({"error": "这个 run 没有 export_*.ply（Brush 每 5000 步导出一次）"})
             return self.send_json(meta)
+        if u.path == "/api/splat_steps":
+            run = (q.get("run") or [""])[0]
+            if not SAFE_NAME.match(run):
+                return self.send_json({"error": "run 参数不合法"})
+            try:
+                steps = splat_steps(RUNS / run)
+            except Exception as exc:
+                return self.send_json({"error": str(exc)})
+            return self.send_json({"run": run, "steps": steps})
         if u.path == "/api/splat.bin":
             run = (q.get("run") or [""])[0]
             if not SAFE_NAME.match(run):

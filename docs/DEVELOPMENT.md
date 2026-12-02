@@ -472,6 +472,7 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/research-tech-compare.py` | 汇总 `outputs/eval-synth-tex-30k.json`、`results/{cross_30k_grid120,spectral_30k,brush_eval}.json`、`outputs/demo/train_log.jsonl` → `results/tech_compare.json`（`note` + `rows[{tech,protocol,views,psnr,ssim,lpips,bl_psnr,source}]`），GUI 对比页签的数据源 |
 | `scripts/brush_splat.py` | Brush PLY → WebGL 用点云：解析二进制 PLY（62 float/顶点），`rgb=clip(f_dc*SH_C0+0.5)`、`opacity=sigmoid`、`radius=max(exp(scale))`；以「不透明度 > 0.3 的核」为中心，裁掉 2.2 倍核 p85 半径以外的浮空长尾，固定种子降采样到 40 万点，写 24 字节/点 `splat.bin`（xyz f32 + rgb u8 + pad + radius f32 + opacity u8 + pad）与 `meta.json`（count / center / radius / p50 / p95 / bytes）。`ns-gui.py` 的 `brush_splat()` 按 PLY mtime 与 bytes 缓存到 run 目录 `splat/` |
 | `scripts/brush-render-video.py` | Brush 环绕视频：torch CUDA 光栅器（透视投影、3×3 高斯样本、`scatter_reduce(amin)` 深度、同深度带按权重混色、2× 超采样 + LANCZOS 缩回），绕场景出 240 帧后交 ffmpeg；`--up` 默认 `(0,0,1)`，因为 Brush 的 PLY 是 COLMAP 的 z-up |
+| `scripts/gui/splat-view.js` | Brush 高斯云查看器工厂（WebGL1 点精灵，24 字节/点：xyz f32、rgb u8、radius f32、opacity u8），返回 `createSplatViewer(canvasId)`；独立页 `/splat?run=` 与 GUI「实时」区块各挂一个实例，拖拽/滚轮/双击复位 |
 | `scripts/export-pointcloud.py` | 给 GUI 查看器导出点云：读 checkpoint 的 `gauss_params`（means/opacities/features_dc），按不透明度过滤 + 固定种子降采样到 30 万点，SH 直流项还原颜色，反变换回世界坐标；同时把 `data/eval_grid_120` 的解析深度反投影成 239,760 点真值；每点 20 字节（xyz float32 + rgb uint8 + pad + err uint16 + pad）写成 `pred.bin` / `gt.bin`，`meta.json` 记中心、半径、计数、字节数 |
 
 **终端进度条**
@@ -621,6 +622,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - `ns-gui.py` 的 `do_viewer` 原先把 `status.json.run.config` 交给 `.venv/Scripts/ns-viewer.exe`、`do_video` 交给 `scripts/ns-video.py`（两者都 `load_config`），Brush 的 status 里没有 config，直接报「找不到 config.yml（训练还没写出配置？）」。
     - 现在按 `model` 分流：`brush` → `brush_splat()` 现场转点云后 `webbrowser.open("/splat?run=<run>")`；视频 → `latest_ply()` + `brush-render-video.py` 写 `renders/<exp>_orbit.mp4`。前端 `app.js` 的按钮不用改，仍是同一个 `/api/viewer`、`/api/render_video`，响应形状也没变（`{ok,url}`、job 状态）。
     - `splat.html` 是独立页（不套 GUI 的 CSS），WebGL1 点精灵四个属性按 24 字节 stride 读；一个坑：把 offset 16 的 u8 opacity 当 float 读（`aRop`）会让 alpha 变成 NaN/垃圾值、整页全黑，必须拆成 `aRad`(float) 与 `aOp`(u8 normalized) 两个属性。
+
+28. **把 Brush 的高斯云塞进「实时」区块，踩了三个坑**（2026-12-03）:
+    - **转换写在了日志关闭之后**：`brush-run.py` 收尾时先 `log.close()` 再调 `make_splat(..., log)`，训练成功、退出码 0，但最后一步 `log.write()` 抛 `ValueError: I/O operation on closed file`，status.json 停在 running。修法是把 `log.close()` 挪到所有转换之后（转换日志要能进 `train.log`，否则用户看不到「export_30000 → 高斯云 400000 点（3.5s）」）。
+    - **JS 块注释里写路径会截断语句**：注释里出现 `preview/splat/step_*/` 时，`*/` 提前闭合注释，`node --check` 报 `SyntaxError: Invalid or unexpected token`（行号指着下一行的文字）。写路径通配时改成「preview/splat 下每个 step 目录」这种说法，别在注释里直接写星号斜杠。
+    - **画布和人抢同一块位置**：`.evalside` 本是竖排（大图 + 三指标 + 列表 + 滑块），高斯云占满宽高后把下面的信息全挤到画面外。修法是在 `#liveBody.splatmode` 下把 `.evalside` 改成 `display:grid; grid-template-columns: minmax(0,1fr) 300px; grid-template-areas: "shot figs" "shot list" "shot nav"`——左侧只放画布、右侧放数字与列表；同时 `#liveBody.splatmode .evalchart { display:none }`，否则左边还留着一条空的折线卡。
+    - **点精灵不是高斯**：直接用 `gl_PointSize` 按真实半径投影，近处会糊成一片 bokeh（40 万点的散景反而看不出结构）；把尺寸因子压到 `aRad*800/z`、钳在 `[1.6, 6.5]`、默认俯仰 0.95 rad（接近俯视）、`zoom` 从 2.6 收回到 1.5，才得到「草坪 + 树篱」的读法。这是近似渲染，别拿它跟 `brush-render-video.py` 那张真高斯图比细节。
+    - 数据侧：`brush-run.py` 每发现一个新的 `export_<step>.ply` 就转一版到 `preview/splat/step_<步数>/`（40 万点 / 9.6 MB / 约 3.5 s），`/api/splat_steps` 只做校验与列表（校验 `bytes` 与磁盘大小一致，避免把写了一半的 bin 发给前端）；前端每 5 s 对一次签名（`run|版本数|最新步数`），变了才重渲染，滑块停在哪一版就记住哪一版，新版本到来不会把用户从历史帧拽走。
 
 **实测记录（2026-11-28）**
 

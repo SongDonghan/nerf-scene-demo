@@ -236,9 +236,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![实时区块点云模式：该 checkpoint 的高斯云与真值点云叠加，原位显示不跳页签](docs/images/gui-live-cloud-2026-12-02.png)
 
+- **Brush 训练中也能看高斯云**：Brush 不写 live.jsonl、也不会算 PSNR，所以「实时」区块在 brush 的 run 上整个换成高斯云浏览器——`scripts/brush-run.py` 每遇到一个新的 `export_<step>.ply` 就调 `scripts/brush_splat.py` 转一版（存到 `preview/splat/step_<步数>/`，40 万点 / 9.6 MB，约 3.5 s），前端每 5 s 拉 `/api/splat_steps` 自动跟到最新一版，也可以拖滑块回到任意一次导出（第 3000 步只有 27 万点，越往后越密）；画布用的是与独立查看器同一份 `scripts/gui/splat-view.js`（工厂 `createSplatViewer`，GUI 里挂 `SVIEW`，独立页 `/splat?run=` 挂同一套），拖拽旋转、滚轮缩放、双击复位都在原地生效。30k 训练默认每 3000 步一版（`export_every = max(1000, iters/10)`），想更密就调小 `--export-every`——代价是每版 PLY 275 MB、每次转换 3.5 s。
+
+![实时区块里 Brush 的高斯云：按导出步数切换，40 万点，可原地拖拽](docs/images/gui-live-splat-2026-12-03.png)
+
 - **Brush 的 viewer / 环绕视频**：Brush 只吐 export_&lt;step&gt;.ply，没有 config.yml，所以 ns-viewer 与 ns-video.py 那套读 load_config 的链路都用不了。为此加了两条独立通道，都直接吃 PLY：
   - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外的浮空长尾，再压成 24 字节/点的 splat.bin + meta.json（中心 / 半径 / 点数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
-  - scripts/gui/splat.html + splat.js：原生 WebGL1 点精灵查看器（位置 / 颜色 / 半径 / 不透明度四个属性），拖拽旋转、滚轮缩放、双击复位；标题栏直接写 export_30000 · 400,000 个高斯
+  - scripts/gui/splat-view.js + splat.html + splat.js：原生 WebGL1 点精灵查看器（位置 / 颜色 / 半径 / 不透明度四个属性），拖拽旋转、滚轮缩放、双击复位；查看器做成工厂 `createSplatViewer(canvasId)`，独立页与「实时」区块各挂一个实例。标题栏直接写 export_30000 · 400,000 个高斯
   - scripts/brush-render-video.py：torch CUDA 写的最小高斯光栅器——透视投影、每颗 3×3 高斯采样、scatter_reduce(amin) 取最近深度、同深度带内按权重混色，2× 超采样后 LANCZOS 缩回；绕场景转一圈出 240 帧再交 ffmpeg。GUI 的「渲染视频」按钮对 model=brush 改走它，输出 renders/&lt;实验名&gt;_orbit.mp4。实测 360_garden 30k：40 万点 / 240 帧 / 640×480 / 约 30 s
   - 两个必须知道的坑：① PLY header 写着 Vertical axis: y，但实测绕 y 转会把草地转成隧道，真正的上方向是 COLMAP 的 +z；② 整片云里绝大多数点是不透明度极低的浮空长尾（整云 p90 距离 400+，真花园半径只有 ~11），不裁就是一片噪点、包围球还会膨胀到镜头只能看到一粒灰点
 

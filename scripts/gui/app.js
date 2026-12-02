@@ -416,7 +416,8 @@
     var rh = (h - top - bottom) / defs.length;
     if (!pts.length) {
       var m = (state.run && state.run.model) || "";
-      var say = (m === "brush" || m === "mininerf") ? (m + " 没有实时评测") : "等第一个检查点";
+      var say = SPL.steps.length ? "训练中每导出一次，就刷新一版高斯云"
+        : ((m === "brush" || m === "mininerf") ? (m + " 没有实时评测") : "等第一个检查点");
       ctx.fillStyle = cssVar("--ink-2") || "#6b655a";
       ctx.font = '14px "Segoe UI Variable Text", "Segoe UI", system-ui, "Microsoft YaHei", sans-serif';
       ctx.textAlign = "center";
@@ -910,6 +911,10 @@
   /* ---- 实时：与评测平级的一整块，每个 checkpoint 一张跨视角图 + 一张几何图 */
   var LIVE = { idx: null, view: "view", _sig: null, _n: -1 };
   var LPC_STATE = { step: null, mode: "both", busy: false };
+  /* Brush 没有 live.jsonl，训练期间能拿到的只有 export_*.ply 转出来的高斯云；
+     所以「实时」区块对 brush 走另一条数据源 /api/splat_steps。 */
+  var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "" };
+  var SVIEW = window.createSplatViewer ? window.createSplatViewer("liveSplatCanvas") : null;
 
   function livePoints() { return (EV.live && EV.live.points) || []; }
 
@@ -945,8 +950,11 @@
     drawLive(ctx, w, h, P === undefined ? 1 : P);
   }
 
+  function liveSplatMode() { return !livePoints().length && SPL.steps.length > 0; }
+
   function renderLive() {
     var pts = livePoints();
+    var steps = SPL.steps;
     var body = $("liveBody");
     var meta = $("liveMeta");
     var shot = $("liveShot");
@@ -957,7 +965,9 @@
     figs.innerHTML = "";
     list.innerHTML = "";
     if (!pts.length) {
+      if (steps.length) { renderLiveSplat(); return; }
       body.classList.add("bare");
+      body.classList.remove("splatmode");
       shot.hidden = true;
       $("liveCtl").hidden = true;
       nav.hidden = true;
@@ -967,8 +977,14 @@
       return;
     }
     body.classList.remove("bare");
+    body.classList.remove("splatmode");
     shot.hidden = false;
     $("liveCtl").hidden = false;
+    $("liveSplatCanvas").hidden = true;
+    $("liveSplatEmpty").hidden = true;
+    if (SVIEW) SVIEW.show(false);
+    $("liveImg").hidden = false;
+    $("liveImg").classList.remove("off");
     nav.hidden = false;
     var i = liveStep();
     var p = pts[i];
@@ -1034,15 +1050,100 @@
     drawLiveChart();
   }
 
+  /* Brush：把「实时」区块换成按导出步数切换的高斯云（数据源 /api/splat_steps）。 */
+  function renderLiveSplat() {
+    var steps = SPL.steps;
+    var body = $("liveBody");
+    var meta = $("liveMeta");
+    var shot = $("liveShot");
+    var img = $("liveImg");
+    var nav = $("liveNav");
+    var figs = $("liveFigs");
+    var list = $("liveList");
+    var canvas = $("liveSplatCanvas");
+    var empty = $("liveSplatEmpty");
+    body.classList.remove("bare");
+    body.classList.add("splatmode");
+    shot.hidden = false;
+    nav.hidden = false;
+    $("liveCtl").hidden = true;
+    $("livePcCtl").hidden = true;
+    img.classList.remove("on");
+    img.hidden = true;
+    $("livePcCanvas").hidden = true;
+    $("liveCloudEmpty").hidden = true;
+    if (window.LPC) LPC.show(false);
+    if (SPL.idx === null || SPL.idx > steps.length - 1) SPL.idx = steps.length - 1;
+    var i = Math.max(0, SPL.idx);
+    var p = steps[i];
+    $("liveRange").max = String(steps.length - 1);
+    $("liveRange").value = String(i);
+    meta.textContent = "共 " + steps.length + " 次导出";
+    if (SVIEW) {
+      canvas.hidden = false;
+      empty.hidden = true;
+      if (SPL._loaded !== p.step) {
+        SPL._loaded = p.step;
+        var url = "/preview?run=" + encodeURIComponent(SPL.run) + "&f=" +
+          encodeURIComponent(p.file) + "&v=" + p.bytes;
+        SVIEW.load(url, p).then(function () { SVIEW.show(true); }).catch(function () {});
+      } else {
+        SVIEW.show(true);
+      }
+    } else {
+      canvas.hidden = true;
+      empty.hidden = false;
+      empty.textContent = "这个浏览器拿不到 WebGL 上下文";
+    }
+    figs.innerHTML = "";
+    figs.appendChild(evalFig("导出步数", String(p.step)));
+    figs.appendChild(evalFig("高斯", num(p.count, 0)));
+    figs.appendChild(evalFig("场景半径", num(p.radius, 2) + " m"));
+    steps.slice(-4).reverse().forEach(function (q) {
+      var li = document.createElement("li");
+      var who = document.createElement("div");
+      who.className = "who";
+      var nm = document.createElement("span");
+      nm.className = "name";
+      nm.textContent = "第 " + q.step + " 步导出";
+      var mt = document.createElement("span");
+      mt.className = "meta";
+      mt.textContent = q.title || "";
+      who.appendChild(nm); who.appendChild(mt);
+      var b = document.createElement("b");
+      b.textContent = num(q.count, 0) + " 高斯";
+      li.appendChild(who); li.appendChild(b);
+      list.appendChild(li);
+    });
+    drawLiveChart();
+  }
   $("livePrev").onclick = function () {
+    if (liveSplatMode()) {
+      SPL.follow = false;
+      SPL.idx = Math.max(0, (SPL.idx === null ? SPL.steps.length - 1 : SPL.idx) - 1);
+      renderLive();
+      return;
+    }
     LIVE.idx = Math.max(0, liveStep() - 1);
     renderLive();
   };
   $("liveNext").onclick = function () {
+    if (liveSplatMode()) {
+      SPL.follow = false;
+      SPL.idx = Math.min(SPL.steps.length - 1, (SPL.idx === null ? SPL.steps.length - 1 : SPL.idx) + 1);
+      renderLive();
+      return;
+    }
     LIVE.idx = Math.min(livePoints().length - 1, liveStep() + 1);
     renderLive();
   };
   $("liveRange").oninput = function () {
+    if (liveSplatMode()) {
+      SPL.follow = false;
+      SPL.idx = Number(this.value) || 0;
+      renderLive();
+      return;
+    }
     LIVE.idx = Number(this.value) || 0;
     renderLive();
   };
@@ -1205,6 +1306,25 @@
       LIVE._n = after;
     }).catch(function () {});
   }
+  /* Brush 的高斯云版本列表：run 目录的 preview/splat 下每个 step 目录就是一次导出。 */
+  function pollSplat() {
+    var name = "";
+    if (state.run && state.run.run_dir) name = String(state.run.run_dir).split(/[\\/]/).pop();
+    if (!name) return;
+    api("/api/splat_steps?run=" + encodeURIComponent(name)).then(function (d) {
+      if (!d || d.error) return;
+      var steps = d.steps || [];
+      var sig = name + "|" + steps.length + "|" + (steps.length ? steps[steps.length - 1].step : 0);
+      if (sig === SPL._sig) return;
+      SPL._sig = sig;
+      SPL.run = name;
+      SPL.steps = steps;
+      if (SPL.follow) SPL.idx = null;
+      else if (SPL.idx !== null) SPL.idx = Math.min(SPL.idx, Math.max(0, steps.length - 1));
+      renderLive();
+    }).catch(function () {});
+  }
+
   /* ------------------------------------------------------------- actions */
 
   function post(path, body) {
@@ -1280,13 +1400,14 @@
   setInterval(pollPreview, 2500);
   setInterval(pollLog, 1500);
   setInterval(pollLive, 3000);
+setInterval(pollSplat, 5000);
   window.addEventListener("resize", function () {
     drawChart((state.run && state.run.psnr_history) || []);
     drawEvalChart();
     drawLiveChart();
   });
 
-  pollState(); pollPreview(); pollLog(); loadEval(); renderLive();
+  pollState(); pollPreview(); pollLog(); pollSplat(); loadEval(); renderLive();
 
   /* ---- 自有下拉：原生 select 继续持有值与 change 事件，面板自己画（玻璃 + 自有滚动条） */
   function enhanceSelect(sel) {

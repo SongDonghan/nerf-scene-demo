@@ -11,6 +11,7 @@ loss/PSNR，所以进度只能从产物文件名推断——export_<step>.ply �
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -25,6 +26,38 @@ from runner_compat import (ROOT, draw_bar, human, new_run_dir, push_preview,
 def parse_step(name: str, prefix: str):
     m = re.fullmatch(prefix + r"_(\d+)", name)
     return int(m.group(1)) if m else None
+
+
+def make_splat(run_dir: Path, ply: Path, step: int, log) -> bool:
+    """把一次 export 的 PLY 转成 GUI 实时区块能直接画的高斯云（24 字节/点）。
+
+    Brush 没有内部状态接口，export_*.ply 是训练期间唯一能拿到的高斯快照，
+    所以「训练中的 3D 预览」粒度就等于导出粒度（默认 iters/10）。
+    """
+    out = run_dir / "preview" / "splat" / ("step_%06d" % step)
+    metap = out / "meta.json"
+    if metap.exists():
+        return True
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(out)],
+        capture_output=True, text=True)
+    if proc.returncode != 0:
+        log.write("[brush] 点云转换失败（%s）：%s\n"
+                  % (ply.name, (proc.stderr or proc.stdout or "").strip()[-300:]))
+        log.flush()
+        return False
+    try:
+        meta = json.loads(metap.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    meta["title"] = ply.stem
+    metap.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    log.write("[brush] %s → 高斯云 %d 点（%.1fs）\n"
+              % (ply.stem, meta.get("count") or 0, time.time() - t0))
+    log.flush()
+    return True
 
 
 def main() -> int:
@@ -102,6 +135,7 @@ def main() -> int:
     stop_flag = run_dir / "stop.flag"
     step = 0
     seen_evals = set()
+    seen_splats = set()
     stopped = False
     last_note = 0.0
     while proc.poll() is None:
@@ -123,6 +157,17 @@ def main() -> int:
             log.write("[brush] 产物推进到 %d 步（%.1f%%）\n"
                       % (step, 100.0 * step / max(1, args.iters)))
             log.flush()
+        ply_map = {}
+        for p in run_dir.glob("export_*.ply"):
+            s = parse_step(p.stem, "export")
+            if s:
+                ply_map[s] = p
+        if ply_map:
+            newest = max(ply_map)
+            if newest not in seen_splats:
+                seen_splats.add(newest)
+                make_splat(run_dir, ply_map[newest], newest, log)
+
         for ev in sorted(evals):
             if ev in seen_evals:
                 continue
@@ -143,7 +188,6 @@ def main() -> int:
         time.sleep(1.0)
 
     code = proc.wait()
-    log.close()
     elapsed = time.time() - started
     if stopped:
         code = -2
@@ -152,6 +196,14 @@ def main() -> int:
         shots = sorted((run_dir / ("eval_%d" % ev)).glob("*.png"))
         if shots:
             push_preview(run_dir, ev, shots[0])
+    ply_map = {}
+    for p in run_dir.glob("export_*.ply"):
+        s = parse_step(p.stem, "export")
+        if s:
+            ply_map[s] = p
+    if ply_map:
+        make_splat(run_dir, ply_map[max(ply_map)], max(ply_map), log)
+    log.close()
     final = snapshot(state, step=(args.iters if code == 0 else step), total=args.iters,
                      elapsed=elapsed, psnr=None, history=[],
                      last_line="Brush 结束（%s）" % state, exit_code=code, **base)
