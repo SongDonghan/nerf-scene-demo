@@ -53,6 +53,8 @@
     --model data\ext\mipnerf360\bonsai\sparse\0 --out data\ns\360_bonsai
 ~~~
 
+镜像站里 `room` 的 `sparse/0` 是空的（没带 COLMAP 模型），所以这个场景没落地；其余八个 Mip-NeRF 360 场景都在。
+
 控制台会自动把 `data/**/transforms.json` 与 `data/**/transforms_train.json` 都列进「数据集」下拉；Blender 那种只有 `transforms_train.json` 的目录会走 `blender-data` 解析器（`scripts\ns-gui.py` 按文件名自动判断，无需手选）。
 
 > 为什么不用 `ns-process-data images --skip-colmap`：它第一步就 `check_colmap_installed`（跑 `colmap -h`），本机没装 COLMAP 会直接 `sys.exit(1)`。`scripts/colmap-to-ns.py` 直接调 `nerfstudio.process_data.colmap_utils.colmap_to_json`，不需要 COLMAP 可执行文件。
