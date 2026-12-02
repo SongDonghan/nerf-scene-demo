@@ -6,6 +6,10 @@
 
   var META = "/results/pointcloud_scene/meta.json";
   var STRIDE = 20;
+
+  /* 一个 canvas 一个实例：评测区的点云与「实时」区块的点云各用各的 WebGL 上下文，
+     互不抢 canvas，也就不用跳页签。 */
+  function createViewer(canvasId) {
   var S = {
     meta: null,
     mode: "pred",
@@ -119,7 +123,7 @@
   }
 
   function initGL() {
-    canvas = $("pcCanvas");
+    canvas = $(canvasId);
     if (!canvas) return false;
     gl = canvas.getContext("webgl", { antialias: false, alpha: false, preserveDrawingBuffer: true });
     if (!gl) return false;
@@ -327,7 +331,7 @@
     window.addEventListener("resize", function () { S.dirty = true; want(); });
   }
 
-  window.PC = {
+  return {
     load: load,
     loadFrom: loadFrom,
     show: show,
@@ -338,4 +342,8 @@
       return { pred: clouds.pred ? clouds.pred.count : 0, gt: clouds.gt ? clouds.gt.count : 0, maxErr: S.meta ? S.meta.max_err : 0 };
     }
   };
+  }
+
+  window.PC = createViewer("pcCanvas");
+  window.LPC = createViewer("livePcCanvas");
 })();

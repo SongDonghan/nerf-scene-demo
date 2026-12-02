@@ -838,6 +838,8 @@
     var pcon = EV.tab === "pointcloud" && window.PC && PC.has();
     $("evalChart").hidden = !!pcon;
     $("pcCtl").hidden = !pcon;
+    /* 画布本体只在点云页签出现：两个查看器各管各的 canvas，谁都不许抢 */
+    if (window.PC) PC.show(!!pcon);
     drawEvalChart();
     renderEvalSide();
     Array.prototype.forEach.call($("evalTabs").children, function (b) {
@@ -896,6 +898,7 @@
 
   /* ---- 实时：与评测平级的一整块，每个 checkpoint 一张跨视角图 + 一张几何图 */
   var LIVE = { idx: null, view: "view", _sig: null, _n: -1 };
+  var LPC_STATE = { step: null, mode: "both", busy: false };
 
   function livePoints() { return (EV.live && EV.live.points) || []; }
 
@@ -959,16 +962,36 @@
     var i = liveStep();
     var p = pts[i];
     var hasGeo = !!p.geo;
-    var mode = LIVE.view === "geo" && hasGeo ? "geo" : "view";
+    var wantCloud = LIVE.view === "cloud";
+    var mode = wantCloud ? "cloud" : (LIVE.view === "geo" && hasGeo ? "geo" : "view");
+    var pcCanvas = $("livePcCanvas");
     shot.classList.toggle("wide", mode === "view");
     $("liveRange").max = String(pts.length - 1);
     $("liveRange").value = String(i);
-    if (p.view) {
-      img.onload = function () { img.classList.add("on"); };
-      img.src = "/preview?run=" + encodeURIComponent(EV.live.run || "") +
-        "&f=" + encodeURIComponent(mode === "geo" ? p.geo : p.view) + "&v=" + p.step + mode;
-    } else {
+    $("livePcCtl").hidden = !wantCloud;
+    if (wantCloud) {
       img.classList.remove("on");
+      var empty = $("liveCloudEmpty");
+      if (p.cloud) {
+        empty.hidden = true;
+        pcCanvas.hidden = false;
+        loadLiveCloud(p);
+      } else {
+        pcCanvas.hidden = true;
+        empty.hidden = false;
+        empty.textContent = "这一步没有点云";
+      }
+    } else {
+      if (window.LPC) LPC.show(false);
+      pcCanvas.hidden = true;
+      $("liveCloudEmpty").hidden = true;
+      if (p.view) {
+        img.onload = function () { img.classList.add("on"); };
+        img.src = "/preview?run=" + encodeURIComponent(EV.live.run || "") +
+          "&f=" + encodeURIComponent(mode === "geo" ? p.geo : p.view) + "&v=" + p.step + mode;
+      } else {
+        img.classList.remove("on");
+      }
     }
     meta.textContent = "共 " + pts.length + " 个检查点";
     figs.appendChild(evalFig("PSNR", num(p.psnr, 2) + " dB"));
@@ -1015,34 +1038,44 @@
   Array.prototype.forEach.call($("liveCtl").children, function (b) {
     b.onclick = function () {
       var mode = b.dataset.lv;
-      if (mode === "cloud") return openLiveCloud();
       LIVE.view = mode;
+      if (mode === "cloud" && !LPC_STATE.mode) LPC_STATE.mode = "both";
       renderLive();
     };
   });
 
-  /* 把这个 checkpoint 的点云塞进 WebGL 查看器，再切到评测区的点云页签 */
-  function openLiveCloud() {
-    var pts = livePoints();
-    var p = pts[liveStep()];
-    if (!p || !p.cloud || !window.PC) return;
+  /* 「实时」区块里的点云：就地画在 livePcCanvas 上，不跳到评测页签。
+     每个 checkpoint 各有一份 40k 点的 .bin，只有步数变化时才重新下载。 */
+  function loadLiveCloud(p) {
+    if (!window.LPC || !p.cloud) return;
+    if (LPC_STATE.step === p.step) { LPC.show(true); return; }
     var c = p.cloud;
     var base = "/preview?run=" + encodeURIComponent(EV.live.run || "") + "&f=";
-    PC.loadFrom({
+    LPC_STATE.step = p.step;
+    LPC_STATE.busy = true;
+    LPC.loadFrom({
       center: c.center, radius: c.radius, maxErr: c.maxErr,
       pred: { url: base + encodeURIComponent(c.pred.file) + "&v=" + c.pred.bytes, bytes: c.pred.bytes },
       gt: c.gt ? { url: base + encodeURIComponent(c.gt.file), bytes: c.gt.bytes } : null,
       trim: 0, scale: 1.8
     }).then(function (m) {
-      if (!m) return toast("点云还没导出");
-      EV.pcLive = { step: p.step, acc: p.pc_acc, med: p.pc_med, pred: c.pred.count, gt: c.gt ? c.gt.count : 0 };
-      EV.pcMode = "both";
-      if (window.PC) PC.setMode("both");
-      EV.tab = "pointcloud";
-      renderEval();
-      $("eval").scrollIntoView({ behavior: REDUCE ? "auto" : "smooth", block: "start" });
+      LPC_STATE.busy = false;
+      if (!m) { LPC_STATE.step = null; return; }
+      LPC.setMode(LPC_STATE.mode);
+      LPC.show(true);
     });
   }
+
+  Array.prototype.forEach.call($("livePcCtl").children, function (b) {
+    b.onclick = function () {
+      LPC_STATE.mode = b.dataset.lp;
+      if (window.LPC) LPC.setMode(LPC_STATE.mode);
+      Array.prototype.forEach.call($("livePcCtl").children, function (o) {
+        o.classList.toggle("is-on", o === b);
+        o.setAttribute("aria-pressed", o === b ? "true" : "false");
+      });
+    };
+  });
   Array.prototype.forEach.call($("pcCtl").children, function (b) {
     b.onclick = function () {
       EV.pcMode = b.dataset.pc;
