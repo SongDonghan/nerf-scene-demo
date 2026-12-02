@@ -1323,6 +1323,9 @@ input[type="number"] {
 }
 select option { background: var(--option-bg); color: var(--ink); }
 
+/* 让原生控件（复选框、滚动条、日期面板）跟随深色主题，避免白底方块 */
+:root { color-scheme: dark; }
+
 /* 数字输入框的原生上下箭头在深色玻璃上会露出白底方块，去掉外观，仍可用键盘上下键步进 */
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input[type="number"]::-webkit-outer-spin-button,

@@ -530,7 +530,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 6. **预览帧的相对路径**：`index.json` 里存 `frames/xxx.png` 而不是裸文件名，否则前端拼 `?f=xxx.png` 会 404；同一 checkpoint 被重复写入时按 step 去重，胶片条才不会出现重复帧。
 7. **大图只认第一帧**：`updatePreview` 原条件是 `state.selStep === null || state.selStep === last.step`，第一帧就把 `selStep` 钉死，之后永远停在那一帧。改成显式 `follow` 标志（默认 true、点缩略图置 false、换实验时重置），大图才会跟着训练长大。
 
-**视觉重构（2026-12-02）踩的 10 个 CSS 坑**
+**视觉重构（2026-12-02）踩的 11 个 CSS 坑**
 
 1. **`hidden` 属性挡不住 `display` 规则**：页签工具条是 `#liveCtl[hidden]`，但 `.pcctl` 自己写了 `display: grid`，作者样式优先级高于 UA 的 `[hidden] { display: none }`，于是「隐藏」的按钮一直露在图表下方。修法：全局加 `[hidden] { display: none !important; }`（放在 reset 之后第一行）。
 2. **flex 滚动容器会把子卡片压扁**：`.main` 是 `overflow-y: auto; display: flex; flex-direction: column`，子项默认 `flex-shrink: 1`，高度被算成剩余空间，日志卡实测只剩 2px。修法：`.main > * { flex: 0 0 auto; }`。
@@ -541,7 +541,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 7. **两条 `top: 0` 的 sticky 会被判 FAIL**：`.topbar` 与 `.panel` 都写 `position: sticky; top: 0` 时 sloplint 报「two sticky top:0 elements」，且滚动时表单会盖住顶栏。修法：`.panel { top: 68px; }`（顶栏高度 + 间距）。
 8. **给页签切换做 `height` 过渡会被 sloplint 判 FAIL**（规则 10a「transitioning height」，提示改 animate transform/opacity）。最初写了 `#eval { transition: height 280ms }` 再在 JS 里量前后高度，视觉上确实顺，但 lint 直接红。修法：丢掉高度动画，改用 Web Animations API 只动 `opacity` 与 `translateY(6px)`（`el.animate([...], {duration:240})`），内容在新高度上淡入，看起来同样是「换页」，且不触发重排型规则。
 9. **自绘下拉在读 `offsetTop` 前必须先显示面板**：`open()` 里先 `build()` 再算滚动位置，但那时 `panel.hidden` 还是 `true`，所有 `offsetTop` 都是 0，滚动永远停在顶部、当前项看不见。修法：先 `panel.hidden = false`，再 `active.scrollIntoView({ block: "center" })`（滚动最近的滚动祖先，即面板本身，不会带动页面）。
-10. **原生 `<select>` 的弹出层无法样式化**：给 `<option>` 写任何 CSS 都不生效（Chromium 用系统菜单）。要做「圆角玻璃 + 自有滚动条 + 禁用项说明」，只能自绘：原生 `<select>` 绝对定位、`opacity: 0` 覆盖成「值 + change 事件」的数据源，面板用 `div[role=listbox]` + `li[role=option]` 重建；长选项末尾的「（brush 不可用）」拆成独立 `<em>` 右对齐，正文单行省略号，否则窄侧栏里会折成两行。
+10. **原生控件在深色主题下自带浅色底**：数字输入框的上下箭头是浏览器绘制的白底方块（悬停/聚焦才出现），在深色玻璃输入框右侧格外突兀；复选框、日期面板同样偏浅。修法：`:root { color-scheme: dark; }` 让原生控件跟随深色主题，数字框再 `appearance: textfield` 并隐藏 `::-webkit-inner-spin-button` / `::-webkit-outer-spin-button`（键盘上下键仍可步进）。
+11. **原生 `<select>` 的弹出层无法样式化**：给 `<option>` 写任何 CSS 都不生效（Chromium 用系统菜单）。要做「圆角玻璃 + 自有滚动条 + 禁用项说明」，只能自绘：原生 `<select>` 绝对定位、`opacity: 0` 覆盖成「值 + change 事件」的数据源，面板用 `div[role=listbox]` + `li[role=option]` 重建；长选项末尾的「（brush 不可用）」拆成独立 `<em>` 右对齐，正文单行省略号，否则窄侧栏里会折成两行。
 
 
 **二十四个必须知道的新坑**
