@@ -378,7 +378,7 @@ def main() -> int:
     parser.add_argument("--mode", choices=["path", "orbit", "spiral"], default="path",
                         help="path=沿训练相机序列插值（默认，扫掠式采集用这个）；orbit=绕场景中心一圈；spiral=nerfstudio 原版")
     parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--seconds", type=float, default=0.0,
+    parser.add_argument("--seconds", type=float, default=10.0,
                         help="视频时长（秒）；>0 时用 seconds*fps 覆盖 --num-frames。"
                              "一圈的角度固定，时长决定镜头速度：想慢就加时长，不要硬加帧数")
     parser.add_argument("--keep-frames", action="store_true")

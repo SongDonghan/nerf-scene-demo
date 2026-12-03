@@ -1516,7 +1516,7 @@
   };
 
   $("btnVideo").onclick = function () {
-    post("/api/render_video", { frames: 240 }).then(function (r) {
+    post("/api/render_video", { seconds: 10 }).then(function (r) {
       toast(r.error || "开始渲染视频");
     }).catch(function (e) { toast(e.message); });
   };

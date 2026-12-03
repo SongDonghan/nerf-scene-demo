@@ -644,6 +644,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 修法（第二版）：新增 `choose_up(normal, torch)`——法线与 Z 夹角 ≤25° 就返回世界 Z，否则才退回轨道法线；`make_path` 里位置与 `look_at_pose` 的 up 全用这同一个 up，相机再俯拍，画面里的地平线也不转。同时加 `--seconds`（`steps = seconds*fps`）：一圈角度固定，**时长决定镜头速度**，第一版 90 帧跑完 360° 只有 3 s，偏快。
     - 覆盖角度判定也有坑：`atan2` 回到 -180..180，首尾直接相减会得到 359.6° 这种「看着绕满」的假象（第一版反而把满圈误判成缺口、打印「这一圈绕不满」）。要先用 `np.unwrap` 展开方位角，再看跨度 `span ≥ 315°` 才算闭合环。
     - 实测（6 s / 180 帧）：`按方位角排序 173 台相机：覆盖 359.6°，相邻最大间隔 15.4°`、`up = 世界 Z (0,0,1)（相机平面法线与世界 Z 相差 0.8°）`、`匀速绕行 180 帧：每帧 2.01°、半径 0.80~0.94 m、高度起伏 0.16 m`；抽 0/60/120/179 四帧，地平线水平、花坛匀速转。
+    - 默认值：`--seconds` 默认 `10.0`（360°/10 s = 36°/s，原先 240 帧 8 s 的 45°/s 偏快），GUI 的「渲染视频」按钮发 `{seconds: 10}`，不再按帧数硬编码。
 32. **GUI 里「viewer 打不开」不是 viewer 坏了，是没人告诉你端口**（2026-12-03）:
     - 根因：`do_viewer` 原本直接 `subprocess.Popen` 起 `ns-viewer.exe` 就返回，viser 自己挑随机端口（日志里出现过 `0.0.0.0:49164`），浏览器也没人开，用户点完什么都看不到。
     - 修法：`free_port()` 在 7007–7026 里找一个能 bind 的端口，`--viewer.websocket-port <port>` 钉死它；后台线程每 0.5 s 用 `socket.create_connection` 探测端口，只把结果写进 `viewer.log`，接口立刻返回 `{ok, url, kind:"viewer", port, ready:false}`。

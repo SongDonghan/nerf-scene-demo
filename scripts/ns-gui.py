@@ -791,9 +791,10 @@ class Handler(BaseHTTPRequestHandler):
             return {"error": "找不到 config.yml（训练还没写出配置？）"}
         out = ROOT / "renders" / (str(exp) + "_orbit.mp4")
         log = rd / "render_video.log"
-        frames = int(body.get("frames") or 240)
+        # 一圈的角度固定，时长决定镜头速度：默认 10 s（36°/s），原来 240 帧只有 8 s、偏快
+        seconds = float(body.get("seconds") or 10.0)
         proc = spawn([PY, ROOT / "scripts" / "ns-video.py", "--load-config", cfg,
-                      "--output-path", out, "--num-frames", str(frames), "--turns", "1"],
+                      "--output-path", out, "--seconds", str(seconds), "--turns", "1"],
                      log=log)
         JOB.update(proc=proc, name="渲染环绕视频 → " + out.name, log=log, tail=[])
         threading.Thread(target=self._tail_job, args=(log,), daemon=True).start()
