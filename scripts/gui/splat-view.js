@@ -269,6 +269,7 @@
       var span = maxD - minD || 1e-6, scale = (BINS - 1) / span;
       hist.fill(0);
       for (i = 0; i < n; i++) {
+        // depth 是沿视线的距离（越大越远）；远处的先进桶、先画，近处的后画盖上去
         var k = ((maxD - depth[i]) * scale) | 0;
         if (k < 0) k = 0; else if (k >= BINS) k = BINS - 1;
         bucket[i] = k;

@@ -245,6 +245,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![实时区块里 Brush 的高斯云：按导出步数切换，40 万点，可原地拖拽](docs/images/gui-live-splat-2026-12-03.png)
 
+- **splatfacto 训练完也能走进去**（2026-12-03）：同一套 `splat-view.js` 也吃 nerfstudio 的 splatfacto——`scripts/nsplat.py` 从 checkpoint 的 `model.gauss_params` 直接读 3D 高斯，压成同样的 32 字节/点，所以「实时」区块与 `/splat?run=` 对 splatfacto 与 Brush 是同一份代码（人物、显示器、窗子都能看清，不再是一团灰雾）。**高斯原样留在 nerfstudio 的模型空间导出，不搬回数据集坐标**：那个自动定向的旋转试了 6 种组合都对不上（见 DEVELOPMENT 坑 36），取景框改成用「跟它同一空间的训练相机」现算——center = 训练相机中心均值，radius = 中位环半径 ×1.25，up = 相机中心平面的法线；meta 里 `space: "model"` 标记这一点。
+
 - **Brush 的 viewer / 环绕视频**：Brush 只吐 export_&lt;step&gt;.ply，没有 config.yml，所以 ns-viewer 与 ns-video.py 那套读 load_config 的链路都用不了。为此加了两条独立通道，都直接吃 PLY：
   - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))，并保留 scale 三轴与四元数（查看器要靠它们算各向异性协方差）；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外、以及 6 倍相机环半径以外的浮空长尾，再压成 **32 字节/点**的 splat.bin + meta.json（xyz f32×3 / scale f32×3 / quat int8×4 / rgb u8×3 / opacity u8；meta 里 `fmt:3` 标布局版本，`center`/`radius` 取**相机位**的均值与中位环半径 ×1.25，没有 transforms.json 才退回点云分位数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
   - scripts/gui/splat-view.js + splat.html + splat.js：WebGL2 高斯泼溅查看器——属性走 4 张 RGBA32F/RGBA8 纹理（位置+不透明度 / scale / 四元数 / 颜色）+ 1 张 R32I 排序纹理，顶点着色器用 `gl_InstanceID` 取高斯、算 2D 椭圆（雅可比 + 特征分解），片段阶段 `exp(-4.5 r²)` 加权、`SRC_ALPHA/ONE_MINUS_SRC_ALPHA` 远→近混合；排序是 CPU 计数排序（768 桶）。相机有「漫游 / 轨道」两种模式，键盘鼠标手柄操作见上一条；查看器做成工厂 `createSplatViewer(canvasId)`，独立页与「实时」区块各挂一个实例。标题栏直接写 export_30000 · 400,000 个高斯

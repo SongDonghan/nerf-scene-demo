@@ -360,23 +360,28 @@ def splat_steps(run_dir: Path) -> list:
     data = str(st.get("data") or "")
 
     def scan():
-        # 以 PLY 为准遍历：preview/splat 目录被删掉时也要能重新转出来
+        # 两类来源合并：Brush 每导出一版 export_*.ply 就要转一次；
+        # splatfacto 没有 PLY，preview worker 直接写 splat/step_* 目录，照收。
         dirs = {}
         for d in (run_dir / "preview" / "splat").glob("step_*"):
             try:
                 dirs[int(d.name.split("_", 1)[1])] = d
             except ValueError:
                 continue
-        items, stale = [], []
+        plies = {}
         for ply in sorted(run_dir.glob("export_*.ply")):
             try:
-                step = int(ply.stem.split("_", 1)[1])
+                plies[int(ply.stem.split("_", 1)[1])] = ply
             except ValueError:
                 continue
+        items, stale = [], []
+        for step in sorted(set(plies) | set(dirs)):
             d = dirs.get(step)
             binp, metap = (d / "splat.bin", d / "meta.json") if d else (None, None)
             if d is None or not (binp.exists() and metap.exists()):
-                stale.append(step)
+                # 只有 Brush 的 PLY 能现场转；splatfacto 的目录缺了要等下一次预览
+                if step in plies:
+                    stale.append(step)
                 continue
             try:
                 meta = json.loads(metap.read_text(encoding="utf-8"))
@@ -390,7 +395,7 @@ def splat_steps(run_dir: Path) -> list:
                           "bytes": meta["bytes"], "count": meta.get("count"),
                           "center": meta.get("center"), "radius": meta.get("radius"),
                           "up": meta.get("up"),
-                          "title": meta.get("title") or ("export_%05d" % step)})
+                          "title": meta.get("title") or meta.get("source") or ("export_%05d" % step)})
         items.sort(key=lambda it: it["step"])
         return items, sorted(stale, reverse=True)
 

@@ -164,6 +164,8 @@ def main() -> int:
     ap.add_argument("--eval-scale", type=float, default=0.75, help="评测渲染分辨率缩放")
     ap.add_argument("--max-depth", type=float, default=20.0, help="深度误差的有效范围（米）")
     ap.add_argument("--pc-samples", type=int, default=40000, help="点云精度抽多少个高斯")
+    ap.add_argument("--splat-points", type=int, default=200000,
+                    help="每个检查点导出多少个高斯给网页漫游（0=不导）")
     args = ap.parse_args()
 
     mod = load_ns_run()
@@ -492,6 +494,29 @@ def main() -> int:
                 meta = dict(live_cloud_meta)
                 meta["pred"] = {"file": cname, "bytes": len(blob), "count": int(pts.shape[0])}
                 rec["cloud"] = meta
+            # 高斯的「完整参数」版本（不是中心点）：给网页查看器做实例化泼溅，能真的走进去。
+            # 跟点云共用同一个 pipeline 和世界坐标，所以不额外占显存。
+            if args.splat_points > 0:
+                try:
+                    from nsplat import export_step
+                    from brush_splat import frame_from_cameras
+                    # 取景框必须用跟高斯同一空间的训练相机算（高斯原样留在模型空间，
+                    # 不搬回数据集坐标，见 DEVELOPMENT 坑 36）
+                    frame = None
+                    try:
+                        tc = pipeline.datamanager.train_dataset.cameras
+                        c2wn = tc.camera_to_worlds.detach().cpu().numpy().astype(np.float64)
+                        frame = frame_from_cameras(c2wn[:, :3, 3], c2wn[:, :3, 1])
+                    except Exception:
+                        frame = None
+                    ms = export_step(pipeline.model, out_dir, step, data_dir=dm_cfg or None,
+                                     tfr_path=tfr, max_points=args.splat_points,
+                                     frame=frame)
+                    rec["splat"] = {"step": int(step), "count": ms["count"],
+                                    "radius": ms["radius"], "ring": ms.get("ring"),
+                                    "file": "splat/step_%06d/splat.bin" % int(step)}
+                except Exception as exc:
+                    log("step %d 高斯导出失败：%s" % (step, exc))
             with (out_dir / "live.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             log("step %d 实时评测：PSNR %.2f / 低频 %.2f / abs_rel %s / 点云 %s / 出图 %s" % (

@@ -1,4 +1,8 @@
-/* 独立的 Brush 点云页：把 renderer 交给 splat-view.js，这里只管取 meta / 写标题 / 绑定复位。 */
+/* 独立的高斯云页：/splat?run=<run>
+   Brush 和 splatfacto 共用同一个 WebGL2 查看器，区别只在数据从哪来：
+     Brush       /api/splat        最新 export_*.ply 转出来的 bin
+     splatfacto  /api/splat_steps  训练时每个检查点导出的 splat/step_* 目录（取最新一版）
+   所以先问 steps，拿到就用；没有 steps 再退回 Brush 的单文件接口。 */
 (function () {
   "use strict";
 
@@ -12,6 +16,15 @@
     elEmpty.hidden = false;
     elEmpty.textContent = msg;
     elSub.textContent = "没有可显示的模型";
+  }
+
+  function ok(title, count, source, url, meta) {
+    elEmpty.hidden = true;
+    elTitle.textContent = title;
+    elSub.textContent = Number(count || 0).toLocaleString("en-US") + " 个高斯" +
+      (source ? " · " + source : "");
+    view.show(true);
+    return view.load(url, meta || {}).catch(function (e) { fail("加载失败：" + e.message); });
   }
 
   document.getElementById("btnReset").addEventListener("click", function () { view.reset(); });
@@ -32,14 +45,25 @@
     });
   }
 
-  fetch("/api/splat?run=" + encodeURIComponent(RUN))
+  function brush() {
+    fetch("/api/splat?run=" + encodeURIComponent(RUN))
+      .then(function (r) { return r.json(); })
+      .then(function (m) {
+        if (m.error) { fail(m.error); return; }
+        return ok(m.title || "Brush 点云", m.count, m.source,
+          "/api/splat.bin?run=" + encodeURIComponent(RUN), m);
+      })
+      .catch(function (e) { fail("加载失败：" + e.message); });
+  }
+
+  fetch("/api/splat_steps?run=" + encodeURIComponent(RUN))
     .then(function (r) { return r.json(); })
-    .then(function (m) {
-      if (m.error) { fail(m.error); return; }
-      elTitle.textContent = m.title || "Brush 点云";
-      elSub.textContent = (m.count || 0).toLocaleString("en-US") + " 个高斯 · " + (m.source || "");
-      view.show(true);
-      return view.load("/api/splat.bin?run=" + encodeURIComponent(RUN), m);
+    .then(function (d) {
+      var steps = (d && d.steps) || [];
+      if (!steps.length) { brush(); return; }
+      var p = steps[steps.length - 1];
+      return ok(p.title || "第 " + p.step + " 步", p.count, p.title || "",
+        "/preview?run=" + encodeURIComponent(RUN) + "&f=" + encodeURIComponent(p.file) + "&v=" + p.bytes, p);
     })
-    .catch(function (e) { fail("加载失败：" + e.message); });
+    .catch(function () { brush(); });
 })();

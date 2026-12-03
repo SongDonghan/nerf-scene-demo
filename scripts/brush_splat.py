@@ -166,25 +166,60 @@ def camera_up(data_dir: str | Path | None) -> np.ndarray:
     return n
 
 
-def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 400000,
-               seed: int = 0, data_dir: str | Path | None = None) -> dict:
-    splats = filtered(read_ply(ply_path))
-    # Brush 会留大量浮空长尾（360_garden 30k：整云 p90 距离 400+，真花园半径只有 ~11）。
-    # 中心取「高不透明度核」的中位数，只留 2.2 倍核 p85 半径内的点；否则查看器里全是噪点、
-    # 包围球还会膨胀到镜头只能看到一粒灰点。
+def frame_from_cameras(centers, ups) -> dict | None:
+    """从一组相机位姿算查看器要的取景框：中心、环半径、上方向。
+
+    splatfacto 的高斯活在 nerfstudio 的归一化空间里（相机也在这个空间），而
+    transforms.json 是数据集原始坐标——两者差一个自动定向的旋转。与其去逆推那个
+    旋转（试了 6 种组合都对不上，会把整个房间转 90°），不如直接用**跟高斯同一空间的
+    相机**来当取景框：自洽、跟数据集格式无关。
+    """
+    P = np.asarray(centers, dtype=np.float64)
+    U = np.asarray(ups, dtype=np.float64)
+    if len(P) < 8:
+        return None
+    center = P.mean(axis=0)
+    d = np.linalg.norm(P - center, axis=1)
+    rel = P - center
+    _, vecs = np.linalg.eigh(rel.T @ rel)
+    n = vecs[:, 0]
+    n /= max(float(np.linalg.norm(n)), 1e-9)
+    if float(np.dot(n, U.mean(axis=0))) < 0:
+        n = -n
+    return {"center": center, "radius": float(np.median(d)), "up": n, "n": int(len(P))}
+
+
+def crop_tail(splats: dict, data_dir: str | Path | None = None, cam: dict | None = None,
+              cam_crop: bool = True) -> dict:
+    """裁掉浮空长尾（Brush / splatfacto 都有）。
+
+    整云 p90 距离常常是真实场景的几十倍（360_garden 30k：整云 p90 400+，真花园半径 ~11）。
+    中心取「高不透明度核」的中位数，只留 2.2 倍核 p85 半径内的点；有相机位姿时再按
+    「相机环半径 ×6」裁一次，否则查看器里全是噪点。
+    """
     core = splats["opacity"] > 0.3
     center0 = np.median(splats["xyz"][core] if core.sum() > 100 else splats["xyz"], axis=0)
     d0 = np.linalg.norm(splats["xyz"] - center0, axis=1)
     ref = core if core.sum() > 100 else np.ones(len(d0), bool)
     keep = d0 <= max(float(np.percentile(d0[ref], 85)) * 2.2, 1e-6)
-    # 有相机位姿时再按「相机环半径」裁一次尾巴：6 倍环半径外的只会是浮空噪点
-    cam = camera_frame(data_dir)
-    if cam is not None:
+    # 有相机位姿时再按「相机环半径」裁一次尾巴：6 倍环半径外的只会是浮空噪点。
+    # 但这条规则只对 Brush 成立（相机在场景外围）。splatfacto 的模型空间里相机是绕着
+    # 物体走的，房间/背景本来就伸得比相机环远得多（person2：相机环 0.74，点云 p50 3.2），
+    # 按环半径裁会砍掉 40% 的点、画面到处是洞 —— 那边传 cam_crop=False。
+    cam = cam or camera_frame(data_dir)
+    if cam is not None and cam_crop:
         keep &= np.linalg.norm(splats["xyz"] - cam["center"], axis=1) <= cam["radius"] * 6.0
     if keep.sum() >= 512:
         splats = {k: (v[keep] if isinstance(v, np.ndarray) and len(v) == splats["count"] else v)
                   for k, v in splats.items()}
         splats["count"] = int(keep.sum())
+    return splats
+
+
+def pack_splats(splats: dict, out_dir: str | Path, max_points: int = 400000,
+                seed: int = 0, data_dir: str | Path | None = None,
+                source: str = "", frame: dict | None = None) -> dict:
+    """把已经裁好尾巴的 splats 写成 32 字节/点的 splat.bin + meta.json。"""
     n = splats["count"]
     idx = np.arange(n)
     if n > max_points:
@@ -209,8 +244,8 @@ def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 4000
     (out / "splat.bin").write_bytes(buf.tobytes())
     center = np.median(xyz, axis=0)
     dist = np.linalg.norm(xyz - center, axis=1)
-    up = camera_up(data_dir)
-    cam = camera_frame(data_dir)
+    up = frame["up"] if frame else camera_up(data_dir)
+    cam = frame or camera_frame(data_dir)
     # 包围球优先用相机位（尺度真实、镜头不会退太远）；没有 transforms.json 才退回点云分位数
     view_center = cam["center"] if cam else center
     view_radius = (cam["radius"] * 1.25) if cam else float(np.percentile(dist, 90) * 1.2 + 1e-3)
@@ -218,7 +253,7 @@ def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 4000
         "count": int(n),
         "fmt": FMT,
         "up": [round(float(v), 4) for v in up],
-        "source": Path(ply_path).name,
+        "source": source,
         "center": [round(float(v), 4) for v in view_center],
         "radius": round(float(view_radius), 4),
         "cameras": int(cam["n"]) if cam else 0,
@@ -231,6 +266,12 @@ def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 4000
     }
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     return meta
+
+
+def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 400000,
+               seed: int = 0, data_dir: str | Path | None = None) -> dict:
+    splats = crop_tail(filtered(read_ply(ply_path)), data_dir)
+    return pack_splats(splats, out_dir, max_points, seed, data_dir, Path(ply_path).name)
 
 
 def main() -> int:

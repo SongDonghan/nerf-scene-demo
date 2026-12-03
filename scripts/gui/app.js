@@ -1032,7 +1032,7 @@
   var LPC_STATE = { step: null, mode: "both", busy: false };
   /* Brush 没有 live.jsonl，训练期间能拿到的只有 export_*.ply 转出来的高斯云；
      所以「实时」区块对 brush 走另一条数据源 /api/splat_steps。 */
-  var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "" };
+  var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "", autoRun: "" };
   var SVIEW = window.createSplatViewer ? window.createSplatViewer("liveSplatCanvas") : null;
   /* 高斯漫游控件：只有 brush 的「实时」区块（splatmode）才出现 */
   var SPLAT_CTL = $("liveSplatCtl");
@@ -1091,7 +1091,11 @@
     drawLive(ctx, w, h, P === undefined ? 1 : P);
   }
 
-  function liveSplatMode() { return !livePoints().length && SPL.steps.length > 0; }
+  /* 有高斯导出就默认摆在「漫游」页签：Brush 没有实时评测，splatfacto 有图有点云，
+     但真正能走进去的只有高斯；用户点「点云 / 跨视角 / 几何」再切回去。 */
+  function liveSplatMode() {
+    return SPL.steps.length > 0 && (LIVE.view === "splat" || !livePoints().length);
+  }
 
   function renderLive() {
     var pts = livePoints();
@@ -1106,12 +1110,17 @@
     figs.innerHTML = "";
     list.innerHTML = "";
     if ($("liveNote")) $("liveNote").hidden = true;
+    if (liveSplatMode()) { renderLiveSplat(); return; }
     if (!pts.length) {
-      if (steps.length) { renderLiveSplat(); return; }
       body.classList.add("bare");
       body.classList.remove("splatmode");
       shot.hidden = true;
       $("liveCtl").hidden = true;
+      $("liveSplatCtl").hidden = true;
+      $("splatHint").hidden = true;
+      $("liveSplatCanvas").hidden = true;
+      $("liveSplatEmpty").hidden = true;
+      if (SVIEW) SVIEW.show(false);
       nav.hidden = true;
       var m = (state.run && state.run.model) || "";
       meta.textContent = (m === "brush" || m === "mininerf") ? m + " 没有实时评测" : "";
@@ -1230,7 +1239,14 @@
     body.classList.add("splatmode");
     shot.hidden = false;
     nav.hidden = false;
-    $("liveCtl").hidden = true;
+    // 有实时评测的 run（splatfacto）也要能看到「漫游」页签，靠 liveCtl 切回图片/点云
+    var hasPts = livePoints().length > 0;
+    $("liveCtl").hidden = !hasPts;
+    Array.prototype.forEach.call($("liveCtl").children, function (b) {
+      var on = b.dataset.lv === LIVE.view;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
     $("livePcCtl").hidden = true;
     img.classList.remove("on");
     img.hidden = true;
@@ -1486,6 +1502,11 @@
       SPL._sig = sig;
       SPL.run = name;
       SPL.steps = steps;
+      // 每次换 run 只自动切一次「漫游」，之后尊重用户点的页签
+      if (steps.length && SPL.autoRun !== name) {
+        SPL.autoRun = name;
+        LIVE.view = "splat";
+      }
       if (SPL.follow) SPL.idx = null;
       else if (SPL.idx !== null) SPL.idx = Math.min(SPL.idx, Math.max(0, steps.length - 1));
       renderLive();

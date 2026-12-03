@@ -679,6 +679,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **镜头取景不能用点云分位数**：person2 的点云 p98 距离 49.8，而真实相机环半径只有 3.49（COLMAP 尺度），包围球一大，镜头退到 55 单位外、每颗高斯投影不足 1 像素，画面就是一层灰雾（看起来像「加载失败」）。`brush_splat.camera_frame()` 改成用 transforms.json 的相机中心定 `center`、相机到中心的中位距离定 `radius=ring*1.25`，并按 `|p-center| <= ring*6` 裁掉浮空长尾。
     - **初始朝向要盯着场景中心**：固定 yaw 在多数 run 里正对云外空处（黑屏），reset() 里按 `pitch = asin(dot(dir,UP))`、`yaw = atan2(dot(dir,e2),dot(dir,e1))` 反算。
     - **椭圆半径与 alpha 阈值决定「看得清」还是「糊成一片」**：`rmax = 0.16*min(w,h)`、半径按 `clamp(3*sqrt(λ),0.6,rmax)`，片段阶段 `alpha<0.010` 直接 discard（阈值 0.004 会让远处高斯叠出灰雾）。
+36. **splatfacto 的高斯搬不回数据集坐标，那就别搬**（2026-12-03，让 splatfacto 也能在页面里漫游）:
+    - 现象：Brush 的查看器接上 splatfacto 后画面是「彩色条纹 + 灰绿雾」，用 GT 视角量 PSNR 只有 12~14 dB，而模型本身训练 PSNR 34.9。
+    - 根因一：`nsplat.py` 的 `dataparser_transforms.json` 只在 `ckpt.parent`（nerfstudio_models/）里找，实际写在**实验目录**（config.yml 旁边），找不到就静默退回单位阵 → 高斯留在归一化空间、相机在原坐标。改成从检查点目录往上最多 4 层找。
+    - 找到变换也不够：nerfstudio 归一化空间与 transforms.json 原坐标之间还差一个 90° 自动定向。实测 ns 相机中心 @ `Rx=[[1,0,0],[0,0,-1],[0,1,0]]` 与 transforms.json 的 120 个帧平移 **120/120 精确匹配（<1e-3）**，identity / Rxᵀ 都是 0/120；但把这个旋转用到高斯上，试了 6 种组合（`.tmp/mapsweep.py`：14.40 / 11.74 / 10.97 / 14.33 / 14.42 / 15.36 dB）全都对不上，渲染出来整个房间被转 90°。**结论：不搬**——高斯原样导出（`model_splats(model, np.eye(4), 1.0)`），取景框用 `pipeline.datamanager.train_dataset.cameras` 的 `c2w[:, :3, 3]`（center）与 `c2w[:, :3, 1]`（up）算（`brush_splat.frame_from_cameras()`），meta 写 `space: "model"`。
+    - 验证手法：用原始模型高斯（means / exp(scales) / quats / sigmoid(opacities) / colors）+ gsplat 光栅化，以 datamanager 相机渲染（OpenGL c2w 把第 1、2 列乘 -1 再求逆）与 nerfstudio `get_outputs_for_camera` 对比 **29.43 dB** 说明调用与数据都对；导出成 bin 后再解码对比原始模型渲染 **43.55 dB**（量化 + 250k 采样 + 轻裁的代价）。低于 ~30 dB 就是坐标换算错了，不用看画面。
+    - 坑中坑：**`crop_tail` 的「相机环半径 ×6」只适用于 Brush**。Brush 的相机在场景外围；splatfacto 模型空间里相机是绕着物体走的，房间本来伸得比相机环远（person2：环 0.74，点云到中心距离 p50 3.2、p99 25），按环半径裁会砍掉 40% 的点、画面到处是洞（实测裁完只剩 159,684 点、18.6 dB）。所以 `crop_tail(..., cam_crop=False)`，只留「不透明度核的 p85 × 2.2」那条软裁剪（97% 的点都留着，79 dB）。
+    - 两个小坑：① `pack_splats` 内部已经把 meta.json 落盘，`export_step` 之后追加的 `step`/`space` 必须再写一次文件，否则磁盘上没有这两个键；② 四元数是 int8 存的两个补码，Python 侧读 bin 要 `view(np.int8)`（用 uint8 直接除 127 会把 -127 读成 +1.016，验证脚本会莫名其妙掉到 25 dB），前端 `(u8<<24)>>24` 本来就是对的。
+    - 结论：`/splat?run=<splatfacto run>` 与「实时」区块里的人物/显示器/窗子都清晰，速度胶囊按 `radius*0.6` 出 55 cm/s，轨道模式可绕场景转。
     - **`fmt` 版本号必须跟着格式走**：`brush_splat.FMT` 与 `ns-gui.py` 的两处判据要同步（2→3），否则旧 24 字节/点的 bin 被当新格式读，画面是彩色噪点；`splat_steps()` 的扫描也要以 PLY 为准（先列 `export_*.ply` 再查对应目录），否则删掉 `preview/splat` 后永远判成「不需要重转」。
 
 **实测记录（2026-11-28）**
