@@ -122,6 +122,18 @@
     $("btnStop").disabled = !busy;
     $("btnStart").disabled = busy;
 
+    // 常驻运行条（分区外）：切到评测/漫游也看得到进度与 PSNR
+    if ($("rsName")) {
+      $("rsName").textContent = run ? (run.experiment || "—") : "空闲";
+      $("rsFill").style.transform = "scaleX(" + (pct / 100).toFixed(4) + ")";
+      $("rsPct").textContent = pct.toFixed(1) + "%";
+      $("rsPsnr").textContent = "PSNR " + (run && run.psnr !== null && run.psnr !== undefined ? Number(run.psnr).toFixed(2) : "n/a");
+      $("rsStep").textContent = $("stepText").textContent;
+      $("rsEta").textContent = busy
+        ? "剩 " + (run && run.eta_s !== null && run.eta_s !== undefined ? fmtTime(run.eta_s) : "--:--")
+        : (STATE_TEXT[st] || st);
+    }
+
     if ($("sideExp")) $("sideExp").textContent = (run && run.experiment) || "暂无实验";
     if ($("runCount")) $("runCount").textContent = run ? (run.step || 0) + " 步" : "—";
     if ($("alertText")) {
@@ -1034,6 +1046,18 @@
      所以「实时」区块对 brush 走另一条数据源 /api/splat_steps。 */
   var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "", autoRun: "" };
   var SVIEW = window.createSplatViewer ? window.createSplatViewer("liveSplatCanvas") : null;
+
+  /* 漫游页签默认是 display:none，画布在里面初始化时只有 0×0：不切回来就别跑 rAF，
+     切回来这一下要按新尺寸重算并重新起帧循环（否则回来是一片黑，得手动改窗口大小才醒）。 */
+  function roamOn() {
+    return !window.Panes || window.Panes.current() === "roam";
+  }
+  if (window.Panes) {
+    window.Panes.onShow("roam", function () {
+      if (SVIEW) SVIEW.show(true);
+      renderLive();
+    });
+  }
   /* 高斯漫游控件：只有 brush 的「实时」区块（splatmode）才出现 */
   var SPLAT_CTL = $("liveSplatCtl");
   function syncSplatCtl() {
@@ -1269,8 +1293,8 @@
         SPL._loaded = p.step;
         var url = "/preview?run=" + encodeURIComponent(SPL.run) + "&f=" +
           encodeURIComponent(p.file) + "&v=" + p.bytes;
-        SVIEW.load(url, p).then(function () { SVIEW.show(true); }).catch(function () {});
-      } else {
+        SVIEW.load(url, p).then(function () { if (roamOn()) SVIEW.show(true); }).catch(function () {});
+      } else if (roamOn()) {
         SVIEW.show(true);
       }
     } else {

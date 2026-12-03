@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>nerf-scene-demo 训练控制台</title>
 <meta name="description" content="在本地浏览器里启动、监控并回看 nerf-scene-demo 的 3D 重建训练。" />
-<link rel="stylesheet" href="/style.css?v=54" />
+<link rel="stylesheet" href="/style.css?v=58" />
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -16,14 +16,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.5 7v10L12 21.4 3.5 17V7z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
       <span>nerf-scene-demo</span>
     </a>
-    <nav class="topnav" aria-label="页面区块">
-      <a href="#hero">概览</a>
-      <a href="#train">预览</a>
-      <a href="#logCard">日志</a>
-      <a href="#live">实时</a>
-      <a href="#eval">评测</a>
-      <a href="/ff">单图</a>
-      <a href="/pick">少图</a>
+    <nav class="topnav" aria-label="工作台分区" role="tablist">
+      <a href="#run" data-ptab="run" role="tab" class="is-on" aria-selected="true" aria-current="page">运行</a>
+      <a href="#roam" data-ptab="roam" role="tab" aria-selected="false">漫游</a>
+      <a href="#eval" data-ptab="eval" role="tab" aria-selected="false">评测</a>
+      <a href="#new" data-ptab="new" role="tab" aria-selected="false">新建</a>
     </nav>
     <div class="topright">
       <span class="chip"><em class="num" id="dsCount">--</em> 数据集</span>
@@ -40,9 +37,20 @@
 
   <main class="main" id="top">
 
+    <div class="runstrip" id="runStrip" aria-label="当前运行摘要">
+      <span class="rs-name" id="rsName">空闲</span>
+      <span class="rs-rail" aria-hidden="true"><i id="rsFill"></i></span>
+      <span class="num rs-pct" id="rsPct">0.0%</span>
+      <span class="num rs-psnr" id="rsPsnr">PSNR</span>
+      <span class="num rs-step" id="rsStep">0 / 0</span>
+      <span class="rs-eta" id="rsEta">空闲</span>
+    </div>
+
     <header class="head">
       <h1>训练工作台</h1>
     </header>
+
+    <div class="pane is-on" data-pane="run" id="pane-run">
 
     <section class="hero card" id="hero" aria-label="运行摘要">
       <div class="herogrid">
@@ -94,7 +102,112 @@
       <pre id="log"></pre>
     </section>
 
-      <aside class="panel card" aria-label="训练设置">
+
+    </div>
+
+    </div>
+
+    <div class="pane" data-pane="roam" id="pane-roam">
+    <section class="eval card livecard" id="live" aria-label="实时">
+      <div class="evalhead">
+        <h2>实时</h2>
+        <span class="evalmeta num" id="liveMeta"></span>
+      </div>
+      <div class="evalbody" id="liveBody">
+        <div class="evalchart"><canvas id="liveChart"></canvas></div>
+        <aside class="evalside">
+          <div class="evalshot" id="liveShot">
+            <img id="liveImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
+            <canvas id="livePcCanvas" hidden></canvas>
+            <canvas id="liveSplatCanvas" hidden></canvas>
+            <p class="efill" id="liveCloudEmpty" hidden></p>
+            <p class="efill" id="liveSplatEmpty" hidden></p>
+            <div class="splatctl" id="liveSplatCtl" hidden>
+              <button class="btn is-on" type="button" data-sm="fly">漫游</button>
+              <button class="btn" type="button" data-sm="orbit">轨道</button>
+              <span class="splatspd num" id="splatSpeed"></span>
+            </div>
+            <p class="splathint" id="splatHint" hidden>鼠标拖动看四周；W/A/S/D 平移，Q/E 升降，Shift 加速，滚轮调速，F 复位</p>
+          </div>
+          <div class="pcctl" id="liveCtl" hidden>
+            <button class="btn" type="button" data-lv="splat">漫游</button>
+            <button class="btn is-on" type="button" data-lv="view">跨视角</button>
+            <button class="btn" type="button" data-lv="geo">几何</button>
+            <button class="btn" type="button" data-lv="cloud">点云</button>
+          </div>
+          <div class="pcctl" id="livePcCtl" hidden>
+            <button class="btn is-on" type="button" data-lp="both">叠合</button>
+            <button class="btn" type="button" data-lp="pred">预测</button>
+            <button class="btn" type="button" data-lp="gt">真值</button>
+            <button class="btn" type="button" data-lp="err">误差</button>
+          </div>
+          <dl class="evalfigs" id="liveFigs"></dl>
+          <ul class="evallist" id="liveList"></ul>
+          <p class="evalnote" id="liveNote" hidden></p>
+          <div class="evalnav" id="liveNav">
+            <button class="btn" id="livePrev" type="button">上一个</button>
+            <input id="liveRange" type="range" min="0" max="0" value="0" />
+            <button class="btn" id="liveNext" type="button">下一个</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    </div>
+
+    <div class="pane" data-pane="eval" id="pane-eval">
+    <section class="eval card" id="eval" aria-label="评测">
+      <div class="evalhead">
+        <h2>评测</h2>
+        <div class="tabs" role="tablist" id="evalTabs">
+          <button class="tab is-on" type="button" role="tab" aria-selected="true" data-tab="cross">跨视角</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="spectral">频谱</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="geometry">几何</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pointcloud">点云</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="compare">对比</button>
+        </div>
+        <span class="evalmeta num" id="evalMeta"></span>
+      </div>
+      <div class="evalbody" id="evalBody">
+        <div class="evalchart"><canvas id="evalChart"></canvas><canvas id="pcCanvas" hidden></canvas></div>
+        <aside class="evalside">
+          <div class="evalshot" id="evalShot">
+            <img id="evalImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
+            <div class="efill" id="evalEmpty" hidden></div>
+          </div>
+          <div class="pcctl" id="pcCtl" hidden>
+            <button class="btn is-on" type="button" data-pc="pred">预测</button>
+            <button class="btn" type="button" data-pc="gt">真值</button>
+            <button class="btn" type="button" data-pc="both">叠合</button>
+            <button class="btn" type="button" data-pc="err">误差</button>
+          </div>
+          <dl class="evalfigs" id="evalFigs"></dl>
+          <ul class="evallist" id="evalList"></ul>
+          <p class="evalnote" id="evalNote" hidden></p>
+          <div class="evalnav" id="evalNav">
+            <button class="btn" id="evalPrev" type="button">上一个</button>
+            <input id="evalRange" type="range" min="0" max="0" value="0" />
+            <button class="btn" id="evalNext" type="button">下一个</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    </div>
+
+    <div class="pane" data-pane="new" id="pane-new">
+      <section class="card" aria-label="新建">
+        <div class="evalhead">
+          <h2>新建</h2>
+          <span class="evalmeta" id="newMeta">选数据来源 → 起任务</span>
+        </div>
+        <div class="seg" role="tablist" aria-label="数据来源">
+          <button class="tab is-on" type="button" data-seg="data" role="tab" aria-selected="true">已有数据集</button>
+          <button class="tab" type="button" data-seg="single" role="tab" aria-selected="false">单图</button>
+          <button class="tab" type="button" data-seg="few" role="tab" aria-selected="false">少图</button>
+        </div>
+        <div class="segbody" data-segbody="data">
+      <aside class="panel" aria-label="训练设置">
         <form class="form" onsubmit="return false">
           <p class="grouplabel">数据</p>
           <div class="field">
@@ -148,95 +261,23 @@
           <pre id="jobLog"></pre>
         </div>
       </aside>
-    </div>
-
-    <section class="eval card livecard" id="live" aria-label="实时">
-      <div class="evalhead">
-        <h2>实时</h2>
-        <span class="evalmeta num" id="liveMeta"></span>
-      </div>
-      <div class="evalbody" id="liveBody">
-        <div class="evalchart"><canvas id="liveChart"></canvas></div>
-        <aside class="evalside">
-          <div class="evalshot" id="liveShot">
-            <img id="liveImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
-            <canvas id="livePcCanvas" hidden></canvas>
-            <canvas id="liveSplatCanvas" hidden></canvas>
-            <p class="efill" id="liveCloudEmpty" hidden></p>
-            <p class="efill" id="liveSplatEmpty" hidden></p>
-            <div class="splatctl" id="liveSplatCtl" hidden>
-              <button class="btn is-on" type="button" data-sm="fly">漫游</button>
-              <button class="btn" type="button" data-sm="orbit">轨道</button>
-              <span class="splatspd num" id="splatSpeed"></span>
-            </div>
-            <p class="splathint" id="splatHint" hidden>鼠标拖动看四周；W/A/S/D 平移，Q/E 升降，Shift 加速，滚轮调速，F 复位</p>
-          </div>
-          <div class="pcctl" id="liveCtl" hidden>
-            <button class="btn" type="button" data-lv="splat">漫游</button>
-            <button class="btn is-on" type="button" data-lv="view">跨视角</button>
-            <button class="btn" type="button" data-lv="geo">几何</button>
-            <button class="btn" type="button" data-lv="cloud">点云</button>
-          </div>
-          <div class="pcctl" id="livePcCtl" hidden>
-            <button class="btn is-on" type="button" data-lp="both">叠合</button>
-            <button class="btn" type="button" data-lp="pred">预测</button>
-            <button class="btn" type="button" data-lp="gt">真值</button>
-            <button class="btn" type="button" data-lp="err">误差</button>
-          </div>
-          <dl class="evalfigs" id="liveFigs"></dl>
-          <ul class="evallist" id="liveList"></ul>
-          <p class="evalnote" id="liveNote" hidden></p>
-          <div class="evalnav" id="liveNav">
-            <button class="btn" id="livePrev" type="button">上一个</button>
-            <input id="liveRange" type="range" min="0" max="0" value="0" />
-            <button class="btn" id="liveNext" type="button">下一个</button>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <section class="eval card" id="eval" aria-label="评测">
-      <div class="evalhead">
-        <h2>评测</h2>
-        <div class="tabs" role="tablist" id="evalTabs">
-          <button class="tab is-on" type="button" role="tab" aria-selected="true" data-tab="cross">跨视角</button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="spectral">频谱</button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="geometry">几何</button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pointcloud">点云</button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-tab="compare">对比</button>
         </div>
-        <span class="evalmeta num" id="evalMeta"></span>
-      </div>
-      <div class="evalbody" id="evalBody">
-        <div class="evalchart"><canvas id="evalChart"></canvas><canvas id="pcCanvas" hidden></canvas></div>
-        <aside class="evalside">
-          <div class="evalshot" id="evalShot">
-            <img id="evalImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
-            <div class="efill" id="evalEmpty" hidden></div>
-          </div>
-          <div class="pcctl" id="pcCtl" hidden>
-            <button class="btn is-on" type="button" data-pc="pred">预测</button>
-            <button class="btn" type="button" data-pc="gt">真值</button>
-            <button class="btn" type="button" data-pc="both">叠合</button>
-            <button class="btn" type="button" data-pc="err">误差</button>
-          </div>
-          <dl class="evalfigs" id="evalFigs"></dl>
-          <ul class="evallist" id="evalList"></ul>
-          <p class="evalnote" id="evalNote" hidden></p>
-          <div class="evalnav" id="evalNav">
-            <button class="btn" id="evalPrev" type="button">上一个</button>
-            <input id="evalRange" type="range" min="0" max="0" value="0" />
-            <button class="btn" id="evalNext" type="button">下一个</button>
-          </div>
-        </aside>
-      </div>
-    </section>
+        <div class="segbody" data-segbody="single" hidden>
+          <div data-src="single"></div>
+        </div>
+        <div class="segbody" data-segbody="few" hidden>
+          <div data-src="few"></div>
+        </div>
+      </section>
+    </div>
 
   </main>
 </div>
 
 <script src="/pointcloud.js?v=30"></script>
 <script src="/splat-view.js?v=11"></script>
-<script src="/app.js?v=56"></script>
+<script src="/panes.js?v=1"></script>
+<script src="/source.js?v=3"></script>
+<script src="/app.js?v=57"></script>
 </body>
 </html>

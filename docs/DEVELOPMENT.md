@@ -717,6 +717,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **坑三（删僵尸 run 目录前先杀进程）**：中途手动清理实验时，如果只 `rm -rf outputs/_runs/<那条>` 而不杀 `ns-run.py`/`ns-train`/`ns-preview.py`，GUI 的 watcher 看到 `status.json` 仍是 running 会**重新拉起 preview worker 并把目录重建出来**（表现为「删了又出现」）。顺序反过来：先按命令行里的实验名杀进程，再删目录；否则还要再删一次。
     - 顺带：缩略图别直接 send 原图（120 帧 × 每张几十 KB 会把网格拖慢），`/ds_thumb` 用 PIL 按宽 260 生成 JPEG（quality 82）并缓存到 `.tmp/thumbs/<sha1(路径+宽度+mtime)>.jpg`；造子集仍然走 `views-subset.py --index`，训练复用首页 `do_start`，所以 `all_frames`（选 ≤3 张时自动打开）、`preview_every = max(200, iters/3)` 这些都要在这里显式传。
 
+41. **把单页滚动的控制台拆成四个页签，坏的地方全在「看不见的 DOM」上**（2026-12-03，单图/少图从独立页降级成「新建」里的两种来源）:
+    - **坑一（选了页签却四个分区一起显示）**：`scripts/gui/panes.js` 明明按 `[data-pane]` 切 `hidden`，页面却全部铺开。根因是 `ns-gui.py` 没给 `/panes.js` 加路由，脚本 404、`window.Panes` 是 undefined，点击只改了 `location.hash`。静态文件路由要和服务端白名单一起加（`u.path == "/panes.js"`），否则前端静默降级。
+    - **坑二（隐藏容器里的画布是 0×0）**：`splat-view.js` 按 `canvas.clientWidth` 算分辨率，页签没激活时是 0，rAF 一直空转、切回来一片黑。两处守卫：`renderLiveSplat` 只在 `!Panes || Panes.current() === "roam"` 时 `SVIEW.show(true)`，并在 `Panes.onShow("roam", ...)` 里补一次 `SVIEW.show(true)` + `renderLive()`。同理，少图的 120 张缩略图也改成第一次切到那一段才请求（`source.js` 的 `tryMount` 检查 `closest('.pane').is-on` 与 `.segbody` 的 `hidden`）。
+    - **坑三（深色主题里 --ink 和 --white 都是亮的）**：`.topnav a.is-on { background: var(--ink); color: var(--white) }` 在深色主题下是白底白字，选中的页签文字直接看不见。改成 `color: var(--surface)`（深色 `#16162F`、浅色 `#FDFCFA`），两头都成立。顺带记住这套令牌里**没有 `--r-sm`**（只有 `--r:10px`、`--r-sub:12px`）。
+    - **坑四（用 read + write 全量重写大文件，把文件截断）**：app.js 1781 行，`tools.read` 默认只回 2000 行但我的正则替换后写回只有 1352 行，`node --check` 报 `SyntaxError: Unexpected end of input`。修法是 `git checkout -- scripts/gui/app.js` 再用定点 `edit` 做三处替换。**改动超过几百行的文件永远只用 edit，不要 read 全量再 write。** 同一次事故还毁过 style.css：我追加的块在 `.srcThumb {` 中间断掉，其后所有规则被当成未闭合块吞进去，`.pane { display:none }` 完全不生效（表现又是「四个分区一起显示」）；恢复后改成先写 `.tmp/src.css` 再 `cat >> scripts/gui/style.css`。
+    - **坑五（浏览器缓存看不到新结构）**：同一 URL 反复 `page.goto` 会用缓存的 `index.html`，改了 HTML 却还是旧布局。调试一律加 `?bust=<时间戳>`，并顺手 bump `?v=`（这一轮 style.css 到 v=58、app.js 到 v=57、source.js v=3、panes.js v=1、splat-view.js v=11、splat.js v=11）。
+    - **坑六（sloplint 的三条新 FAIL）**：①`card nested in card`——训练表单从右栏搬进新建卡片后 `<aside class="panel card">` 变成卡片套卡片，去掉 `card`、用 `.segbody > .panel` 清掉边框内边距；②破折号——常驻条的初值写了 `PSNR —` / `— / —`，全改成 `PSNR` / `0 / 0`；③`two sticky top:0`——顶栏与常驻运行条都吸在 0，运行条改 `top: 6px`（.main 自己是滚动容器，视觉上仍贴在顶栏下方）。另外 ff.html / pick.html 变成只引外链 CSS 的薄壳后，单独跑 lint 会报 `26a no :focus-visible` 与 `34 no overflow-x: clip`，在 head 里补一个带 Hallmark 头注释的 `<style>` 块写这两条即可。
 
 
 **实测记录（2026-11-28）**

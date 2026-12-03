@@ -926,12 +926,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "splat.js")
         if u.path == "/ff":
             return self.send_file(GUI_DIR / "ff.html")
-        if u.path == "/ff.js":
-            return self.send_file(GUI_DIR / "ff.js")
         if u.path == "/pick":
             return self.send_file(GUI_DIR / "pick.html")
-        if u.path == "/pick.js":
-            return self.send_file(GUI_DIR / "pick.js")
+        if u.path == "/source.js":
+            # 单图与少图两个面板共用这一份（/ff、/pick 薄壳页与工作台「新建」页都引它）
+            return self.send_file(GUI_DIR / "source.js")
+        if u.path == "/panes.js":
+            # 工作台四个分区（运行/漫游/评测/新建）的切换与 hash 路由
+            return self.send_file(GUI_DIR / "panes.js")
         if u.path == "/splat-view.js":
             return self.send_file(GUI_DIR / "splat-view.js")
         if u.path == "/api/splat":
