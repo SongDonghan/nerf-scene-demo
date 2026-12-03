@@ -251,9 +251,11 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![同一套查看器挂在「实时」区块：splatfacto 的 run 默认就摆在漫游页签](docs/images/gui-live-splat-splatfacto-2026-12-03.png)
 
-- **只给 6 张图也能走进去**（2026-12-03）：数据集下拉里新增 `data/subsets/person2_06`（原 120 帧每 60° 取一张）。3000 步、80 秒、留出视角 PSNR 37.1，导出 13.4 万高斯，`/splat?run=` 与「实时」区块都能漫游。这一版顺手补了个取景毛病：少图训练的高斯会为补洞拉出很长薄片，从随便挑的方位进去像满屏拖影，所以导出时把前 8 个**训练相机**的位姿写进 `meta.views`，查看器有它就从这个机位起步；取景框的相机数阈值也从 8 降到 2，否则 6 张图的子集算不出取景框（见 DEVELOPMENT 坑 39）。
+- **只给 6 张图也能走进去**（2026-12-03）：数据集下拉里新增 `data/subsets/person2_06`（原 120 帧每 60° 取一张）。3000 步、80 秒、留出视角 PSNR 37.1，导出 13.4 万高斯，`/splat?run=` 与「实时」区块都能漫游；再砍到 **3 张**（`--views 3`）也还能走进去，只是薄片拖影明显更多（3 张时测试集只剩 1 张，PSNR 不能当质量指标）。这一版顺手补了个取景毛病：少图训练的高斯会为补洞拉出很长薄片，从随便挑的方位进去像满屏拖影，所以导出时把前 8 个**训练相机**的位姿写进 `meta.views`，查看器有它就从这个机位起步；取景框的相机数阈值也从 8 降到 2，否则 6 张图的子集算不出取景框（见 DEVELOPMENT 坑 39）。
 
 ![6 张图训出来的高斯云：从训练相机机位进，人物、课桌、显示器都可辨，边缘仍有少图外插的薄片拖影](docs/images/gui-splat-6view-2026-12-03.png)
+
+![只给 3 张图也还能走进去：人像与课桌仍在，薄片拖影比 6 张明显更多](docs/images/gui-splat-3view-2026-12-03.png)
 - **一张图直接出一个能走进去的 3D**（2026-12-03）：顶栏「单图」进 `/ff`，拖一张物体照片 → 约 26 s 出一个可漫游的高斯场景，**完全不训练**。链路是 `scripts/ff-init.py` 调 TripoSR（源码 `vendor/triposr/`（随仓库走，200 KB），权重 `models/triposr/model.ckpt`（1.68 GB，不入库））单图前向 → triplane 密度场用 marching cubes 提出带顶点色的网格（192³ 采样，23,556 顶点 / 47,112 面）→ 按面积均匀采样 20 万点、每点压成薄片各向异性高斯（面内半径 1.6×点间距保证不露缝、法线方向 0.22×）→ 复用 `brush_splat.pack_splats` 写同一份 `splat.bin`（32 字节/点、`fmt:3`）。所以 `/splat?ff=<set>` 与训练出来的高斯走的是**同一个 WebGL2 查看器**：漫游、轨道、速度胶囊全都在，产物落 `outputs/_ff/<时间戳>_ff/`（`input.png`、`mesh.ply`、`sparse_pc.ply`、`splat/`、`ff.json`），历史列表直接回看。
 - 三条必须知道的坑（细节见 DEVELOPMENT 坑 38）：① 本机 RTX 5060 是 sm_120，官方 `torch 2.4.1+cu121` 装得上但一跑就 `CUDA capability sm_120 is not compatible`，所以 TripoSR 走**混合环境**——主 `.venv` 的 torch 2.11+cu128 提供推理运行时，`.venv-ff/Lib/site-packages` 只放 TripoSR 的纯 python 依赖（GUI 用 `PYTHONPATH` 挂上去）；② `torchmcubes` 要 MSVC 编译，直接不装，改成注入一个用 `skimage.measure.marching_cubes` 实现的同名 shim；③ TripoSR 规范空间的「上」是 **+X**（实测椅子包围盒 X 最长），导出前绕 Z 转 90° 把 +X 对齐 +Y、取景半径给到包围球 3 倍，否则椅子躺着而且糊在镜头上。
 
