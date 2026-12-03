@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -646,6 +647,73 @@ def ff_start(image_name: str, data_b64: str) -> dict:
         FFJOB = {"id": set_name, "proc": p, "image": img.name, "at": time.time()}
         return {"ok": True, "set": set_name}
 
+# ---- 少图采集：从数据集里挑几张图，造子集再起训练
+def ds_frames(data_rel: str) -> list:
+    """按 transforms.json 的帧序列出图片（帧号就是 views-subset 的 --index）。"""
+    d = (ROOT / data_rel).resolve()
+    tj = d / "transforms.json"
+    frames = []
+    try:
+        obj = json.loads(tj.read_text(encoding="utf-8"))
+        for i, fr in enumerate(obj.get("frames") or []):
+            rel = str(fr.get("file_path") or "").replace("\\", "/")
+            if not rel:
+                continue
+            frames.append({"i": i, "file": rel, "name": Path(rel).name,
+                           "thumb": "/ds_thumb?data=%s&i=%d" % (quote(data_rel, safe=""), i)})
+    except Exception:
+        return []
+    return frames
+
+
+def ds_thumb(data_rel: str, i: int, width: int = 260) -> Path | None:
+    """数据集图片的缩略图（第一次请求时用 PIL 生成，之后走缓存）。"""
+    frames = ds_frames(data_rel)
+    if i < 0 or i >= len(frames):
+        return None
+    src = (ROOT / data_rel).resolve() / frames[i]["file"]
+    if not src.is_file():
+        return None
+    key = hashlib.sha1((str(src) + "|%d" % width + "|" + str(int(src.stat().st_mtime))).encode("utf-8")).hexdigest()
+    out = ROOT / ".tmp" / "thumbs" / (key + ".jpg")
+    if out.is_file():
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image
+
+        im = Image.open(src)
+        im.draft("RGB", (width * 2, width * 2))
+        im = im.convert("RGB")
+        im.thumbnail((width, width * 2))
+        im.save(out, "JPEG", quality=82)
+    except Exception:
+        return None
+    return out
+
+
+def pick_subset(data_rel: str, picks: list, name: str) -> tuple:
+    """按帧号造子集，返回 (相对路径, 错误信息)。"""
+    idx = sorted({int(x) for x in picks})
+    if not idx:
+        return None, "一张都没选"
+    frames = ds_frames(data_rel)
+    if any(i < 0 or i >= len(frames) for i in idx):
+        return None, "帧号越界"
+    out = ROOT / "data" / "subsets" / name
+    cmd = [PY, ROOT / "scripts" / "views-subset.py",
+           "--data", str(ROOT / data_rel), "--out", str(out),
+           "--index", ",".join(str(i) for i in idx)]
+    try:
+        p = subprocess.run([str(c) for c in cmd], cwd=str(ROOT), env=tool_env(),
+                           capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
+    except Exception as exc:
+        return None, "造子集失败：" + str(exc)
+    if p.returncode != 0:
+        tail = (p.stderr or p.stdout or "").strip().splitlines()[-3:]
+        return None, "造子集失败：" + " / ".join(tail)
+    return str(out.relative_to(ROOT)).replace("\\", "/"), None
+
 
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
@@ -860,6 +928,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "ff.html")
         if u.path == "/ff.js":
             return self.send_file(GUI_DIR / "ff.js")
+        if u.path == "/pick":
+            return self.send_file(GUI_DIR / "pick.html")
+        if u.path == "/pick.js":
+            return self.send_file(GUI_DIR / "pick.js")
         if u.path == "/splat-view.js":
             return self.send_file(GUI_DIR / "splat-view.js")
         if u.path == "/api/splat":
@@ -915,6 +987,26 @@ class Handler(BaseHTTPRequestHandler):
             if not SAFE_NAME.match(run):
                 return self.send_error(400)
             return self.send_file(RUNS / run / "splat" / "splat.bin", cache="no-store")
+        if u.path == "/api/dataset_frames":
+            data = (q.get("data") or [""])[0]
+            d = (ROOT / data).resolve()
+            if not str(d).startswith(str((ROOT / "data").resolve())):
+                return self.send_json({"error": "数据集必须在 data/ 下"})
+            frames = ds_frames(data)
+            return self.send_json({"data": data, "count": len(frames), "frames": frames})
+        if u.path == "/ds_thumb":
+            data = (q.get("data") or [""])[0]
+            try:
+                i = int((q.get("i") or ["-1"])[0])
+            except ValueError:
+                return self.send_error(400)
+            d = (ROOT / data).resolve()
+            if not str(d).startswith(str((ROOT / "data").resolve())):
+                return self.send_error(403)
+            f = ds_thumb(data, i)
+            if f is None:
+                return self.send_error(404)
+            return self.send_file(f, cache="public, max-age=86400")
         if u.path == "/api/state":
             return self.send_json(self.state_payload())
         if u.path == "/api/log":
@@ -1005,10 +1097,46 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/ff_start":
             return self.send_json(ff_start(str(body.get("name") or ""), str(body.get("data") or "")))
+        if u.path == "/api/pick_start":
+            return self.send_json(self.pick_start(body))
         if u.path == "/api/viewer_stop":
             return self.send_json(self.do_viewer_stop())
         self.send_error(404)
 
+    def pick_start(self, body: dict) -> dict:
+        """按用户挑的帧造子集，然后走正常训练链路（do_start）。"""
+        data = str(body.get("dataset") or "").replace("\\", "/")
+        picks = body.get("picks") or []
+        if not data:
+            return {"error": "先选数据集"}
+        d = (ROOT / data).resolve()
+        if not str(d).startswith(str((ROOT / "data").resolve())):
+            return {"error": "数据集必须在 data/ 下"}
+        if not isinstance(picks, list) or not picks:
+            return {"error": "至少挑一张图"}
+        try:
+            iters = int(body.get("iters") or 3000)
+        except Exception:
+            return {"error": "迭代数不合法"}
+        # 子集目录名带上图数，同名的加序号，免得覆盖上一次的产物
+        base = Path(data).name + "_pick%02d" % len(picks)
+        name, n = base, 1
+        while (ROOT / "data" / "subsets" / name).exists():
+            n += 1
+            name = "%s-%d" % (base, n)
+        sub, err = pick_subset(data, picks, name)
+        if err:
+            return {"error": err}
+        prev = max(200, int(round(iters / 3.0)))
+        res = self.do_start({
+            "dataset": sub, "model": "splatfacto", "iters": iters,
+            "exp": "splatfacto-" + name, "all_frames": len(picks) <= 3,
+            "preview_every": prev, "live": True,
+        })
+        if res.get("error"):
+            return res
+        res.update({"subset": sub, "picks": sorted({int(x) for x in picks}), "iters": iters})
+        return res
     def do_start(self, body: dict) -> dict:
         global LIVE_ENABLED
         global_start = LIVE_ENABLED

@@ -711,6 +711,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 再往下砍：`--views 3`（取 0/40/80 帧）跑 3000 步 91 s、导出 20 万高斯，画面仍认得出人像与课桌，薄片拖影更多。**3 张时 nerfstudio 的测试集只剩 1 张**，`status.json` 里的 PSNR 51.96 是单张过拟合的产物，别拿它跟 6 张的 37.1 比——少图这一轴看「能不能看」，不看分数。
     - 实测：改前 eye `[0.0027,-1.555,0.065]`、满屏彩色拖影；改后 eye `[-0.937,-0.885,-0.057]`（正是第 0 号训练相机），人物、课桌、显示器都能认出来。边缘仍有薄片拖影——这是少图外插视角的固有限制，不是查看器 bug：同一模型 nerfstudio 自己固定视角渲染是干净人像；133,566 个高斯里 `>0.3 m` 只有 151 个，问题在各向异性薄片（`exp(scale)` p99 每轴可达 2.4 m），缩 scale 或降 opacity 都救不回（见坑 36 的量化）。
 
+40. **少图面板（/pick）看起来「直接训练完了」，其实读到的是上一轮 run**（2026-12-03，做 GUI 一键流）:
+    - **坑一（起训后的第一次轮询撞上旧 run）**：训练进程要 2~3 秒才建出 `outputs/_runs/<时间戳>_<模型>/`，这期间 `/api/state` 返回的还是**上一轮**的 run（往往 state=finished、percent=100）。前端第一版据此立刻把面板刷成「训练结束（finished）」并停掉轮询，用户看到的就是「点完按钮什么都没跑」。修法：起训时记一个 `since = "YYYYMMDD-HHMMSS"`（run 目录名同格式），轮询里 `if (since && rd < since) return;` 把旧 run 挡掉，等本轮目录出现再接管。
+    - **坑二（percent 是 0~100 不是 0~1）**：`status.json` 里 `percent: 100.0`，按 0~1 再乘 100 会显示成 `10000%`。直接用即可；进度条也别动 `width`（sloplint FAIL 10a「transitioning width」），改成 `transform: scaleX(pct/100)` + `transform-origin: left`。
+    - **坑三（删僵尸 run 目录前先杀进程）**：中途手动清理实验时，如果只 `rm -rf outputs/_runs/<那条>` 而不杀 `ns-run.py`/`ns-train`/`ns-preview.py`，GUI 的 watcher 看到 `status.json` 仍是 running 会**重新拉起 preview worker 并把目录重建出来**（表现为「删了又出现」）。顺序反过来：先按命令行里的实验名杀进程，再删目录；否则还要再删一次。
+    - 顺带：缩略图别直接 send 原图（120 帧 × 每张几十 KB 会把网格拖慢），`/ds_thumb` 用 PIL 按宽 260 生成 JPEG（quality 82）并缓存到 `.tmp/thumbs/<sha1(路径+宽度+mtime)>.jpg`；造子集仍然走 `views-subset.py --index`，训练复用首页 `do_start`，所以 `all_frames`（选 ≤3 张时自动打开）、`preview_every = max(200, iters/3)` 这些都要在这里显式传。
+
+
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

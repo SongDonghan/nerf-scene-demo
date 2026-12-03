@@ -256,6 +256,11 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ![6 张图训出来的高斯云：从训练相机机位进，人物、课桌、显示器都可辨，边缘仍有少图外插的薄片拖影](docs/images/gui-splat-6view-2026-12-03.png)
 
 ![只给 3 张图也还能走进去：人像与课桌仍在，薄片拖影比 6 张明显更多](docs/images/gui-splat-3view-2026-12-03.png)
+
+- **GUI 里一条龙：挑图 → 训练 → 走进去**（2026-12-03）：顶栏「少图」进 `/pick`，选好数据集后缩略图网格铺开所有帧（`/api/dataset_frames` 读位姿，`/ds_thumb` 按宽 260 现生成 JPEG 并缓存到 `.tmp/thumbs/`）；点图选中/取消，序号就是取景顺序，也可以「自动挑 3/6/12」按等角度铺开。点「开始训练」会先调 `scripts/views-subset.py --index` 造出 `data/subsets/<集名>_pickNN` 子集，再用和首页同一个 `do_start` 起 splatfacto（选 ≤3 张时自动开 `all_frames`），进度条 / PSNR / 子集名实时刷，训完直接给 `/splat?run=` 的「在漫游里打开 →」。实测 person2 挑 6 张：3000 步、100 s、20 万高斯，训完点进去人物与课桌可辨（少图留出视角本来就少，PSNR 别当质量指标）。三个坑见 DEVELOPMENT 坑 40。
+
+![少图采集页：缩略图网格里挑帧，序号就是取景顺序，右边直接起训练](docs/images/gui-pick-2026-12-03.png)
+
 - **一张图直接出一个能走进去的 3D**（2026-12-03）：顶栏「单图」进 `/ff`，拖一张物体照片 → 约 26 s 出一个可漫游的高斯场景，**完全不训练**。链路是 `scripts/ff-init.py` 调 TripoSR（源码 `vendor/triposr/`（随仓库走，200 KB），权重 `models/triposr/model.ckpt`（1.68 GB，不入库））单图前向 → triplane 密度场用 marching cubes 提出带顶点色的网格（192³ 采样，23,556 顶点 / 47,112 面）→ 按面积均匀采样 20 万点、每点压成薄片各向异性高斯（面内半径 1.6×点间距保证不露缝、法线方向 0.22×）→ 复用 `brush_splat.pack_splats` 写同一份 `splat.bin`（32 字节/点、`fmt:3`）。所以 `/splat?ff=<set>` 与训练出来的高斯走的是**同一个 WebGL2 查看器**：漫游、轨道、速度胶囊全都在，产物落 `outputs/_ff/<时间戳>_ff/`（`input.png`、`mesh.ply`、`sparse_pc.ply`、`splat/`、`ff.json`），历史列表直接回看。
 - 三条必须知道的坑（细节见 DEVELOPMENT 坑 38）：① 本机 RTX 5060 是 sm_120，官方 `torch 2.4.1+cu121` 装得上但一跑就 `CUDA capability sm_120 is not compatible`，所以 TripoSR 走**混合环境**——主 `.venv` 的 torch 2.11+cu128 提供推理运行时，`.venv-ff/Lib/site-packages` 只放 TripoSR 的纯 python 依赖（GUI 用 `PYTHONPATH` 挂上去）；② `torchmcubes` 要 MSVC 编译，直接不装，改成注入一个用 `skimage.measure.marching_cubes` 实现的同名 shim；③ TripoSR 规范空间的「上」是 **+X**（实测椅子包围盒 X 最长），导出前绕 Z 转 90° 把 +X 对齐 +Y、取景半径给到包围球 3 倍，否则椅子躺着而且糊在镜头上。
 

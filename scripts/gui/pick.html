@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="少图采集：从数据集里挑几张图造子集，训一个能走进去的高斯场景。">
+<title>少图采集 · nerf-scene-demo</title>
+<style>
+/* Hallmark · 少图采集（挑几张图 → 造子集 → 训练 → 漫游）
+   2026-12-03：与 /ff、/splat 同一套深色底；颜色全部走令牌，圆角与描边两级。 */
+:root {
+  color-scheme: dark;
+  --bg: #0b0b16;
+  --ink: #eef0fa;
+  --mute: #9aa1c4;
+  --line: rgba(255, 255, 255, .10);
+  --line-strong: rgba(255, 255, 255, .18);
+  --fill: rgba(255, 255, 255, .04);
+  --fill-2: rgba(255, 255, 255, .08);
+  --sunken: #16162a;
+  --sel: #8ca0ff;
+  --sel-soft: rgba(140, 160, 255, .14);
+  --on-ink: #12121f;
+  --radius: 14px;
+  --radius-sm: 10px;
+}
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+  font: 14px/1.6 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+a { color: var(--sel); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, .thumb:focus-visible {
+  outline: 2px solid var(--sel); outline-offset: 2px; border-radius: var(--radius-sm);
+}
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; text-wrap: balance; }
+.sub { color: var(--mute); font-size: 12.5px; margin: 0; }
+.card { border: 1px solid var(--line); background: var(--fill); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+select, input {
+  background: var(--sunken); color: var(--ink); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); padding: 8px 12px; font: inherit;
+}
+button {
+  background: var(--fill-2); color: var(--ink); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); padding: 8px 16px; font: inherit; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--sel); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.solid { background: var(--sel); color: var(--on-ink); border-color: var(--sel); font-weight: 600; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; margin-top: 16px; }
+.thumb {
+  position: relative; aspect-ratio: 4 / 5; border-radius: var(--radius-sm); cursor: pointer;
+  border: 1px solid var(--line); background: var(--sunken) center / cover no-repeat;
+}
+.thumb.on { border-color: var(--sel); box-shadow: 0 0 0 2px var(--sel-soft) inset; }
+.thumb .no {
+  position: absolute; left: 6px; top: 6px; min-width: 20px; padding: 0 5px;
+  font-size: 11px; line-height: 19px; text-align: center; border-radius: 999px;
+  background: var(--bg); color: var(--mute); border: 1px solid var(--line);
+}
+.thumb.on .no { background: var(--sel); color: var(--on-ink); border-color: var(--sel); font-weight: 700; }
+.hint { color: var(--mute); font-size: 12.5px; margin: 12px 0 0; }
+.bar { height: 6px; border-radius: 999px; background: var(--fill-2); overflow: hidden; margin-top: 12px; }
+.bar i { will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  .bar i { transition: none; }
+  button:active:not(:disabled) { transform: none; }
+}
+.bar i { display: block; height: 100%; width: 100%; background: var(--sel); transform: scaleX(0); transform-origin: left center; transition: transform .3s; }
+.kv { display: flex; gap: 24px; flex-wrap: wrap; color: var(--mute); font-size: 12.5px; margin-top: 12px; }
+.kv b { color: var(--ink); font-weight: 600; font-size: 15px; }
+#log {
+  margin-top: 12px; max-height: 160px; overflow: auto; background: var(--sunken);
+  border-radius: var(--radius-sm); padding: 10px 12px; font: 12px/1.55 ui-monospace, Consolas, monospace;
+  color: var(--mute); white-space: pre-wrap;
+}
+.done { margin-top: 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>少图采集</h1>
+      <p class="sub">从数据集里挑几张图 → 造子集 → 训练 → 直接走进漫游。挑得越少，外插视角的薄片越明显。</p>
+    </div>
+    <a href="/">← 回到工作台</a>
+  </header>
+
+  <div class="card">
+    <div class="row">
+      <label for="ds">数据集</label>
+      <select id="ds"></select>
+      <span class="hint" id="dsHint">共 0 帧</span>
+      <span style="flex:1"></span>
+      <button data-pick="3">自动挑 3</button>
+      <button data-pick="6">自动挑 6</button>
+      <button data-pick="12">自动挑 12</button>
+      <button id="btnClear">清空</button>
+    </div>
+    <div id="grid"></div>
+    <p class="hint" id="pickHint">点缩略图选中/取消；序号就是训练的取景顺序，会自动按等角度铺开。</p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label for="iters">迭代</label>
+      <input id="iters" type="number" value="3000" min="500" step="500" style="width:110px">
+      <button id="btnGo" class="solid" disabled>开始训练</button>
+      <span class="hint" id="status">先选数据集</span>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="kv">
+      <span>已选 <b id="nPick">0</b> 张</span>
+      <span>进度 <b id="pct">--</b></span>
+      <span>PSNR <b id="psnr">--</b></span>
+      <span>子集 <b id="sub">--</b></span>
+    </div>
+    <div id="log" hidden></div>
+    <div class="done" id="done" hidden></div>
+  </div>
+</div>
+<script src="/pick.js?v=4"></script>
+</body>
+</html>

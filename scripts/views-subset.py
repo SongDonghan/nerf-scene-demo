@@ -51,6 +51,7 @@ def main() -> int:
     ap.add_argument("--data", required=True, help="源数据集目录（含 transforms.json）")
     ap.add_argument("--out", required=True, help="输出子集目录")
     ap.add_argument("--views", type=int, default=6, help="保留几张图（等间隔取样）")
+    ap.add_argument("--index", default="", help="显式指定帧号，逗号分隔（例如 0,40,80）；给了就不看 --views")
     ap.add_argument("--min-seen", type=int, default=2, help="稀疏点至少被几个保留视角看到才留")
     args = ap.parse_args()
 
@@ -59,11 +60,19 @@ def main() -> int:
     tj = json.loads((src / "transforms.json").read_text(encoding="utf-8"))
     frames = tj["frames"]
     count = len(frames)
-    keep = int(args.views)
-    if keep >= count:
-        raise SystemExit(f"--views {keep} 不小于源帧数 {count}，没必要抽子集")
-    idx = [round(i * count / keep) for i in range(keep)]
-    idx = sorted({min(i, count - 1) for i in idx})
+    if args.index.strip():
+        idx = sorted({int(x) for x in args.index.replace(" ", "").split(",") if x != ""})
+        bad = [i for i in idx if i < 0 or i >= count]
+        if bad:
+            raise SystemExit(f"帧号越界 {bad}，源数据集只有 {count} 帧（0~{count - 1}）")
+        if not idx:
+            raise SystemExit("--index 是空的")
+    else:
+        keep = int(args.views)
+        if keep >= count:
+            raise SystemExit(f"--views {keep} 不小于源帧数 {count}，没必要抽子集")
+        idx = [round(i * count / keep) for i in range(keep)]
+        idx = sorted({min(i, count - 1) for i in idx})
 
     out.mkdir(parents=True, exist_ok=True)
     (out / "images").mkdir(exist_ok=True)
