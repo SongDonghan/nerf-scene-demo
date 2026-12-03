@@ -173,7 +173,7 @@ GUI 目前只有「训练中」的实时信息，评测结果、历史运行、�
 - [x] 对比页签：五根柱子与 `results/tech_compare.json` 逐项一致（28.70 / 17.36 / 13.62 / 15.13 / 20.91），协议文字与数字同屏出现
 - [x] Brush / mininerf 接入：模型下拉选 brush 跑 1000 步（8.1 s，PSNR 显示 `--`）、选 mininerf 跑 400 步（100%，PSNR 14.15），两者都写了合法 `status.json` 与预览帧
 - [x] Brush 训练中的高斯云预览：实时区块按 `export_<step>.ply` 转出 `preview/splat/step_*`，前端每 5 s 跟到最新一版、滑块可回看（实测 360_garden 30k 的 10 版：3000 步 272,450 点 → 30000 步 400,000 点）
-- [x] Brush 的 viewer / 视频：Brush 不写 `config.yml`，改由 `scripts/brush_splat.py`（PLY → 24 字节/点 bin）与 `scripts/brush-render-video.py`（torch 光栅器 + ffmpeg）直接读 `export_*.ply`；GUI 的「viewer」「渲染视频」按钮对 `model=brush` 自动分流，实测 40 万高斯、240 帧 / 640×480 约 30 s
+- [x] Brush 的 viewer / 视频：Brush 不写 `config.yml`，改由 `scripts/brush_splat.py`（PLY → 24 字节/点 bin）与 `scripts/brush-render-video.py`（gsplat 3DGS 光栅化 + ffmpeg，相机轨迹从 transforms.json 反推）直接读 `export_*.ply`；GUI 的「viewer」「渲染视频」按钮对 `model=brush` 自动分流，实测 90 万高斯 / 1280×828 / 300 帧约 51 s
 - [ ] 三技术对比：三条轨迹同一相机
 - [ ] 每个面板截图一份，放进 `docs/images/`
 

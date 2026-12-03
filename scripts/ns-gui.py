@@ -75,6 +75,11 @@ def tool_env() -> dict:
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
         "TORCH_CUDA_ARCHITECTURES": "120",
+        # gsplat 的 CUDA kernel 预编译在仓库内 .torch-extensions（见 docs/DEVELOPMENT.md 坑 9），
+        # 少了这两项，子进程会退回 %LOCALAPPDATA% 重编并撞 PermissionError / 找不到 cl。
+        "TORCH_EXTENSIONS_DIR": str(ROOT / ".torch-extensions"),
+        "CUDA_HOME": str(ROOT / "tools" / "cuda-12.8"),
+        "CUDA_PATH": str(ROOT / "tools" / "cuda-12.8"),
         "TEMP": str(ROOT / ".tmp"),
         "TMP": str(ROOT / ".tmp"),
     })
@@ -780,9 +785,15 @@ class Handler(BaseHTTPRequestHandler):
                 return {"error": "还没有 export_*.ply（Brush 每 5000 步导出，30k 约 25 分钟）"}
             out = ROOT / "renders" / (str(exp) + "_orbit.mp4")
             log = rd / "render_video.log"
-            proc = spawn([PY, ROOT / "scripts" / "brush-render-video.py", "--ply", ply,
-                          "--output-path", out, "--num-frames", str(int(body.get("frames") or 240))],
-                         log=log)
+            # 时长控速：默认 10 s（36°/s）。数据集路径必须传进去——brush-render-video 用
+            # transforms.json 的真实内参 + 相机位姿（实拍数据的 up 不一定是世界 Z）。
+            seconds = float(body.get("seconds") or 10.0)
+            cmd = [PY, ROOT / "scripts" / "brush-render-video.py", "--ply", ply,
+                   "--output-path", out, "--seconds", str(seconds)]
+            data = str(st.get("data") or "").strip()
+            if data:
+                cmd += ["--data", data]
+            proc = spawn(cmd, log=log)
             JOB.update(proc=proc, name="渲染环绕视频 → " + out.name, log=log, tail=[])
             threading.Thread(target=self._tail_job, args=(log,), daemon=True).start()
             return {"ok": True, "output": str(out)}

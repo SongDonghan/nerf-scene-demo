@@ -62,8 +62,16 @@ def read_ply(path: str | Path) -> dict:
     else:
         scale = np.full((n, 3), 0.01, dtype=np.float32)
     radius = np.max(scale, axis=1).astype(np.float32)
+    # 3DGS 的旋转是四元数 (w, x, y, z)，Brush 的 PLY 里就是 rot_0..rot_3 这个顺序。
+    # 光栅器需要它，否则只能用各向同性圆点，视角一变就会碎成稀疏点。
+    if {"rot_0", "rot_1", "rot_2", "rot_3"} <= set(col):
+        quat = np.stack([col["rot_0"], col["rot_1"], col["rot_2"], col["rot_3"]], axis=1).astype(np.float32)
+        quat /= np.maximum(np.linalg.norm(quat, axis=1, keepdims=True), 1e-8)
+    else:
+        quat = np.zeros((n, 4), np.float32)
+        quat[:, 0] = 1.0
     return {"xyz": xyz, "rgb": rgb, "opacity": op.astype(np.float32),
-            "scale": scale, "radius": radius, "count": int(n)}
+            "scale": scale, "radius": radius, "quat": quat, "count": int(n)}
 
 
 def filtered(splats: dict, min_opacity: float = 0.02, max_radius: float = 0.5) -> dict:

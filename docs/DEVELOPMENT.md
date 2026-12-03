@@ -471,7 +471,7 @@ nerfstudio 自带的进度输出是原地刷新的表格（`Step (% Done)` + 各
 | `scripts/runner_compat.py` | 三个启动器的共享件：`write_status`（原子写 + 8 次重试）、`new_run_dir`、`snapshot`、`push_preview`（写 `frame_%06d_0.png` + `latest_0.png` + 更新 `index.json`） |
 | `scripts/research-tech-compare.py` | 汇总 `outputs/eval-synth-tex-30k.json`、`results/{cross_30k_grid120,spectral_30k,brush_eval}.json`、`outputs/demo/train_log.jsonl` → `results/tech_compare.json`（`note` + `rows[{tech,protocol,views,psnr,ssim,lpips,bl_psnr,source}]`），GUI 对比页签的数据源 |
 | `scripts/brush_splat.py` | Brush PLY → WebGL 用点云：解析二进制 PLY（62 float/顶点），`rgb=clip(f_dc*SH_C0+0.5)`、`opacity=sigmoid`、`radius=max(exp(scale))`；以「不透明度 > 0.3 的核」为中心，裁掉 2.2 倍核 p85 半径以外的浮空长尾，固定种子降采样到 40 万点，写 24 字节/点 `splat.bin`（xyz f32 + rgb u8 + pad + radius f32 + opacity u8 + pad）与 `meta.json`（count / center / radius / p50 / p95 / bytes）。`ns-gui.py` 的 `brush_splat()` 按 PLY mtime 与 bytes 缓存到 run 目录 `splat/` |
-| `scripts/brush-render-video.py` | Brush 环绕视频：torch CUDA 光栅器（透视投影、3×3 高斯样本、`scatter_reduce(amin)` 深度、同深度带按权重混色、2× 超采样 + LANCZOS 缩回），绕场景出 240 帧后交 ffmpeg；`--up` 默认 `(0,0,1)`，因为 Brush 的 PLY 是 COLMAP 的 z-up |
+| `scripts/brush-render-video.py` | Brush 环绕视频：gsplat 1.4 的 `rasterization`（EWA 投影 + 深度排序 alpha 合成 + tile 并行），输入 PLY 原样参数（scale 取 exp、opacity 取 sigmoid、rot 是 wxyz 四元数）；相机轨迹从 `--data` 的 transforms.json 反推（相机中心平面 PCA 法线当 up、环半径取中位数、内参按画幅缩放），`--seconds` 控速（默认 10 s），宽高强制偶数（libx264 + yuv420p 要求） |
 | `scripts/gui/splat-view.js` | Brush 高斯云查看器工厂（WebGL1 点精灵，24 字节/点：xyz f32、rgb u8、radius f32、opacity u8），返回 `createSplatViewer(canvasId)`；独立页 `/splat?run=` 与 GUI「实时」区块各挂一个实例，拖拽/滚轮/双击复位 |
 | `scripts/export-pointcloud.py` | 给 GUI 查看器导出点云：读 checkpoint 的 `gauss_params`（means/opacities/features_dc），按不透明度过滤 + 固定种子降采样到 30 万点，SH 直流项还原颜色，反变换回世界坐标；同时把 `data/eval_grid_120` 的解析深度反投影成 239,760 点真值；每点 20 字节（xyz float32 + rgb uint8 + pad + err uint16 + pad）写成 `pred.bin` / `gt.bin`，`meta.json` 记中心、半径、计数、字节数 |
 
@@ -655,6 +655,16 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
     - **点精灵不是高斯**：直接用 `gl_PointSize` 按真实半径投影，近处会糊成一片 bokeh（40 万点的散景反而看不出结构）；把尺寸因子压到 `aRad*800/z`、钳在 `[1.6, 6.5]`、默认俯仰 0.95 rad（接近俯视）、`zoom` 从 2.6 收回到 1.5，才得到「草坪 + 树篱」的读法。这是近似渲染，别拿它跟 `brush-render-video.py` 那张真高斯图比细节。
     - 数据侧：`brush-run.py` 每发现一个新的 `export_<step>.ply` 就转一版到 `preview/splat/step_<步数>/`（40 万点 / 9.6 MB / 约 3.5 s），`/api/splat_steps` 只做校验与列表（校验 `bytes` 与磁盘大小一致，避免把写了一半的 bin 发给前端）；前端每 5 s 对一次签名（`run|版本数|最新步数`），变了才重渲染，滑块停在哪一版就记住哪一版，新版本到来不会把用户从历史帧拽走。
+
+33. **Brush 环绕视频「稀疏点云」不是数据问题，是旧脚本压根没做 3DGS 光栅化**（2026-12-03，用户报「brush 的视频渲染为何是稀疏的点云」）:
+    - 旧实现是手写的点光栅器：每颗高斯投成 1.2~24 px 的圆点、3×3 采样、按像素最近深度硬切、不排序也不做 alpha 合成。90 万点也铺不满屏幕，背景一块块透出来，视觉上就是稀疏点云。
+    - 现在直接用 gsplat 1.4 的 `rasterization`（EWA 各向异性协方差、深度排序 alpha 混合、tile 并行），参数与 PLY 一一对应：`scale=exp(scale_i)`、`opacity=sigmoid`、`rot_0..3` 就是 wxyz 四元数（`brush_splat.read_ply` 新增 `quat` 字段并归一化）。
+    - **载入坑**：`import gsplat` 内部先试 `from gsplat import csrc`，失败才 JIT。Windows 上的预编译产物是 `.torch-extensions/gsplat_cuda/gsplat_cuda.pyd`，而 `gsplat/cuda/_backend.py:109` 只判 `.so`/`.lib`，于是判定「没编译过」→ 重新写 ninja 文件（本机 `where cl` 直接失败）或 `shutil.rmtree` 撞 `PermissionError`。修法是在 import torch 之前设好 `TORCH_EXTENSIONS_DIR=<ROOT>/.torch-extensions`、`CUDA_HOME=<ROOT>/tools/cuda-12.8`，再把 pyd 以模块名 `gsplat_cuda` 载入并登记成 `sys.modules["gsplat.csrc"]`（模块名必须与文件名一致，否则报 `dynamic module does not define module export function (PyInit_csrc)`）。
+    - **接口坑**：`backgrounds` 必须是 `(C,3)`，传 `(3,)` 会撞 `assert backgrounds.shape == (C, colors.shape[-1])`。
+    - **编码坑**：libx264 + yuv420p 要求宽高都是偶数。360_garden 1297×840 按最长边 1280 得到 1280×829，ffmpeg 直接 `Could not open encoder before EOF`、输出 0 字节；宽高各向下取偶后再算内参。
+    - **相机坑**：不能拿高斯包围球 + 世界 Z 当轨道。360_garden 的相机中心平面法线相对 Z 偏 **28.1°**，用 Z 当 up 出来的画面是斜的（地表被拧成一条对角带）；应从 `transforms.json` 取相机中心做 PCA 得 up（用相机自身 up 定符号），环半径取相机中位数（3.68 m），内参也从那里按输出画幅缩放。bicycle 数据集同样：法线偏 14.4°。
+    - **兜底**：GUI 老进程只传 `--ply`，脚本用 `guess_data_dir()` 从 `outputs/_runs/<run>/status.json` 的 `data` 反查数据集，没找到才退回包围球估轨迹。
+    - 实测：garden 30k（90 万高斯）1280×828 / 300 帧 / 51 s；bicycle 8k（57.9 万高斯）1236×822 / 240 帧 / 47 s，抽帧是完整的草坪+长椅+自行车环绕，不再是点云。
 
 **实测记录（2026-11-28）**
 

@@ -248,12 +248,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - **Brush 的 viewer / 环绕视频**：Brush 只吐 export_&lt;step&gt;.ply，没有 config.yml，所以 ns-viewer 与 ns-video.py 那套读 load_config 的链路都用不了。为此加了两条独立通道，都直接吃 PLY：
   - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外的浮空长尾，再压成 24 字节/点的 splat.bin + meta.json（中心 / 半径 / 点数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
   - scripts/gui/splat-view.js + splat.html + splat.js：原生 WebGL1 点精灵查看器（位置 / 颜色 / 半径 / 不透明度四个属性），拖拽旋转、滚轮缩放、双击复位；查看器做成工厂 `createSplatViewer(canvasId)`，独立页与「实时」区块各挂一个实例。标题栏直接写 export_30000 · 400,000 个高斯
-  - scripts/brush-render-video.py：torch CUDA 写的最小高斯光栅器——透视投影、每颗 3×3 高斯采样、scatter_reduce(amin) 取最近深度、同深度带内按权重混色，2× 超采样后 LANCZOS 缩回；绕场景转一圈出 240 帧再交 ffmpeg。GUI 的「渲染视频」按钮对 model=brush 改走它，输出 renders/&lt;实验名&gt;_orbit.mp4。实测 360_garden 30k：40 万点 / 240 帧 / 640×480 / 约 30 s
+  - scripts/brush-render-video.py：用 gsplat 1.4 做正规 3DGS 光栅化（EWA 各向异性协方差投影 + 按深度排序的 alpha 合成 + tile 并行，nerfstudio 的 splatfacto 后端就是它），输入是 PLY 里的原样参数（xyz / scale=exp(scale_i) / rot 四元数 wxyz / opacity=sigmoid / SH 直流项颜色）；相机环从数据集的 transforms.json 反推——相机中心平面 PCA 的法线当 up（360_garden 的法线与世界 Z 差 28.1°，硬用 Z 会把地表画斜）、环半径取相机中位数，内参按输出画幅等比缩放；绕场景一圈交 ffmpeg。GUI 的「渲染视频」按钮对 model=brush 改走它，输出 renders/&lt;实验名&gt;_orbit.mp4。实测 360_garden 30k：90 万高斯 / 1280×828 / 300 帧 / 51 s。**旧版是手写点光栅器**（每颗高斯压成 1.2~24 px 圆点、3×3 采样、按像素最近深度硬切、不排序也不做 alpha 合成），所以看起来就是一片稀疏点云，已删除
   - 两个必须知道的坑：① PLY header 写着 Vertical axis: y，但实测绕 y 转会把草地转成隧道，真正的上方向是 COLMAP 的 +z；② 整片云里绝大多数点是不透明度极低的浮空长尾（整云 p90 距离 400+，真花园半径只有 ~11），不裁就是一片噪点、包围球还会膨胀到镜头只能看到一粒灰点
 
 ![Brush 的 PLY 查看器：40 万高斯、拖拽旋转，按 export 步数打开](docs/images/gui-brush-splat-2026-12-03.png)
 
-![Brush 环绕视频的一帧：brush-render-video.py 用 torch 光栅化 export_30000.ply](docs/images/brush-orbit-2026-12-03.png)
+![Brush 环绕视频的一帧：brush-render-video.py 用 gsplat 光栅化 export_30000.ply](docs/images/brush-orbit-2026-12-03.png)
 
 产物：`outputs\<name>\checkpoint.pt`、`train_log.jsonl`（PSNR 曲线）、`preview.png`、`renders\demo_orbit.mp4`。
 
@@ -386,7 +386,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | Brush 评测（留出视角 PSNR / SSIM / LPIPS / 分带） | `scripts/brush-eval.py` |
 | Brush 训练启动器（GUI 用，写 status.json + 预览帧） | `scripts/brush-run.py` |
 | Brush PLY → 24 字节/点 bin + meta（viewer 用） | `scripts/brush_splat.py` |
-| Brush PLY → 环绕视频（torch 光栅器 + ffmpeg） | `scripts/brush-render-video.py` |
+| Brush PLY → 环绕视频（gsplat 3DGS 光栅化 + ffmpeg） | `scripts/brush-render-video.py` |
 | mininerf 训练启动器（GUI 用，同上） | `scripts/mininerf-run.py` |
 | 启动器共享件（status.json 原子写 / 预览帧镜像） | `scripts/runner_compat.py` |
 | 三条技术路线指标汇总（GUI 对比页签） | `scripts/research-tech-compare.py` |
