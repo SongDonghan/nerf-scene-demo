@@ -86,6 +86,20 @@
 
   /* ------------------------------------------------------------ progress */
 
+  var lastBusy = false;
+
+  /* 常驻运行条（分区外）只在「训练进行中」且「当前不在运行页」时出现：
+     运行页顶部那张 hero 卡已经把进度、PSNR、步数、用时全写了一遍，训练结束（100%、已完成）
+     之后再常驻一条一模一样的，就只是噪声。 */
+  function syncStrip() {
+    var el = $("runStrip");
+    if (!el) { return; }
+    var onRun = !window.Panes || window.Panes.current() === "run";
+    el.hidden = !(lastBusy && !onRun);
+  }
+
+  document.addEventListener("pane:show", syncStrip);
+
   function updateRun(run, gpu) {
     state.run = run || null;
 
@@ -123,16 +137,19 @@
     $("btnStart").disabled = busy;
 
     // 常驻运行条（分区外）：切到评测/漫游也看得到进度与 PSNR
+    lastBusy = busy;
     if ($("rsName")) {
       $("rsName").textContent = run ? (run.experiment || "—") : "空闲";
       $("rsFill").style.transform = "scaleX(" + (pct / 100).toFixed(4) + ")";
       $("rsPct").textContent = pct.toFixed(1) + "%";
-      $("rsPsnr").textContent = "PSNR " + (run && run.psnr !== null && run.psnr !== undefined ? Number(run.psnr).toFixed(2) : "n/a");
+      $("rsPsnr").textContent = "PSNR " + (run && run.psnr !== null && run.psnr !== undefined ? Number(run.psnr).toFixed(2) : "—");
       $("rsStep").textContent = $("stepText").textContent;
-      $("rsEta").textContent = busy
-        ? "剩 " + (run && run.eta_s !== null && run.eta_s !== undefined ? fmtTime(run.eta_s) : "--:--")
+      $("rsEta").textContent = busy && run && run.eta_s !== null && run.eta_s !== undefined
+        ? "剩 " + fmtTime(run.eta_s)
         : "";
     }
+
+    syncStrip();
 
     if ($("sideExp")) $("sideExp").textContent = (run && run.experiment) || "暂无实验";
     if ($("runCount")) $("runCount").textContent = run ? (run.step || 0) + " 步" : "—";
