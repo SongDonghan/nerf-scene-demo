@@ -108,6 +108,7 @@
         elHint.textContent = "共 " + frames.length + " 帧";
         renderGrid();
         evenPicks(6);
+        if (!running) { setStatus("已挑 6 张（可改），点「开始训练」"); }
       })
       .catch(function (e) { elHint.textContent = "读取失败：" + e.message; });
   }
