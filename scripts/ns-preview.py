@@ -545,10 +545,32 @@ def main() -> int:
         entries = []
 
     last_mtime = -1.0
+    final_done = False
     while True:
         if not run_active():
-            log("训练已结束，worker 退出。")
-            return 0
+            # 训练结束后再补渲最后一个 checkpoint 就退出：那通常是最好的一版，
+            # 之前直接 return 会让实时预览停在倒数第二个（实测 2500 步的 run 停在第 2000 步）。
+            tail = sorted(ckpt_dir.glob("*.ckpt"), key=lambda p: p.stat().st_mtime) if ckpt_dir.exists() else []
+            if tail and tail[-1].stat().st_mtime > last_mtime and not final_done:
+                final_done = True
+            else:
+                log("训练已结束，worker 退出。")
+                return 0
+        # 自愈：status.json 里的 config 才代表「本次 run」的实验目录。GUI 的 watcher
+        # 可能在 nerfstudio 写出 config.yml 之前就把上一轮实验的 config 传进来（实测
+        # 发生在 19:03:42，新 config 19:03:52 才落盘），于是这里一直盯着旧目录的
+        # nerfstudio_models，画面就永远停在上一轮的最后一个 checkpoint 上。
+        try:
+            st2 = json.loads(status_path.read_text(encoding="utf-8"))
+        except Exception:
+            st2 = {}
+        other = str(st2.get("config") or "")
+        if other and Path(other).exists():
+            other_dir = Path(other).resolve().parent
+            if other_dir != config_path.parent:
+                log("status.json 指向另一个实验目录 %s（本进程盯的是 %s）：退出，等 GUI 用新 config 重启。"
+                    % (other_dir.name, config_path.parent.name))
+                return 0
         ckpts = sorted(ckpt_dir.glob("*.ckpt"), key=lambda p: p.stat().st_mtime) if ckpt_dir.exists() else []
         if not ckpts:
             if args.once:

@@ -363,14 +363,28 @@ def main(argv: list[str] | None = None) -> int:
     config_path: Path | None = None
     stop = threading.Event()
 
+    started = time.time()
+
     def watch_config() -> None:
-        """后台找 nerfstudio 生成的 config.yml，供 GUI 渲染/viewer 使用。"""
+        """后台找 nerfstudio 生成的 config.yml，供 GUI 渲染/viewer 使用。
+
+        只认本轮启动之后写出的：实验目录 outputs/ns/<exp>/ 下堆着历次实验，按 mtime
+        取最新时，本轮 nerfstudio 还没写出 config.yml 的那几秒会拿到上一轮的，
+        GUI 用它拉起 ns-preview 就会一直盯旧目录的 nerfstudio_models，
+        实时预览永远停在上一轮最后一个 checkpoint（本轮实测踩到）。
+        """
         nonlocal config_path
         exp_root = ROOT / args.output_dir / exp
         while not stop.is_set():
-            found = sorted(exp_root.glob("**/config.yml"), key=lambda p: p.stat().st_mtime)
+            found = []
+            for p in exp_root.glob("**/config.yml"):
+                try:
+                    if p.stat().st_mtime >= started - 60.0:
+                        found.append(p)
+                except OSError:
+                    pass
             if found:
-                config_path = found[-1]
+                config_path = max(found, key=lambda p: p.stat().st_mtime)
             stop.wait(2.0)
 
     threading.Thread(target=watch_config, daemon=True).start()

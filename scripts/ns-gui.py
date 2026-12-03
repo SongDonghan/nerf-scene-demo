@@ -271,17 +271,47 @@ def live_eval_state(run_dir: Path | None) -> dict:
     return {"run": run_dir.name, "points": pts}
 
 
+WORKER_CFG: dict[str, str] = {}   # run_dir -> 这个 worker 拿到的 config.yml
+
+
+def run_started_ts(run_dir: Path) -> float:
+    """run 目录的创建时间（Windows 上 st_ctime 就是创建时间；POSIX 上取 min 更保守）。
+
+    不能用 st_mtime：run 目录里一旦新建 preview/ 之类，mtime 就会往后跳，
+    拿它当「启动时间」会把本轮自己写出的 config.yml 也判成过期。
+    """
+    try:
+        s = run_dir.stat()
+        return min(s.st_ctime, s.st_mtime)
+    except OSError:
+        return 0.0
+
+
 def ensure_preview_worker(run_dir: Path, status: dict) -> None:
     """训练跑起来、config 出现后，拉起中间产物渲染进程（每个 run 一个）。"""
     if not LIVE_ENABLED:
         return
     name = run_dir.name
-    proc = WORKERS.get(name)
-    if proc and proc.poll() is None:
-        return
     cfg = status.get("config")
     if not cfg or not Path(cfg).exists():
         return
+    # status.json 的 config 由 ns-run 的后台线程搜（按 mtime 取最新）。训练刚启动时
+    # 新实验目录还没建，它会先拿到上一轮的 config.yml：那时起 worker 只会盯旧目录的
+    # nerfstudio_models，实时预览就卡在上一轮最后一个 checkpoint（本轮实测踩到）。
+    # 这里用 run 目录的创建时间兜底，只认本轮写出的 config。
+    try:
+        if Path(cfg).stat().st_mtime < run_started_ts(run_dir) - 60.0:
+            return
+    except OSError:
+        return
+    proc = WORKERS.get(name)
+    if proc and proc.poll() is None:
+        if WORKER_CFG.get(name) == str(cfg):
+            return
+        # config 换了（上一轮实验被误用）：停掉旧 worker，下面用新 config 重启
+        stop_worker(proc)
+        WORKERS.pop(name, None)
+    WORKER_CFG[name] = str(cfg)
     if not is_alive(status.get("pid"), run_dir):
         return
     log = run_dir / "preview" / "worker.log"
@@ -289,6 +319,61 @@ def ensure_preview_worker(run_dir: Path, status: dict) -> None:
         [PY, ROOT / "scripts" / "ns-preview.py", "--load-config", cfg,
          "--out-dir", run_dir / "preview", "--views", "3", "--res-scale", "0.6"],
         log=log,
+    )
+
+
+FINALS: dict[str, subprocess.Popen] = {}   # run_dir -> 收尾补渲进程
+FINAL_TRIED: set[str] = set()
+
+
+def last_preview_step(run_dir: Path) -> int:
+    p = run_dir / "preview" / "live.jsonl"
+    try:
+        lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return int(json.loads(lines[-1]).get("step") or 0) if lines else 0
+    except Exception:
+        return 0
+
+
+def final_ckpt_step(status: dict) -> int:
+    cfg = Path(str(status.get("config") or ""))
+    if not str(cfg) or not cfg.exists():
+        return 0
+    best = 0
+    for p in (cfg.parent / "nerfstudio_models").glob("*.ckpt"):
+        try:
+            best = max(best, int(p.stem.split("-")[-1]))
+        except ValueError:
+            pass
+    return best
+
+
+def ensure_final_preview(run_dir: Path, status: dict) -> None:
+    """训练结束/被停之后补渲最后一版：流式 worker 可能正好死在收尾那一步，
+    或者被 do_stop 提前停掉，实时预览就永远停在倒数第二个 checkpoint。"""
+    name = run_dir.name
+    if not LIVE_ENABLED or name in FINAL_TRIED:
+        return
+    proc = FINALS.get(name)
+    if proc and proc.poll() is None:
+        return
+    final = final_ckpt_step(status)
+    if final <= 0:
+        return
+    if last_preview_step(run_dir) >= final:
+        FINAL_TRIED.add(name)
+        return
+    cfg = str(status.get("config") or "")
+    try:
+        if Path(cfg).stat().st_mtime < run_started_ts(run_dir) - 60.0:
+            return
+    except OSError:
+        return
+    FINAL_TRIED.add(name)
+    FINALS[name] = spawn(
+        [PY, ROOT / "scripts" / "ns-preview.py", "--load-config", cfg,
+         "--out-dir", run_dir / "preview", "--views", "3", "--res-scale", "0.6", "--once"],
+        log=run_dir / "preview" / "final.log",
     )
 
 
@@ -302,6 +387,7 @@ def watcher() -> None:
                     ensure_preview_worker(rd, st)
                 else:
                     stop_worker(WORKERS.pop(rd.name, None))
+                    ensure_final_preview(rd, st)
         except Exception:
             pass
         time.sleep(3.0)

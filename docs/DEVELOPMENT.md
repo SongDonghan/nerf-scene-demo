@@ -688,6 +688,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 两个小坑：① `pack_splats` 内部已经把 meta.json 落盘，`export_step` 之后追加的 `step`/`space` 必须再写一次文件，否则磁盘上没有这两个键；② 四元数是 int8 存的两个补码，Python 侧读 bin 要 `view(np.int8)`（用 uint8 直接除 127 会把 -127 读成 +1.016，验证脚本会莫名其妙掉到 25 dB），前端 `(u8<<24)>>24` 本来就是对的。
     - 结论：`/splat?run=<splatfacto run>` 与「实时」区块里的人物/显示器/窗子都清晰，速度胶囊按 `radius*0.6` 出 55 cm/s，轨道模式可绕场景转。
     - **`fmt` 版本号必须跟着格式走**：`brush_splat.FMT` 与 `ns-gui.py` 的两处判据要同步（2→3），否则旧 24 字节/点的 bin 被当新格式读，画面是彩色噪点；`splat_steps()` 的扫描也要以 PLY 为准（先列 `export_*.ply` 再查对应目录），否则删掉 `preview/splat` 后永远判成「不需要重转」。
+37. **实时预览会卡在某个 checkpoint**（2026-12-03，用户报「实时预览会卡在某一个 checkpoint 上」）:
+    - 现象：新开一个 run 后，「实时」区块与 `/api/splat_steps` 永远只显示上一个 run 的最后一步（实测停在 checkpoint 005999），刷新页面也不动。
+    - 根因一（stale config）：`ns-run.py` 的 `watch_config` 在 `outputs/ns/<exp>/` 下 glob 所有 `config.yml` 按 mtime 取最新。19:03:39 启动时新实验目录还没建，`status.json` 先写成上一轮的 `outputs/ns/splatfacto-person2/splatfacto/2026-12-03_181234/config.yml`（新 config 19:03:52 才落盘）；GUI 的 `ensure_preview_worker` 拿它起 `ns-preview`，worker 盯的就是旧实验的 `nerfstudio_models/`（只有 `step-000005999.ckpt`）。铁证：run 的 `preview/worker.log` 首行「加载 pipeline：…2026-12-03_181234」与 `status.json` 的 config=190352 不一致。修法：只收 `mtime >= 启动时间 - 60 s` 的 config 再取最大。
+    - 根因二（收尾没人渲）：worker 在 run 结束瞬间可能退出或静默消失（实测 1200 步的 run 渲完 3 帧后进程就没了，日志无 traceback、显存只占 2.6/8.1 GB 非 OOM，手动重跑同一 config `--once` 正常，未能复现），最后一个 checkpoint 永远没人渲。修法：GUI watcher 在 `stop_worker` 后比对 `preview/live.jsonl` 最后一步与 `status` 里 `nerfstudio_models/*.ckpt` 的最大步数，缺就 spawn 一次 `ns-preview.py --once`（日志 `preview/final.log`）；`ns-preview` 自己也把「训练已结束直接 return」改成先把更新的一版渲完再退出。
+    - 根因三（不自愈）：worker 拿到过期 config 后不会自己换。修法：`ns-preview` 循环顶部读 `status.json` 的 config，父目录与本进程不一致就打日志「等 GUI 用新 config 重启」并 `return 0`；GUI 侧用 `WORKER_CFG` 记每个 run 用的 config，config 变了就 `stop_worker` 后用新的重启。
+    - 坑中坑：判断 config 是否「本轮的」不能用 run 目录的 `st_mtime`——run 目录里新建 `preview/` 会把 mtime 往后推，本轮自己的 config 反被判成过期（第一版就是这么漏判的）。要用 `min(st_ctime, st_mtime)`（Windows 上 `st_ctime` 是创建时间，不随内容变）。
+    - 实测：2500 步的 run 的 `worker.log` 加载的是本轮新实验 `2026-12-03_191415`，`live.jsonl` 依次 500/1500/2000；1200 步的 run 靠收尾补渲补出 `step_001199`（PSNR 28.52）；浏览器首页**不刷新**，「实时」区块自己从「共 2 次导出 / 第 1000 步 52680 高斯」长到「共 3 次导出 / 第 1500 步 131959 高斯」；中途停止到 1990 步的 run 也留下 500/1000/1500 三版。
 
 **实测记录（2026-11-28）**
 
