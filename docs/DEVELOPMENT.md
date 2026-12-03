@@ -792,6 +792,18 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 修法是另开一个实色令牌 `--panel-solid: #121226`，面板 `background: linear-gradient(...), var(--panel-solid)`——玻璃感靠 1px 高光边、顶部反光和投影维持，不靠透明度。
     - 排查手法：`getComputedStyle(panel).backgroundColor` 看 alpha，而不是看 CSS 里写的百分比。
 
+55. **缩略图墙按「整行」算高度，别把剩余高度直接给 flex**（2026-12-04，少图分段）:
+    - 1256×774 下卡片只有 612px，网格拿到的剩余高度是 127px，而 9 列缩略图每格 143px——**一屏连一整行都放不下**，用户看到的是被卡片底边切掉半行的墙，右侧还有一条压在图上方的滚动条。
+    - 两个叠加原因：（1）数据集下拉占满整行，把「自动挑 3/6/12 + 清空」挤到第二行，白吃 52px；（2）网格高度跟着 flex 走，不以行为单位。
+    - 修法：`.srcRow .srcSelect { width: auto; flex: 1 1 240px; min-width: 200px; }` 让下拉与按钮同行（网格顶从 399 提到 331）；`source.js` 的 `fitGrid()` 按 `window.innerHeight - 网格 top - 下方页脚/提示/进度条高度 - 28` 折算行数（`Math.max(2, Math.min(8, rows))`），把 `height` 设成 `rows*行高 + (rows-1)*gap`、`flex: 0 0 auto`；滚动条用 `scrollbar-width: none` + `::-webkit-scrollbar { display: none }` 隐掉，再给容器 `scroll-snap-type: y proximity`、格子 `scroll-snap-align: start`——同一行格子顶端相同，按格子吸附就等于按行吸附（实测 `scrollTop=69` 自动回到 138）。
+    - 结果：11 列 × 2 整行、墙 263px，迭代/开始训练/状态/进度都在首屏，卡片 630px 不再溢出主区。
+    - 提醒：页脚原来那条 `.srcPickHint`（「点缩略图选中/取消…」）与 `.srcStatus` 说的是同一件事，删掉后把文案并进 `status()`，省 30px 也少一句小字。
+
+56. **单列评测页的 `grid-template-rows` 只写一行，第二行会把图表压扁又被图表溢出反噬**（2026-12-04，「对比」页列表盖住 x 轴）:
+    - `.pane[data-pane="eval"] .evalbody { grid-template-rows: minmax(0, 1fr); }` 在 `bare`（单列两行）时只定义了第一行，第二行按 auto 反算：520px 高、列表 331px → 第一行只剩 189px；而 `.evalchart` 有 `min-height: 300px`，直接溢出这 189px 的行，**列表侧栏从 378 起压在图表 188..488 上**，腰部的 x 轴标签被糊掉——看起来就是「间距有问题」。
+    - 修法：`.pane[data-pane="eval"] .evalbody.bare { grid-template-rows: auto minmax(0, 1fr); }`，图表按自身高度占（300px），列表吃剩下的 204px 并在自己列内滚。实测 `gridTemplateRows` 变成 `300px 204.25px`，chart 188..488 / side 504..708，不再重叠。
+    - 排查手法：行高不对时看 `getComputedStyle(body).gridTemplateRows` 的**解析值**，别只看 CSS；再对比子元素 rect 是否有一条边落进了别人的区间。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

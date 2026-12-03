@@ -1759,11 +1759,11 @@ body::-webkit-scrollbar { display: none; }
 }
 
 .srcRow { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-.srcRow + .srcRow { margin-top: var(--s3); }
+.srcRow + .srcRow { margin-top: 12px; }
 
 .srcFoot {
-  margin-top: var(--s3);
-  padding-top: var(--s3);
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
@@ -1773,19 +1773,29 @@ body::-webkit-scrollbar { display: none; }
 .srcStatus { font-size: 12.5px; color: var(--muted); }
 .srcStatus b { color: var(--ink); font-weight: 600; }
 
+/* 页脚按字段排：字段名在控件上方，主按钮与输入框底边对齐，状态文字贴着按钮基线 */
+/* 数据集下拉跟「自动挑 / 清空」同一行：下拉吃剩余宽度，按钮就不会被挤到第二行 */
+.srcRow .srcSelect { width: auto; flex: 1 1 240px; min-width: 200px; }
+.srcFoot { align-items: flex-end; gap: 12px; }
+.srcFoot .field { display: flex; flex-direction: column; gap: 6px; flex: 0 0 160px; }
+.srcFoot .field label { font-size: 12px; color: var(--muted); }
+.srcFoot .srcGo { flex: 0 0 200px; height: 40px; }
+.srcFoot .srcStatus { padding-bottom: 10px; }
+
+/* 少图的控件跟数据分段的表单控件同一套：同高、同底色、同圆角、同字号 */
 .src select,
 .src input[type="number"] {
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  background: var(--surface);
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field-bg);
   color: var(--ink);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
-.src input[type="number"] { width: 112px; font-variant-numeric: tabular-nums; }
+.src input[type="number"] { width: 160px; font-variant-numeric: tabular-nums; }
 
 .src select:focus-visible,
 .src input:focus-visible,
@@ -2074,6 +2084,8 @@ body::-webkit-scrollbar { display: none; }
 
 /* 数据分段只有一屏表单：卡片按内容收高，在分区里垂直居中，页面上下留白对称 */
 .pane[data-pane="new"].is-on > .card:has(.segbody[data-segbody="data"]:not([hidden])) { flex: 0 0 auto; }
+/* 少图：缩略图墙按整行铺到视口底，卡片跟着长，页面滚——墙自己不画滚动条 */
+.pane[data-pane="new"].is-on > .card:has(.segbody[data-segbody="few"]:not([hidden])) { flex: 0 0 auto; }
 .pane[data-pane="new"].is-on:has(.segbody[data-segbody="data"]:not([hidden])) { justify-content: center; }
 
 /* 卡片仍然吃满分区：表单行按剩余高度均分，按钮落到卡片底部，不留一整块空 */
@@ -2112,7 +2124,17 @@ body::-webkit-scrollbar { display: none; }
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
+  /* 一屏塞两整行：格子小一点，11 列 */
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  /* 滚动条本身不画：网格高度由 JS 折算成整行，滚到哪一行都是完整的 */
+  scrollbar-width: none;
+  overscroll-behavior: contain;
 }
+
+.pane[data-pane="new"] .srcGrid::-webkit-scrollbar { display: none; }
+/* 滚到哪都停在整行上：同一行的格子顶端相同，按格子对齐就等于按行对齐 */
+.pane[data-pane="new"] .srcGrid { scroll-snap-type: y proximity; }
+.pane[data-pane="new"] .srcGrid .srcThumb { scroll-snap-align: start; }
 
 .pane[data-pane="eval"].is-on > .card {
   flex: 1 1 auto;
@@ -2467,6 +2489,10 @@ body::-webkit-scrollbar { display: none; }
 
 /* 网格行固定成一行，右侧读数再长也在列内滚，不把卡片顶破 */
 .pane[data-pane="eval"] .evalbody { grid-template-rows: minmax(0, 1fr); }
+
+/* 单列模式（对比/几何/空态）上下两行：画布按自身高度占，列表吃剩下的。
+   只写一行 minmax(0,1fr) 时第二行才 189px，而画布 min-height 300px 会溢出压住列表的 x 轴标签 */
+.pane[data-pane="eval"] .evalbody.bare { grid-template-rows: auto minmax(0, 1fr); }
 .pane[data-pane="eval"] .evalside {
   min-height: 0;
   align-content: start;

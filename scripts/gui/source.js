@@ -280,10 +280,9 @@
     '    <button class="btn srcClear" type="button">清空</button>',
     '  </div>',
     '  <div class="srcGrid"></div>',
-    '  <p class="srcHint srcPickHint">点缩略图选中/取消；至少 2 张才训练。</p>',
     '  <div class="srcRow srcFoot">',
-    '    <label class="srcLabel">迭代</label>',
-    '    <input class="srcNum" type="number" value="3000" min="500" step="500">',
+    '    <div class="field srcIter"><label for="fFewIters">迭代</label>',
+    '      <input id="fFewIters" class="srcNum" type="number" value="3000" min="500" step="500"></div>',
     '    <button class="btn solid srcGo" type="button" disabled>开始训练</button>',
     '    <span class="srcHint srcStatus">先选数据集</span>',
     '  </div>',
@@ -302,7 +301,6 @@
     var elDs = box.querySelector(".srcSelect");
     var elGrid = box.querySelector(".srcGrid");
     var elDsHint = box.querySelector(".srcDsHint");
-    var elPickHint = box.querySelector(".srcPickHint");
     var elNPick = box.querySelector(".srcNPick");
     var elPct = box.querySelector(".srcPct");
     var elPsnr = box.querySelector(".srcPsnr");
@@ -333,9 +331,11 @@
         nodes[i].querySelector(".no").textContent = at >= 0 ? String(at + 1) : String(idx);
       }
       btnGo.disabled = running || picked.length < 2;
-      elPickHint.textContent = picked.length < 2
-        ? "点缩略图选中/取消；至少 2 张才训练（3 张以下没有留出视角）。"
-        : "已选 " + picked.length + " 张，序号是点击顺序；训练时按这些帧造子集。";
+      if (!running) {
+        status(picked.length < 2
+          ? "点缩略图选中/取消；至少 2 张才训练（3 张以下没有留出视角）"
+          : "已选 " + picked.length + " 张，序号是点击顺序");
+      }
     }
 
     function renderGrid() {
@@ -355,6 +355,35 @@
         elGrid.appendChild(d);
       });
       paint();
+      fitGrid();
+    }
+
+    // 缩略图墙按整行铺到视口底：滚到哪一行都不会露出半张图，墙自己不画滚动条
+    function fitGrid() {
+      var first = elGrid.firstElementChild;
+      if (!first) { return; }
+      var rowH = first.getBoundingClientRect().height;
+      var top = elGrid.getBoundingClientRect().top;
+      if (!rowH || top <= 0) { return; }
+      var gap = parseFloat(getComputedStyle(elGrid).rowGap) || 0;
+      // 墙下面还有提示、页脚、进度条，先减掉它们，墙才不会被挤到视口外
+      var tail = 0;
+      var seen = false;
+      var kids = elGrid.parentElement.children;
+      for (var i = 0; i < kids.length; i++) {
+        var c = kids[i];
+        if (c === elGrid) { seen = true; continue; }
+        if (!seen || c.hidden) { continue; }
+        var r = c.getBoundingClientRect();
+        if (!r.height) { continue; }
+        var cs = getComputedStyle(c);
+        tail += r.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+      }
+      var rows = Math.floor((window.innerHeight - top - tail - 28 + gap) / (rowH + gap));
+      rows = Math.max(2, Math.min(8, rows));
+      elGrid.style.maxHeight = "none";
+      elGrid.style.height = Math.round(rows * rowH + (rows - 1) * gap) + "px";
+      elGrid.style.flex = "0 0 auto";
     }
 
     function onThumb() {
@@ -474,6 +503,10 @@
       quick[i].addEventListener("click", function () { evenPicks(Number(this.dataset.pick)); });
     }
     btnClear.addEventListener("click", function () { picked = []; paint(); });
+
+    window.addEventListener("resize", fitGrid);
+    // 分区淡入时高度还在动，等过渡走完再折一次
+    document.addEventListener("pane:show", function () { fitGrid(); setTimeout(fitGrid, 80); });
 
     btnGo.addEventListener("click", function () {
       if (!picked.length || running) { return; }
