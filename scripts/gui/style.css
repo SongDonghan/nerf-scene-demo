@@ -1741,7 +1741,7 @@ body::-webkit-scrollbar { display: none; }
 
 .srcLead {
   margin: 0 0 var(--s3);
-  max-width: 64ch;
+  max-width: 78ch;
   font-size: 12.5px;
   line-height: 1.65;
   color: var(--muted);
@@ -1787,7 +1787,7 @@ body::-webkit-scrollbar { display: none; }
   display: grid;
   place-items: center;
   gap: 10px;
-  min-height: 176px;
+  min-height: 150px;
   padding: var(--s4);
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-sub);
@@ -1894,7 +1894,7 @@ body::-webkit-scrollbar { display: none; }
 .srcHistHead .srcHint { margin-left: auto; }
 
 /* 生成历史最多占 3 行多一点，超了自己滚：7 条记录会把卡片撑到 1000px，整页跟着滚 */
-.srcRuns { display: grid; gap: 8px; max-height: 168px; overflow-y: auto; scrollbar-width: thin; }
+.srcRuns { display: grid; gap: 8px; max-height: 148px; overflow-y: auto; scrollbar-width: thin; }
 
 .srcRun {
   display: flex;
@@ -2013,6 +2013,72 @@ body::-webkit-scrollbar { display: none; }
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* 新建卡片原来没有内边距，分段控件与标题离卡片边只有 10px，和评测卡（20px）不一致 */
+.pane[data-pane="new"] > .card { padding: 18px 20px 16px; }
+
+/* 表单变短之后卡片只剩 487px、下面空一条；让卡片吃满分区高度，操作按钮贴到卡片底部 */
+.pane[data-pane="new"].is-on {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pane[data-pane="new"].is-on > .card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 卡片变成 flex 列之后 .seg 会被拉成整行，收回到内容宽度 */
+.pane[data-pane="new"] .seg { align-self: flex-start; }
+
+.pane[data-pane="new"] .segbody {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pane[data-pane="new"] .segbody .panel {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 表单只有 400px 高、卡片却有 575px：把表单块整体居中，让上下余白对半分，
+   比"按钮贴底、中间空一条"更像刻意留白 */
+.pane[data-pane="new"] .segbody[data-segbody="data"] .panel { justify-content: center; }
+
+/* 单图/少图：生成历史接着卡片剩下的高度长，条目多时自己滚，卡片不留大块空 */
+.pane[data-pane="new"] .segbody > div[data-src],
+.pane[data-pane="new"] .src {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pane[data-pane="new"] .srcHist {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pane[data-pane="new"] .srcRuns { flex: 1 1 auto; max-height: none; min-height: 0; }
+
+/* 少图的缩略图墙交给卡片内部滚：原来铺到卡片外面，最后一行被切在半空 */
+.pane[data-pane="new"] .srcGrid {
+  /* basis 0 才会“占满剩余高度”；写 auto 时内容高度会成为基准，网格被挤到 105px */
+  flex: 1 1 0%;
+  min-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .pane[data-pane="eval"].is-on > .card {
@@ -2214,4 +2280,22 @@ body::-webkit-scrollbar { display: none; }
   .btn,
   .btn:active:not(:disabled) { transform: none; transition: none; }
 }
+
+/* 新建页的训练表单：原来一组输入框铺满 1100px，眼睛要横着扫两屏；
+   改成两列 900px 的栅格，.pair 用 display:contents 拆开，字段自然落到两列里 */
+.segbody[data-segbody="data"] .form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  max-width: 900px;
+}
+
+/* 三段小标题（数据/训练/选项）在这么短的表单里只是噪音，去掉省下 100px 高度 */
+.segbody[data-segbody="data"] .form .grouplabel { display: none; }
+.segbody[data-segbody="data"] .form .check { align-self: center; }
+
+.segbody[data-segbody="data"] .form .pair { display: contents; }
+.segbody[data-segbody="data"] .actions { max-width: 900px; }
+/* 主按钮原来跟着表单一起铺到 900px，像一条横幅；收到 260，副按钮三连排到 520 */
+.segbody[data-segbody="data"] .actions .btn.solid { max-width: 260px; }
+.segbody[data-segbody="data"] .actions .trio { max-width: 520px; }
 
