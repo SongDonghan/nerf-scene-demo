@@ -165,6 +165,7 @@ demo：同一个球，光源从左上移到右下，阴影跟着走。
 - 缺口：前馈只有一张图、没有位姿，splatfacto 要的是「多视角照片 + `sparse_pc.ply`」，所以中间补一层 `scripts/ff-views.py`。
 - 做法：解出前馈 `splat.bin` 的高斯 → 用 gsplat 绕物体渲 16~24 个视角（256²，仰角 12°）当伪 GT → 同一批高斯点（6 万）写成 `sparse_pc.ply`，产物 `data/ff/<set>/` 直接喂 `ns-run.py --model splatfacto`。
 - 接线：`POST /api/ff_refine {set, iters}` → 转数据集 → `do_start` 起 splatfacto（`all_frames=True`）；「新建 → 单图」生成完成后出现「再微调 3DGS」按钮，训完在「运行 / 漫游」里看。
+- 生成完就地进漫游：window.openFFInRoam(set) 让漫游页改吃 /api/ff_steps + /api/ff.bin，不再跳到独立页（步骤 4 收尾）。
 - 实测（汉堡）：3000 步 / 16 视角 → 测试 PSNR 23.41、20 万高斯，漫游进去能看清夹层与盘子；椅子 1500 步 / 24 视角 → 1.56 万高斯，形状认得出但表面发虚。
 - 结论：链路通，质量上限受前馈的「薄片壳」限制（伪 GT 本身就带玻璃感），这也正是 LAB 里「初始化与正则才是瓶颈」那条观察的现场版。
 ## 3. 进度与实测

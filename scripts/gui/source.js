@@ -182,6 +182,12 @@
         if (r.done) {
           var a = el("a", "srcLink", "漫游查看 →");
           a.href = "/splat?ff=" + encodeURIComponent(r.id);
+          // 工作台里就地切到漫游页；薄壳页 /ff 仍按原链接跳走
+          a.addEventListener("click", function (ev) {
+            if (!window.openFFInRoam) { return; }
+            ev.preventDefault();
+            window.openFFInRoam(r.id);
+          });
           row.appendChild(a);
         }
         elRuns.appendChild(row);
@@ -206,6 +212,15 @@
           elGo.disabled = !picked;
           if (job.state === "done") {
             status('生成完成：<a href="/splat?ff=' + encodeURIComponent(job.set || "") + '">在漫游里打开 →</a>');
+            var lnk = document.querySelector(".srcStatus a");
+            if (lnk && window.openFFInRoam && job.set) {
+              // 同一个 set 也先塞进漫游页，点页签就直接能走，不用再等加载
+              window.openFFInRoam(job.set);
+              lnk.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                window.openFFInRoam(job.set);
+              });
+            }
             elRefine.dataset.set = job.set || "";
             elRefine.hidden = false;
             elRefine.disabled = false;
@@ -534,7 +549,9 @@
     var seg = root.closest(".segbody");
     if (seg && seg.hidden) { return; }
     mount(root, {
-      onDone: function () {
+      onDone: function (kind, id) {
+        // kind=ff 是单图生成结果，kind=run 是起训/微调：都切到漫游，前者直接载入那套高斯
+        if (kind === "ff" && id && window.openFFInRoam) { window.openFFInRoam(id); return; }
         if (window.Panes) { window.Panes.show("roam"); }
       }
     });

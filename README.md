@@ -279,6 +279,9 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ![前馈出的椅子：同一套 WebGL2 查看器，W/A/S/D 能走进去看](docs/images/gui-ff-splat-2026-12-03.png)
 
 ![同一个链路跑汉堡：盘子和夹层都在（面片越薄，逆光处越透）](docs/images/gui-ff-splat-burger-2026-12-03.png)
+  生成完不再跳页：结果直接摆进工作台的**漫游**页（`window.openFFInRoam(set)` 让 `pollSplat` 改问 `/api/ff_steps`、`/api/ff.bin`，画布沿用同一个查看器），历史列表里的「漫游查看 →」也改成同页切换。换 run 时这段自动失效，不会把漫游页粘在旧物体上。
+
+  ![单图生成完就地进漫游：汉堡在漫游页里，W/A/S/D 直接走进去](docs/images/gui-ff-roam-2026-12-03.png)
 
 - **前馈结果再微调成 3DGS**（2026-12-03）：单图生成完成后，「新建 → 单图」里多出一个「再微调 3DGS」按钮——`scripts/ff-views.py` 解出前馈的 20 万颗高斯，绕物体渲 24 个视角当伪 GT、同一批点写 `sparse_pc.ply`，再起 splatfacto 1500 步。产物就是一条普通 run，`/splat?run=` 照常漫游。两个反直觉点：① 伪 GT 的背景要用**深色**（白底会让模型长出满屏白色大高斯，走进去等于站在白雾里，汉堡 3000 步从 PSNR 17.6 / 白雾变成 23.4 / 干净）；② 前馈本质是一层薄片壳，微调只能把壳擦亮，补不出背面。
 

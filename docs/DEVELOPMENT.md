@@ -733,6 +733,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **坑四（伪 GT 用白底，等于让 splatfacto 给你造一团白雾）**：白底 + 物体很小，模型会分配大量白色大高斯去铺满整个视野，训练 PSNR 能到 17.5（1500 步 11.9 / 3000 步 17.6），但一进漫游页就是「站在白雾里看物体」。背景改成接近查看器底色的深色 `[[0.04,0.04,0.05]]` 后，同样 3000 步 PSNR 23.4，雾跟深色背景同色、物体反而清楚。**伪 GT 的背景色要跟最终查看器的背景色对齐，而不是跟「好看的白底」对齐。**
     - 端到端：`POST /api/ff_refine {set, iters}` 先跑 `ff-views.py`（24 视角 256²）再造 `data/ff/<set>/`，然后复用 `do_start` 起 splatfacto（`all_frames=True`、`preview_every=iters/3`），训完就是一条普通 run，`/splat?run=` 照常漫游。前端「新建 → 单图」生成完成后才出现「再微调 3DGS」按钮。
     - 另一个小坑：用 `ego_click` 的 xpath 定位按钮能「ok」但其实点空了（`ego_js` 里直接 `el.click()` 立刻生效），自动化验证交互时先看状态文本有没有变，别只看 click 返回值。
+43. **把前馈产物塞进工作台的漫游页，最麻烦的是「它不是一个 run」**（2026-12-03，步骤 4：上传一张图 → 一键出 3D → 实时漫游）:
+    - **为什么不能直接复用**：漫游页的数据源是 `/api/splat_steps?run=<run>` + `/preview?run=&f=`（训练产物在 `outputs/_runs/<run>/preview/splat/` 下）；前馈跟 run 毫无关系，它在 `outputs/_ff/<set>/splat/`，接口是 `/api/ff_steps?set=` 与 `/api/ff.bin?set=`。硬塞进 run 逻辑只会拿到空列表。
+    - 修法：`SPL` 加一个 `ff` 字段当数据源开关。`pollSplat()` 里先算当前 run 目录名 `name`，再 `if (SPL.ff) { if (name !== SPL._ffRun) { SPL.ff = "" } else { pollFF(); return; } }`；`pollFF` 打完 `/api/ff_steps` 照样写 `SPL.steps`，`renderLiveSplat` 里 url 按 `SPL.ff` 二选一。顺序别弄反：先判 ff 再算 name，起完新训练就会一直粘在旧物体上。
+    - `window.openFFInRoam(set)`：切页签（`Panes.show("roam")`）+ 重置 `steps/idx/_loaded/_sig` + 立刻 `pollFF()`。必须挂到 `window` 上——app.js 整个包在 IIFE 里，没有别的对外通道。
+    - 交互：单图生成完成时 `onDone("ff", set)` 自动切到漫游页（这就是「一键」）；历史列表的「漫游查看 →」在 `preventDefault` 后调同一个函数；`/ff` 薄壳页没有 `openFFInRoam` 时仍走原 `/splat?ff=` 跳转，两套都留着。
+    - 排查提示：页签切过去但画布是黑的，先看 `Panes.show` 之后有没有触发 `renderLiveSplat`（画布 0×0 的坑见 41-二）；`__splatDiag` 只在 `?debug=1` 时存在，工作台里没有它属正常。
 
 **实测记录（2026-11-28）**
 

@@ -1044,7 +1044,7 @@
   var LPC_STATE = { step: null, mode: "both", busy: false };
   /* Brush 没有 live.jsonl，训练期间能拿到的只有 export_*.ply 转出来的高斯云；
      所以「实时」区块对 brush 走另一条数据源 /api/splat_steps。 */
-  var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "", autoRun: "" };
+  var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "", autoRun: "", ff: "" };
   var SVIEW = window.createSplatViewer ? window.createSplatViewer("liveSplatCanvas") : null;
 
   /* 漫游页签默认是 display:none，画布在里面初始化时只有 0×0：不切回来就别跑 rAF，
@@ -1291,8 +1291,10 @@
       empty.hidden = true;
       if (SPL._loaded !== p.step) {
         SPL._loaded = p.step;
-        var url = "/preview?run=" + encodeURIComponent(SPL.run) + "&f=" +
-          encodeURIComponent(p.file) + "&v=" + p.bytes;
+        var url = SPL.ff
+          ? "/api/ff.bin?set=" + encodeURIComponent(SPL.ff) + "&v=" + p.bytes
+          : "/preview?run=" + encodeURIComponent(SPL.run) + "&f=" +
+            encodeURIComponent(p.file) + "&v=" + p.bytes;
         SVIEW.load(url, p).then(function () { if (roamOn()) SVIEW.show(true); }).catch(function () {});
       } else if (roamOn()) {
         SVIEW.show(true);
@@ -1515,8 +1517,13 @@
   }
   /* Brush 的高斯云版本列表：run 目录的 preview/splat 下每个 step 目录就是一次导出。 */
   function pollSplat() {
+    // 前馈（单图生成）不是 run，没有 /api/splat_steps；它走 /api/ff_steps，一个 set 只有一版
     var name = "";
     if (state.run && state.run.run_dir) name = String(state.run.run_dir).split(/[\\/]/).pop();
+    if (SPL.ff) {
+      // 换了一条训练 run（或根本没有 run）就不再显示前馈那套，免得漫游页一直停在旧物体上
+      if (name !== SPL._ffRun) { SPL.ff = ""; } else { pollFF(); return; }
+    }
     if (!name) return;
     api("/api/splat_steps?run=" + encodeURIComponent(name)).then(function (d) {
       if (!d || d.error) return;
@@ -1536,6 +1543,39 @@
       renderLive();
     }).catch(function () {});
   }
+
+  /* 前馈产物：/api/ff_steps?set= 只有一版（step 固定 1），直接摆进漫游页。 */
+  function pollFF() {
+    var set = SPL.ff;
+    api("/api/ff_steps?set=" + encodeURIComponent(set)).then(function (d) {
+      if (!d || d.error || !SPL.ff || SPL.ff !== set) return;
+      var steps = d.steps || [];
+      SPL.run = set;
+      SPL.steps = steps;
+      if (steps.length && SPL.autoRun !== set) {
+        SPL.autoRun = set;
+        LIVE.view = "splat";
+      }
+      if (SPL.follow) SPL.idx = null;
+      renderLive();
+    }).catch(function () {});
+  }
+
+  /* 从「新建 → 单图」跳到漫游页：set 是 outputs/_ff 下的目录名。 */
+  function openFFInRoam(set) {
+    if (!set) { return; }
+    if (window.Panes) { window.Panes.show("roam"); }
+    SPL.ff = set;
+    SPL._ffRun = (state.run && state.run.run_dir) ? String(state.run.run_dir).split(/[\\/]/).pop() : "";
+    SPL.run = set;
+    SPL.steps = [];
+    SPL.idx = null;
+    SPL._loaded = null;
+    SPL._sig = null;
+    LIVE.view = "splat";
+    pollFF();
+  }
+  window.openFFInRoam = openFFInRoam;
 
   /* ------------------------------------------------------------- actions */
 
