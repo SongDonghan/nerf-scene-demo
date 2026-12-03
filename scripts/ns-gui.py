@@ -1097,6 +1097,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.do_viewer())
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
+        if u.path == "/api/ff_refine":
+            return self.send_json(self.ff_refine(body))
         if u.path == "/api/ff_start":
             return self.send_json(ff_start(str(body.get("name") or ""), str(body.get("data") or "")))
         if u.path == "/api/pick_start":
@@ -1139,6 +1141,44 @@ class Handler(BaseHTTPRequestHandler):
             return res
         res.update({"subset": sub, "picks": sorted({int(x) for x in picks}), "iters": iters})
         return res
+    def ff_refine(self, body: dict) -> dict:
+        """把某一版单图前馈结果转成可训练的小数据集，再用它微调 splatfacto。
+
+        前馈只给一个物体、没有多视角图；ff-views.py 用 gsplat 从前馈高斯重建一圈
+        环绕视角（白底），并把同一批高斯点写成 sparse_pc.ply 当初始点，于是
+        「前馈点云当初始点 + 少图微调」这条链对单图也成立了。
+        """
+        raw = str(body.get("set") or "").strip()
+        if not raw or not SAFE_NAME.match(raw):
+            return {"error": "先挑一版生成结果"}
+        d = (FF_DIR / raw).resolve()
+        if not (d / "splat" / "meta.json").is_file():
+            return {"error": "这一版还没有 splat.bin，等前馈跑完"}
+        try:
+            iters = int(body.get("iters") or 1500)
+        except Exception:
+            return {"error": "迭代数不合法"}
+        out = ROOT / "data" / "ff" / raw
+        cmd = [PY, ROOT / "scripts" / "ff-views.py", "--set", raw,
+               "--out", str(out), "--views", "24", "--size", "256"]
+        try:
+            proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
+                                  errors="replace", timeout=600, env=tool_env())
+        except Exception as exc:
+            return {"error": "转数据集失败：%s" % exc}
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
+            return {"error": "转数据集失败：" + " / ".join(tail)}
+        res = self.do_start({
+            "dataset": "data/ff/" + raw, "model": "splatfacto", "iters": iters,
+            "exp": "splatfacto-ff-" + raw, "all_frames": True,
+            "preview_every": max(150, int(round(iters / 3.0))), "live": True,
+        })
+        if res.get("error"):
+            return res
+        res.update({"set": raw, "dataset": "data/ff/" + raw, "iters": iters})
+        return res
+
     def do_start(self, body: dict) -> dict:
         global LIVE_ENABLED
         global_start = LIVE_ENABLED

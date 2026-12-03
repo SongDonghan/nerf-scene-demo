@@ -280,6 +280,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![同一个链路跑汉堡：盘子和夹层都在（面片越薄，逆光处越透）](docs/images/gui-ff-splat-burger-2026-12-03.png)
 
+- **前馈结果再微调成 3DGS**（2026-12-03）：单图生成完成后，「新建 → 单图」里多出一个「再微调 3DGS」按钮——`scripts/ff-views.py` 解出前馈的 20 万颗高斯，绕物体渲 24 个视角当伪 GT、同一批点写 `sparse_pc.ply`，再起 splatfacto 1500 步。产物就是一条普通 run，`/splat?run=` 照常漫游。两个反直觉点：① 伪 GT 的背景要用**深色**（白底会让模型长出满屏白色大高斯，走进去等于站在白雾里，汉堡 3000 步从 PSNR 17.6 / 白雾变成 23.4 / 干净）；② 前馈本质是一层薄片壳，微调只能把壳擦亮，补不出背面。
+
+![前馈的椅子再微调 1500 步：座面、靠背、四条腿都在，表面仍发虚](docs/images/gui-ff-refine-2026-12-03.png)
+
+![汉堡前馈 + 3000 步微调：夹层和盘子清楚，背景雾跟深色底色融在一起](docs/images/gui-ff-refine-burger-2026-12-03.png)
+
 - **Brush 的 viewer / 环绕视频**：Brush 只吐 export_&lt;step&gt;.ply，没有 config.yml，所以 ns-viewer 与 ns-video.py 那套读 load_config 的链路都用不了。为此加了两条独立通道，都直接吃 PLY：
   - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))，并保留 scale 三轴与四元数（查看器要靠它们算各向异性协方差）；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外、以及 6 倍相机环半径以外的浮空长尾，再压成 **32 字节/点**的 splat.bin + meta.json（xyz f32×3 / scale f32×3 / quat int8×4 / rgb u8×3 / opacity u8；meta 里 `fmt:3` 标布局版本，`center`/`radius` 取**相机位**的均值与中位环半径 ×1.25，没有 transforms.json 才退回点云分位数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
   - scripts/gui/splat-view.js + splat.html + splat.js：WebGL2 高斯泼溅查看器——属性走 4 张 RGBA32F/RGBA8 纹理（位置+不透明度 / scale / 四元数 / 颜色）+ 1 张 R32I 排序纹理，顶点着色器用 `gl_InstanceID` 取高斯、算 2D 椭圆（雅可比 + 特征分解），片段阶段 `exp(-4.5 r²)` 加权、`SRC_ALPHA/ONE_MINUS_SRC_ALPHA` 远→近混合；排序是 CPU 计数排序（768 桶）。相机有「漫游 / 轨道」两种模式，键盘鼠标手柄操作见上一条；查看器做成工厂 `createSplatViewer(canvasId)`，独立页与「实时」区块各挂一个实例。标题栏直接写 export_30000 · 400,000 个高斯
@@ -424,6 +430,7 @@ unseen 视角前五个频带的 PSNR 全为负（误差能量 > 信号能量）�
 | Brush 训练启动器（GUI 用，写 status.json + 预览帧） | `scripts/brush-run.py` |
 | Brush PLY / nerfstudio checkpoint → 32 字节/点 splat.bin + meta（viewer 用） | `scripts/brush_splat.py`、`scripts/nsplat.py` |
 | 单图 → 3D 前馈（TripoSR → 网格 → 20 万高斯，写同一份 splat.bin） | `scripts/ff-init.py` |
+| 前馈结果 → 多视角伪 GT + `sparse_pc.ply`，当 splatfacto 的初始点继续微调 | `scripts/ff-views.py` |
 | 按等角度抽帧造少图子集（抽帧 + 复制图 + 按可见性过滤稀疏点云） | `scripts/views-subset.py` |
 | Brush PLY → 环绕视频（gsplat 3DGS 光栅化 + ffmpeg） | `scripts/brush-render-video.py` |
 | mininerf 训练启动器（GUI 用，同上） | `scripts/mininerf-run.py` |

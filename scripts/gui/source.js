@@ -10,6 +10,7 @@
     state: "/api/state",
     ffRuns: "/api/ff_runs",
     ffStart: "/api/ff_start",
+    ffRefine: "/api/ff_refine",
     frames: "/api/dataset_frames?data=",
     pickStart: "/api/pick_start",
     log: "/api/log"
@@ -89,6 +90,34 @@
     var dead = false;
 
     function status(html) { elStatus.innerHTML = html; }
+
+    // 单图前馈只出一个物体；「再微调」把前馈点云当初始点、拿环绕视角当监督，
+    // 让 splatfacto 再优化一遍（产物进「运行」页签，和普通训练一样能漫游）。
+    var elRefine = el("button", "btn", "再微调 3DGS");
+    elRefine.type = "button";
+    elRefine.hidden = true;
+    elRefine.style.marginLeft = "10px";
+    elStatus.parentNode.insertBefore(elRefine, elStatus.nextSibling);
+    elRefine.addEventListener("click", function () {
+      var setName = elRefine.dataset.set || "";
+      if (!setName || elRefine.disabled) { return; }
+      elRefine.disabled = true;
+      elRefine.textContent = "正在转数据集…";
+      postJSON(CSS.ffRefine, { set: setName, iters: 1500 }).then(function (d) {
+        if (d.error) {
+          elRefine.disabled = false;
+          elRefine.textContent = "再微调 3DGS";
+          status("微调起不来：" + d.error);
+          return;
+        }
+        elRefine.textContent = "已开始微调";
+        status("前馈点云当初始点，微调 splatfacto（1500 步）；训完在「运行」页签看进度与漫游。");
+        if (opts.onDone) { opts.onDone("run", ""); }
+      }).catch(function () {
+        elRefine.disabled = false;
+        elRefine.textContent = "再微调 3DGS";
+      });
+    });
 
     function showLog(list) {
       if (!list || !list.length) { elLog.hidden = true; return; }
@@ -177,6 +206,10 @@
           elGo.disabled = !picked;
           if (job.state === "done") {
             status('生成完成：<a href="/splat?ff=' + encodeURIComponent(job.set || "") + '">在漫游里打开 →</a>');
+            elRefine.dataset.set = job.set || "";
+            elRefine.hidden = false;
+            elRefine.disabled = false;
+            elRefine.textContent = "再微调 3DGS";
             if (opts.onDone) { opts.onDone("ff", job.set || ""); }
           } else if (job.state === "error") {
             status("生成失败，看下面的日志");

@@ -725,6 +725,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **坑五（浏览器缓存看不到新结构）**：同一 URL 反复 `page.goto` 会用缓存的 `index.html`，改了 HTML 却还是旧布局。调试一律加 `?bust=<时间戳>`，并顺手 bump `?v=`（这一轮 style.css 到 v=58、app.js 到 v=57、source.js v=3、panes.js v=1、splat-view.js v=11、splat.js v=11）。
     - **坑六（sloplint 的三条新 FAIL）**：①`card nested in card`——训练表单从右栏搬进新建卡片后 `<aside class="panel card">` 变成卡片套卡片，去掉 `card`、用 `.segbody > .panel` 清掉边框内边距；②破折号——常驻条的初值写了 `PSNR —` / `— / —`，全改成 `PSNR` / `0 / 0`；③`two sticky top:0`——顶栏与常驻运行条都吸在 0，运行条改 `top: 6px`（.main 自己是滚动容器，视觉上仍贴在顶栏下方）。另外 ff.html / pick.html 变成只引外链 CSS 的薄壳后，单独跑 lint 会报 `26a no :focus-visible` 与 `34 no overflow-x: clip`，在 head 里补一个带 Hallmark 头注释的 `<style>` 块写这两条即可。
 
+42. **拿前馈点云当 3DGS 初始点，真正卡住的不是点云而是「没有多视角」和「背景是白的」**（2026-12-03，步骤 3：前馈点云当 splatfacto 初始点）:
+    - **为什么必须自造数据集**：`scripts/ff-init.py` 只吃一张图，产物是**一个物体**，没有 transforms.json 的 120 个位姿。splatfacto 要的是「一堆带位姿的照片 + `sparse_pc.ply`」，所以中间必须补一层 `scripts/ff-views.py`：解出前馈 `splat.bin` 的高斯 → 用 gsplat 绕物体渲 16~24 个视角当伪 GT → 同时把同一批高斯点写成 `sparse_pc.ply`（6 万点）当初始点。产物目录（`data/ff/<set>/`）直接喂 `ns-run.py --model splatfacto`，训练侧零改动。
+    - **坑一（gsplat 的参数形状）**：单场景参数不能带 batch 维——`means/quats/scales/colors` 一律 `(N,·)`，`opacities` 必须是 `(N,)`（从 32 字节布局读出来是 `(N,1)`，要 `reshape(-1)`），只有 `viewmats` 和 `K` 是每视角一条。写成 `(1,N,3)` 会得到 `AssertionError: torch.Size([1, 200000, 3])`。
+    - **坑二（不预载 CUDA kernel 会现场 JIT 并撞 WinError 5）**：直接 `from gsplat import rasterization` 会触发编译，落到 `C:\Users\<user>\AppData\Local\torch_extensions\...\gsplat_cuda` 上被拒（`PermissionError: [WinError 5] 拒绝访问`）。照 `scripts/brush-render-video.py` 的做法，先 `importlib.util.spec_from_file_location` 把它当模块 exec（文件名带连字符不能 import）再调 `_preload_gsplat_cuda()`，日志出现「[brush-video] gsplat CUDA kernel 命中仓库内缓存」之后才 import gsplat。
+    - **坑三（OpenGL 的 c2w 与 gsplat 要的 OpenCV viewmat 差两个轴符号）**：`transforms.json` 存 OpenGL 相机（+Y 上、-Z 前），gsplat 的 `viewmats` 要 OpenCV（+Y 下、+Z 前），换算只有 `w2c_cv = diag(1,-1,-1,1) @ inv(c2w_gl)`。不翻转时渲出来全白（相机看反了），而 transforms.json 里仍要写未翻转的 OpenGL 矩阵，两个约定必须分开写。
+    - **坑四（伪 GT 用白底，等于让 splatfacto 给你造一团白雾）**：白底 + 物体很小，模型会分配大量白色大高斯去铺满整个视野，训练 PSNR 能到 17.5（1500 步 11.9 / 3000 步 17.6），但一进漫游页就是「站在白雾里看物体」。背景改成接近查看器底色的深色 `[[0.04,0.04,0.05]]` 后，同样 3000 步 PSNR 23.4，雾跟深色背景同色、物体反而清楚。**伪 GT 的背景色要跟最终查看器的背景色对齐，而不是跟「好看的白底」对齐。**
+    - 端到端：`POST /api/ff_refine {set, iters}` 先跑 `ff-views.py`（24 视角 256²）再造 `data/ff/<set>/`，然后复用 `do_start` 起 splatfacto（`all_frames=True`、`preview_every=iters/3`），训完就是一条普通 run，`/splat?run=` 照常漫游。前端「新建 → 单图」生成完成后才出现「再微调 3DGS」按钮。
+    - 另一个小坑：用 `ego_click` 的 xpath 定位按钮能「ok」但其实点空了（`ego_js` 里直接 `el.click()` 立刻生效），自动化验证交互时先看状态文本有没有变，别只看 click 返回值。
 
 **实测记录（2026-11-28）**
 

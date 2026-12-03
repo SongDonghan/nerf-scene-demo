@@ -57,7 +57,7 @@
   }
 
   function initial() {
-    var h = String(location.hash || "").replace(/^#/, "");
+    var h = String(location.hash || "").replace(/^#/, "").split(/[^a-z]/)[0];
     if (NAMES.indexOf(h) >= 0) { return h; }
     try {
       var last = String(localStorage.getItem(KEY) || "");
@@ -76,7 +76,7 @@
       });
     }
     window.addEventListener("hashchange", function () {
-      var h = String(location.hash || "").replace(/^#/, "");
+      var h = String(location.hash || "").replace(/^#/, "").split(/[^a-z]/)[0];
       if (NAMES.indexOf(h) >= 0 && h !== cur) { show(h, { hash: false }); }
     });
   }
