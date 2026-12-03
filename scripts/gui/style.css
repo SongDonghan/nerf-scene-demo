@@ -972,6 +972,7 @@ select option:disabled { color: var(--faint); }
 .evalfigs > div {
   padding: 10px 12px;
   border-radius: var(--r-sub);
+  border: 1px solid var(--line);
   background: var(--surface-2);
 }
 .evalfigs dt { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); }
@@ -1468,6 +1469,8 @@ body::-webkit-scrollbar { display: none; }
   --pearl-3: rgba(104, 156, 255, .62);
   --pearl-4: rgba(186, 150, 255, .55);
   --panel-bg: rgba(18, 18, 38, .94);
+  /* 浮在表单上的面板要"看起来"不透：0.94 的烟色底会透出下面的输入框，像重影 */
+  --panel-solid: #121226;
   --panel-line: rgba(255, 255, 255, .16);
   --panel-shadow: 0 26px 60px rgba(2, 3, 16, .62);
 }
@@ -1536,8 +1539,9 @@ body::-webkit-scrollbar { display: none; }
   height: 100%;
   opacity: 0;
   pointer-events: none;
-  /* 点 label[for] 时浏览器会去激活原生下拉，弹出系统灰面板；彻底隐藏就只剩自绘面板 */
-  visibility: hidden;
+  /* 点 label[for] 时浏览器会去激活原生下拉，弹出系统灰面板；
+     visibility:hidden 在部分 Chrome 上仍会弹系统列表，直接不渲染最稳 */
+  display: none;
 }
 .selbtn {
   display: flex;
@@ -1590,7 +1594,7 @@ body::-webkit-scrollbar { display: none; }
   /* 纯 --lg-bg 只有 8% 白，面板会透出下面的输入框；叠一层烟色底再上玻璃高光 */
   background:
     linear-gradient(158deg, var(--lg-bg), var(--card-sheen)),
-    color-mix(in oklab, var(--panel-bg) 96%, transparent);
+    var(--panel-solid);
   -webkit-backdrop-filter: blur(20px) saturate(170%);
   backdrop-filter: blur(20px) saturate(170%);
   box-shadow:
@@ -2066,7 +2070,20 @@ body::-webkit-scrollbar { display: none; }
 
 /* 表单只有 400px 高、卡片却有 575px：把表单块整体居中，让上下余白对半分，
    比"按钮贴底、中间空一条"更像刻意留白 */
-.pane[data-pane="new"] .segbody[data-segbody="data"] .panel { justify-content: center; }
+.pane[data-pane="new"] .segbody[data-segbody="data"] .panel { justify-content: flex-start; }
+
+/* 数据分段只有一屏表单：卡片按内容收高，在分区里垂直居中，页面上下留白对称 */
+.pane[data-pane="new"].is-on > .card:has(.segbody[data-segbody="data"]:not([hidden])) { flex: 0 0 auto; }
+.pane[data-pane="new"].is-on:has(.segbody[data-segbody="data"]:not([hidden])) { justify-content: center; }
+
+/* 卡片仍然吃满分区：表单行按剩余高度均分，按钮落到卡片底部，不留一整块空 */
+.segbody[data-segbody="data"] .form {
+  /* 只有一屏字段：不抢剩余高度，卡片按内容收高，页面里再把卡片居中 */
+  flex: 0 0 auto;
+  align-content: start;
+}
+
+.segbody[data-segbody="data"] .actions { flex: 0 0 auto; }
 
 /* 单图/少图：生成历史接着卡片剩下的高度长，条目多时自己滚，卡片不留大块空 */
 .pane[data-pane="new"] .segbody > div[data-src],
@@ -2075,6 +2092,7 @@ body::-webkit-scrollbar { display: none; }
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 
 .pane[data-pane="new"] .srcHist {
@@ -2088,9 +2106,10 @@ body::-webkit-scrollbar { display: none; }
 
 /* 少图的缩略图墙交给卡片内部滚：原来铺到卡片外面，最后一行被切在半空 */
 .pane[data-pane="new"] .srcGrid {
-  /* basis 0 才会“占满剩余高度”；写 auto 时内容高度会成为基准，网格被挤到 105px */
+  /* basis 0 才会“占满剩余高度”；写 auto 时内容高度会成为基准，网格被挤到 105px。
+     min-height 必须归零：窗口矮时网格要能让步，否则底部的迭代/开始训练被顶出卡片 */
   flex: 1 1 0%;
-  min-height: 240px;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -2165,8 +2184,10 @@ body::-webkit-scrollbar { display: none; }
 .tabpill {
   position: absolute;
   left: 0;
-  top: 0;
-  bottom: 0;
+  /* 绝对定位的 top:0 落在 padding box 上，胶囊会顶满整个停靠栏、与边框贴成双圈；
+     这里让出 dock 的 5px 纵向内边距，胶囊才浮在栏内 */
+  top: 5px;
+  bottom: 5px;
   z-index: 0;
   width: var(--pill-w);
   border-radius: 999px;
@@ -2308,8 +2329,8 @@ body::-webkit-scrollbar { display: none; }
    改成两列 900px 的栅格，.pair 用 display:contents 拆开，字段自然落到两列里 */
 .segbody[data-segbody="data"] .form {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 18px;
-  max-width: 900px;
+  gap: 14px 20px;
+  max-width: none;
 }
 
 /* 三段小标题（数据/训练/选项）在这么短的表单里只是噪音，去掉省下 100px 高度 */
@@ -2317,10 +2338,27 @@ body::-webkit-scrollbar { display: none; }
 .segbody[data-segbody="data"] .form .check { align-self: center; }
 
 .segbody[data-segbody="data"] .form .pair { display: contents; }
-.segbody[data-segbody="data"] .actions { max-width: 900px; }
+/* 按钮铺满整行：主按钮在左、三个副按钮靠右，右侧不再空一大块 */
+.segbody[data-segbody="data"] .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  grid-column: 1 / -1;
+  max-width: none;
+  margin-top: 18px;
+}
 /* 主按钮原来跟着表单一起铺到 900px，像一条横幅；收到 260，副按钮三连排到 520 */
-.segbody[data-segbody="data"] .actions .btn.solid { max-width: 260px; }
-.segbody[data-segbody="data"] .actions .trio { max-width: 520px; }
+.segbody[data-segbody="data"] .actions .btn.solid { flex: 0 0 240px; max-width: 240px; }
+.segbody[data-segbody="data"] .actions .trio {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 10px;
+  max-width: none;
+  min-width: 0;
+}
+.segbody[data-segbody="data"] .actions .trio .btn { flex: 0 1 150px; min-width: 110px; }
 
 /* ============================================================ 视觉七版 2026-12-04
    停靠栏统一：导航（新建/运行/漫游/评测）、数据来源（已有数据集/单图/少图）、
@@ -2331,8 +2369,9 @@ body::-webkit-scrollbar { display: none; }
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  gap: 3px;
+  /* 胶囊 abs 定位在 padding box 里：留 5px 内边距，胶囊与停靠栏边框才不会贴成双圈 */
+  padding: 5px 6px;
   border-radius: 999px;
   border: 1px solid var(--lg-line);
   background:
@@ -2418,7 +2457,9 @@ body::-webkit-scrollbar { display: none; }
 }
 .figtile.is-spot {
   background-image: radial-gradient(220px 150px at var(--spot-x) var(--spot-y), var(--card-lit), transparent 70%);
-  box-shadow: inset 0 1px 0 var(--veil-70), var(--card-shadow);
+  border-color: var(--lg-line-2);
+  /* 小卡片不加投影：在深色卡面上那圈外发光看起来像折射 */
+  box-shadow: inset 0 1px 0 var(--veil-70);
 }
 .figtile.is-lit {
   transform: perspective(900px) rotateX(var(--tilt-y)) rotateY(var(--tilt-x));
@@ -2426,7 +2467,13 @@ body::-webkit-scrollbar { display: none; }
 
 /* 网格行固定成一行，右侧读数再长也在列内滚，不把卡片顶破 */
 .pane[data-pane="eval"] .evalbody { grid-template-rows: minmax(0, 1fr); }
-.pane[data-pane="eval"] .evalside { min-height: 0; align-content: start; overflow-y: auto; }
+.pane[data-pane="eval"] .evalside {
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  /* 按钮悬停会放大 5%，留 4px 内边距，否则滚动容器会把按钮边缘切掉 */
+  padding: 4px 6px 4px 4px;
+}
 .pane[data-pane="eval"] .evalchart canvas#pcCanvas {
   position: absolute;
   inset: 8px;

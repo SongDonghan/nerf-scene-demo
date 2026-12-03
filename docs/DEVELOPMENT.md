@@ -772,6 +772,26 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 停靠栏的焦点环改成 `outline-offset: -2px`：默认的外扩焦点环套在玻璃胶囊外面，加上放大后会像第二个胶囊；内嵌一圈仍在玻璃底内，键盘焦点照样看得见。
     - 评测的小读数块（`.figtile`）也接进了 `glass.js`；训练日志卡（`.log`）保留光斑但跳过倾斜——整块滚动文字跟着转会让字发虚。
 
+51. **自绘下拉的原生 `<select>` 用 `visibility: hidden` 还不够**（2026-12-04，视觉九版）:
+    - 部分 Chrome 在点 `label[for]` 时仍会把点击转给关联控件，系统灰列表在自绘面板旁边弹出来（截图里是一块宽到屏幕边的白灰列表）；`visibility: hidden` 只藏了绘制，控件本身仍然可达。
+    - 改成 `display: none` 之后控件从布局和命中测试里彻底消失，点字段名只开自绘面板（实测 `getComputedStyle(select).display === 'none'`，`label[for=fData]` 点击后面板 `hidden=false`）。
+    - 代价是不能再靠「透明的原生 select 覆盖」来接管键盘：值同步走 `app.js` 里的 `set()`/`change` 事件，键盘操作由自绘面板自己的列表项负责。
+
+52. **绝对定位的胶囊以 padding box 定位，和选项差一圈就是「双层胶囊」**（2026-12-04，三处停靠栏）:
+    - `.dock` 原来 `padding: 3px`，`.tabpill` 写 `top: 0; bottom: 0`——绝对定位的 0 落在 padding box 的内边（不含 padding 与边框），所以胶囊比选项高出 6px，紧贴着 1px 边框，看着像首尾相接的两个胶囊；悬停 `scale(1.08)` 后还会顶出栏外。
+    - 修法：胶囊用和 dock 相同的内缩量（`.dock { padding: 5px 6px }`、`.tabpill { top: 5px; bottom: 5px }`），左右仍由 `--pill-at` 精确对齐；三处停靠栏实测 tab 与 pill 的 rect 完全一致（导航 [161,41,53,31]、分段 [77,269,84,26]、评测 [123,140,60,26]）。
+    - 校验手法：`document.querySelectorAll('.dock')` 逐个取当前项与 `.tabpill` 的 `getBoundingClientRect()`，四个数字必须全等。
+
+53. **`overflow` 容器会裁掉悬停放大的按钮，`min-height` 会把底部按钮挤出卡片**（2026-12-04，两处同类问题）:
+    - 评测右列 `.evalside` 有 `overflow-y: auto`，点云那排「预测 / 真值 / 叠合 / 误差」贴左缘，悬停放大 5.5% 后左半边被裁（截图里「预测」少了一个圆角）；修法是给容器留出放大量 `padding: 4px 6px 4px 4px`，实测按钮 left=810、容器 left=806，放大后仍在里面。
+    - 少图分段的 `.srcGrid` 原来 `min-height: 240px`，窗口矮一点时网格不肯让步，把「迭代 / 开始训练」整条挤出卡片底边；改成 `min-height: 0`，并给 `.src` 加 `overflow: hidden`，网格自己滚动，页脚留在卡内（实测页脚 606..663，卡片 113..725）。
+    - 排查手法：把卡片和可疑子元素的 `getBoundingClientRect()` 一起打出来，子元素 bottom 大于卡片 bottom 就是溢出；不要只看截图，卡片圆角会把溢出部分藏得像「内容少了一截」。
+
+54. **提高面板不透明度不能靠 `color-mix` 的百分比**（2026-12-04，下拉面板重影）:
+    - `--panel-bg` 本身是 `rgba(18,18,38,.94)`，`color-mix(in oklab, var(--panel-bg) 99%, transparent)` 只是把它稀释 1%，最终 alpha 还是 ~0.93，面板浮在表单上时能透出下面的输入框和「开始训练」按钮，像重影。
+    - 修法是另开一个实色令牌 `--panel-solid: #121226`，面板 `background: linear-gradient(...), var(--panel-solid)`——玻璃感靠 1px 高光边、顶部反光和投影维持，不靠透明度。
+    - 排查手法：`getComputedStyle(panel).backgroundColor` 看 alpha，而不是看 CSS 里写的百分比。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |
