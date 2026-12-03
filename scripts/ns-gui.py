@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import mimetypes
 import os
@@ -618,6 +619,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.eval_payload())
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
+        if u.path == "/api/viewers":
+            return self.send_json({"busy": listening_ports(range(7007, 7027))})
         if u.path.startswith("/results/"):
             rel = unquote(u.path[len("/results/"):]).replace("\\", "/")
             if ".." in rel:
@@ -833,6 +836,7 @@ class Handler(BaseHTTPRequestHandler):
         JOB["viewer_proc"] = None
         JOB["viewer_url"] = None
         JOB["viewer_port"] = None
+        JOB["viewer_run"] = None
         return {"ok": True, "stopped": True}
 
     def do_viewer(self) -> dict:
@@ -866,16 +870,23 @@ class Handler(BaseHTTPRequestHandler):
         if not exe.exists():
             return {"error": "缺少 ns-viewer.exe（.venv 里没装 nerfstudio）"}
 
+        # 每次点都换一个新的 viewer 进程：旧进程还跑着上一次 run 的 config，
+        # 留着它就会「卡在之前训练的数据集上」。先把自己拉起的那个停掉。
+        self.do_viewer_stop()
         port = free_port(7007)
         if not port:
-            return {"error": "7007-7026 端口都被占用，先关掉旧的 viewer"}
+            busy = listening_ports(range(7007, 7027))
+            who = "、".join("%d(pid %d)" % (b["port"], b["pid"]) for b in busy) or "7007-7026"
+            return {"error": "7007-7026 端口都被占了（%s）。这些是别的会话遗留的 ns-viewer，"
+                             "本进程没有权限结束它们，请在任务管理器里结束 ns-viewer.exe 再试。" % who}
         log = rd / "viewer.log"
         out = log.open("a", encoding="utf-8", errors="replace")
         out.write("\n===== %s  ns-viewer --viewer.websocket-port %d =====\n" % (time.strftime("%H:%M:%S"), port))
         out.flush()
         proc = spawn([exe, "--load-config", cfg, "--viewer.websocket-port", str(port)], log=log)
         JOB["viewer_proc"] = proc
-        url = "http://127.0.0.1:%d" % port
+        # 带上 v=<时间戳>：同一个端口反复起 viewer 时避免浏览器拿旧页面
+        url = "http://127.0.0.1:%d/?v=%d" % (port, int(time.time()))
 
         def wait_open() -> None:
             deadline = time.time() + 90.0
@@ -901,8 +912,10 @@ class Handler(BaseHTTPRequestHandler):
 
         JOB["viewer_url"] = url
         JOB["viewer_port"] = port
+        JOB["viewer_run"] = rd.name
         threading.Thread(target=wait_open, daemon=True).start()
-        return {"ok": True, "url": url, "kind": "viewer", "port": port, "ready": False}
+        return {"ok": True, "url": url, "kind": "viewer", "port": port, "run": rd.name,
+                "ready": False}
 
     def do_viewer_status(self) -> dict:
         """前端轮询用：viewer 端口通了没。返回 ready 后由前端 window.open。"""
@@ -913,29 +926,102 @@ class Handler(BaseHTTPRequestHandler):
         if proc is not None and proc.poll() is not None:
             return {"ready": False, "url": url,
                     "error": "viewer 进程已退出（code=%s），看运行目录的 viewer.log" % proc.returncode}
+        run = JOB.get("viewer_run")
         port = JOB.get("viewer_port")
         if not port:
-            return {"ready": True, "url": url}
-        try:
-            with socket.create_connection(("127.0.0.1", int(port)), timeout=0.4):
-                return {"ready": True, "url": url}
-        except OSError:
-            return {"ready": False, "url": url}
+            # brush 的 /splat 页由 GUI 自己提供，不需要端口探活
+            return {"ready": True, "url": url, "run": run}
+        # 端口通还不够：必须确认这个端口上是「我们自己刚起的」那个 ns-viewer。
+        # 旧 viewer 会让端口一直通（free_port 现在会跳过它们，这里只是兜底）。
+        if port_open(int(port), 0.4) and (proc is None or proc.poll() is None):
+            return {"ready": True, "url": url, "port": port, "run": run}
+        return {"ready": False, "url": url, "port": port, "run": run}
+
+
+def port_open(port: int, timeout: float = 0.3) -> bool:
+    """port 上是不是已经有人在听（连得上就算被占）。"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
 
 
 def free_port(preferred: int) -> int:
-    """从 preferred 起找一个能 bind 的本地端口。"""
+    """从 preferred 起找一个真正空闲的本地端口。
+
+    Windows 的坑：别人监听在 0.0.0.0:7007 时，bind("127.0.0.1", 7007) 仍然成功
+    （地址不同就不算冲突）。旧实现只靠这个 bind 判断，于是新 viewer 被指到 7007、
+    自己的进程 bind 失败，浏览器连进去却是「上一个训练」的 viewer —— 表现就是
+    「viewer 不会自动刷新，卡在之前训练的数据集上」。所以这里三重判断：
+    先 connect 探测（有人在听就跳过），再通配 bind + listen（和 ns-viewer 一样绑 0.0.0.0）。
+    """
     for port in range(preferred, preferred + 20):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind(("127.0.0.1", port))
-                return port
-            except OSError:
-                continue
+        if port_open(port):
+            continue                      # 有人在听，换下一个
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("0.0.0.0", port))
+            s.listen(1)
+            return port
+        except OSError:
+            # 没人监听却 bind 不上，通常是上一个 viewer 退出留下的 TIME_WAIT。
+            # ns-viewer（socketserver）带 SO_REUSEADDR，能正常绑上，所以这里放行。
+            return port
+        finally:
+            s.close()
     return 0
 
 
+def listening_ports(ports) -> list:
+    """[7007..7026] 里谁在监听，返回 [{"port": p, "pid": 123}]（pid 可能为 0=取不到）。"""
+    out = []
+    try:
+        raw = subprocess.run(["netstat", "-ano", "-p", "tcp"], capture_output=True,
+                             text=True, errors="replace", timeout=10).stdout
+    except Exception:
+        raw = ""
+    pids = {}
+    for line in raw.splitlines():
+        parts = line.split()
+        if len(parts) < 5 or "LISTENING" not in line:
+            continue
+        addr, pid = parts[1], parts[-1]
+        try:
+            p = int(addr.rsplit(":", 1)[1])
+        except ValueError:
+            continue
+        if p in ports and pid.isdigit():
+            pids.setdefault(p, int(pid))
+    for p in ports:
+        if p in pids or port_open(p):
+            out.append({"port": p, "pid": pids.get(p, 0)})
+    return out
+
+
+def shutdown_children() -> None:
+    """GUI 退出时带走自己拉起的 viewer / 训练尾随进程。
+
+    否则关掉 GUI（或被 kill）以后 ns-viewer 还在跑：它一直占着 7007，
+    下一次点「漫游」就会开在一个被旧进程占住的端口上，浏览器看到的是旧场景。
+    """
+    for key in ("viewer_proc", "proc"):
+        p = JOB.get(key)
+        if p is None or p.poll() is not None:
+            continue
+        try:
+            p.terminate()
+            p.wait(timeout=5)
+        except Exception:
+            pass
+
+
 def main() -> int:
+    atexit.register(shutdown_children)
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8501)
     ap.add_argument("--no-browser", action="store_true")

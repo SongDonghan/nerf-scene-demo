@@ -666,6 +666,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **兜底**：GUI 老进程只传 `--ply`，脚本用 `guess_data_dir()` 从 `outputs/_runs/<run>/status.json` 的 `data` 反查数据集，没找到才退回包围球估轨迹。
     - 实测：garden 30k（90 万高斯）1280×828 / 300 帧 / 51 s；bicycle 8k（57.9 万高斯）1236×822 / 240 帧 / 47 s，抽帧是完整的草坪+长椅+自行车环绕，不再是点云。
 
+34. **viewer「卡在之前训练的数据集上」= 端口被旧 ns-viewer 占着，`free_port` 却以为空着**（2026-12-03，用户报「splatfacto 的 viewer 不会自动刷新，卡在之前训练的数据集上」）:
+    - 现象：点「viewer」后浏览器打开的是**上一次**训练的漫游画面；再点几次也一样，新的 viewer 像根本没起来。
+    - 根因在 Windows 的地址复用差异：旧 viewer 监听的是 `0.0.0.0:7007`，而 `free_port()` 用 `bind(("127.0.0.1", 7007))` 探空——**地址不同就不算冲突**，bind 直接成功（实测 7007/7008/7009/7010 上都有监听，bind 全部返回 OK）。于是新进程被指到 7007、自己 bind 失败退出，而 `/api/viewer_status` 只要「端口连得上」就报 ready —— 连上的其实是那个旧 viewer。浏览器于是稳定地展示旧场景。
+    - 触发条件很日常：每次关掉 GUI（Ctrl+C / 被杀）时，它拉起的 ns-viewer 会变成孤儿继续跑（本次实测在 7007-7010 上积了 4 个）。孤儿属于以前的进程树，沙箱不允许 `taskkill` / `os.kill` 去结束它们（`PermissionError: [WinError 5] 拒绝访问`），只能由任务管理器关。
+    - 修法（三处）：① `free_port` 改为三重判断——先 `connect` 探活（连得上就跳过）、再 `bind(("0.0.0.0", port))` + `listen`（与 ns-viewer 同样的绑定方式）；若「没人监听但 bind 失败」则视为上一位退出留下的 TIME_WAIT，直接放行（ns-viewer 带 SO_REUSEADDR 能绑上）。② `do_viewer` 每次点击先 `do_viewer_stop()` 停掉自己拉起的那个，保证同一时刻只有一个 viewer、且一定加载当前 run 的 config；URL 带 `?v=<时间戳>` 破缓存。③ `do_viewer_status` 除了端口通，还要求我们那个进程 `poll() is None`，并返回 `run` 与 `port`（前端 toast 会写「viewer 已就绪：<run>（端口 7007）」）。
+    - 顺手补的：`main()` 里 `atexit.register(shutdown_children)`，GUI 退出时带走 `viewer_proc` 与 `proc`，不再留孤儿；新增 `GET /api/viewers` 列出 7007-7026 上的占用者（含 pid），`free_port` 全被占时的报错会点名是哪些 pid，提示去任务管理器结束 `ns-viewer.exe`。
+    - 实测：放一个占位监听在 7007 后点 viewer → 自动落到 7008，日志是当前 run 的 `splatfacto-tanks_train ... step-000007999.ckpt`；连续 3 次「起→停」都复用 7008（不再一路往 7009/7010 涨）；`/api/viewers` 返回 `[{port:7007,pid:16512},{port:7008,pid:9580}]`。
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

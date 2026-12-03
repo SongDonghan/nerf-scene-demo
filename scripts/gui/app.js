@@ -1546,7 +1546,7 @@
       if (r.ready) {
         b._busy = false;
         if (w) w.location = r.url; else viewerOpen(r.url);
-        toast("已打开 viewer");
+        toast(r.run ? "已打开 viewer：" + r.run : "已打开 viewer");
         return;
       }
       toast("viewer 启动中");
@@ -1561,7 +1561,7 @@
           } else if (s.ready) {
             clearInterval(t); b._busy = false;
             if (w) w.location = s.url; else viewerOpen(s.url);
-            toast("viewer 已就绪");
+            toast("viewer 已就绪：" + (s.run || "本次 run") + (s.port ? "（端口 " + s.port + "）" : ""));
           } else if (n > 90) {
             clearInterval(t); b._busy = false;
             if (w) w.close();
