@@ -34,7 +34,8 @@
   }
 
   /* 只写 --pill-at / --pill-w（像素），位移交给 CSS 的 translate 过渡；
-     方向决定拉伸的固定边，让胶囊往它前进的那一侧先长出去。 */
+     移动途中由 pillFlow 做一次 scaleX 拉伸，缩放原点保持在中间，
+     这样胶囊放大时与选中项始终同心。 */
   function place(dock, animate) {
     var p = dock._pill || (dock._pill = pillOf(dock));
     var it = current(dock);
@@ -46,7 +47,6 @@
     p.style.setProperty("--pill-w", w + "px");
     p.style.setProperty("--pill-at", x + "px");
     if (animate && x !== prev && !reduce) {
-      p.style.transformOrigin = (x >= prev ? "left" : "right") + " center";
       p.classList.remove("is-move");
       void p.offsetWidth;
       p.classList.add("is-move");

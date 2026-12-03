@@ -2171,7 +2171,8 @@ body::-webkit-scrollbar { display: none; }
   width: var(--pill-w);
   border-radius: 999px;
   translate: var(--pill-at) 0;
-  transform-origin: left center;
+  /* 与选项本身同一缩放原点：胶囊放大时不会相对文字偏出去 */
+  transform-origin: center center;
   pointer-events: none;
   background: linear-gradient(158deg, var(--lg-on-a), var(--lg-on-b));
   -webkit-backdrop-filter: blur(16px) saturate(180%);
@@ -2195,10 +2196,10 @@ body::-webkit-scrollbar { display: none; }
 .tabpill.is-move { animation: pillFlow var(--dur-pill) var(--ease-pill); }
 
 @keyframes pillFlow {
-  0%   { scale: 1 1; }
-  32%  { scale: 1.06 1; }
-  66%  { scale: .993 1; }
-  100% { scale: 1 1; }
+  0%   { transform: scaleX(1); }
+  32%  { transform: scaleX(1.06); }
+  66%  { transform: scaleX(.993); }
+  100% { transform: scaleX(1); }
 }
 
 /* 分区切换：新面板从下方 10px 淡入，胶囊同时在顶部移动，两者用同一条缓动 */
@@ -2397,6 +2398,47 @@ body::-webkit-scrollbar { display: none; }
   .dock > .tab,
   .dock .tabpill { transition: none; }
   .selpanel:not([hidden]) { animation: none; }
+}
+
+/* ============================================================ 视觉八版 2026-12-04
+   评测页的频谱/点云改成双列：左边画布吃满剩余高度，右边一列读数，
+   否则六条低通记录或四个阈值记录会掉到卡片外面；小读数块也要跟着光标转。
+   停靠栏的焦点环收进胶囊内部，不再在玻璃底上套出第二个圈。 */
+
+.dock > a:focus-visible,
+.dock > .tab:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: -2px;
+  border-radius: 999px;
+}
+
+.evalfigs > div {
+  position: relative;
+  transition: transform 520ms var(--ease-out), box-shadow 320ms var(--ease-out);
+}
+.figtile.is-spot {
+  background-image: radial-gradient(220px 150px at var(--spot-x) var(--spot-y), var(--card-lit), transparent 70%);
+  box-shadow: inset 0 1px 0 var(--veil-70), var(--card-shadow);
+}
+.figtile.is-lit {
+  transform: perspective(900px) rotateX(var(--tilt-y)) rotateY(var(--tilt-x));
+}
+
+/* 网格行固定成一行，右侧读数再长也在列内滚，不把卡片顶破 */
+.pane[data-pane="eval"] .evalbody { grid-template-rows: minmax(0, 1fr); }
+.pane[data-pane="eval"] .evalside { min-height: 0; align-content: start; overflow-y: auto; }
+.pane[data-pane="eval"] .evalchart canvas#pcCanvas {
+  position: absolute;
+  inset: 8px;
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+  border-radius: 8px;
+}
+
+/* 窄屏下评测退回单列：画布给固定高，右列自己滚，仍然不出卡片 */
+@media (max-width: 1099px) {
+  .pane[data-pane="eval"] .evalbody { grid-template-rows: auto minmax(0, 1fr); }
+  .pane[data-pane="eval"] .evalchart { height: 260px; min-height: 0; }
 }
 
 

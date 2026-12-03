@@ -765,6 +765,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - dock 自己会切 `.is-move` 这类 class，`MutationObserver` 不筛掉 `m.target === pill` 就会自激成死循环；判据写成 `muts.every(m => m.target === p)`。
     - `.tabpill` 只能过渡 `translate` 与 `scale`：过渡 `width/left` 会被 sloplint 的「不要动画 width/height/top/left」判 FAIL；`--pill-w` 是瞬时跳变的，靠 440ms 的位移动画把宽度变化掩掉。
 
+50. **评测页的频谱/点云用单列会把读数顶出卡片**（2026-12-04，视觉八版）:
+    - 这两个页签原本 `bare(true)` 走单列：画布 `min-height: 300` 加右侧那列（四个模式按钮 + 三条阈值 / 六条低通记录）总高超过卡片，`overflow: visible` 的卡片不会裁，读数就一直落到卡片外面（截图里表现为列表被卡片的圆角切断）。
+    - 修法是这两个页签保持双列（`shotEl.hidden = true` 但不加 `bare`），画布那格 `min-height: 0` + `canvas#pcCanvas` 绝对定位 `inset: 8px` 吃满剩余高度，读数留在 380px 右列；`.evalbody` 加 `grid-template-rows: minmax(0, 1fr)`、`.evalside` 加 `min-height: 0; overflow-y: auto` 兜底。
+    - 胶囊的放大原点必须和选项一致：`.tabpill` 原来 `transform-origin: left center`（为了沿移动方向拉长），选项是 `center center`，悬停时胶囊比文字整体右移 2px，看起来像两个错开的胶囊；改成两边都居中、拉伸改用 `transform: scaleX()` 之后对齐了。
+    - 停靠栏的焦点环改成 `outline-offset: -2px`：默认的外扩焦点环套在玻璃胶囊外面，加上放大后会像第二个胶囊；内嵌一圈仍在玻璃底内，键盘焦点照样看得见。
+    - 评测的小读数块（`.figtile`）也接进了 `glass.js`；训练日志卡（`.log`）保留光斑但跳过倾斜——整块滚动文字跟着转会让字发虚。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

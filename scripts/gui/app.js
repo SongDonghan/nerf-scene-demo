@@ -781,6 +781,7 @@
 
   function evalFig(dt, dd) {
     var div = document.createElement("div");
+    div.className = "figtile";
     var t = document.createElement("dt"); t.textContent = dt;
     var v = document.createElement("dd"); v.textContent = dd;
     div.appendChild(v); div.appendChild(t);
@@ -917,7 +918,14 @@
     }
 
     nav.hidden = true;
-    bare(true);
+    /* 频谱与点云都要一块大画布配一列读数：保持双列（画布吃满剩余高度），
+       单列会让读数列表掉到卡片外面去 */
+    if (EV.tab === "pointcloud" || EV.tab === "spectral") {
+      shotEl.hidden = true;
+      body.classList.remove("bare");
+    } else {
+      bare(true);
+    }
 
     if (EV.tab === "spectral" && d.spectral && !ownMode()) {
       var sum = d.spectral.summary || {};
