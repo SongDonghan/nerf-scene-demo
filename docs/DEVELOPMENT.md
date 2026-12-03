@@ -643,6 +643,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 32. **GUI 里「viewer 打不开」不是 viewer 坏了，是没人告诉你端口**（2026-12-03）:
     - 根因：`do_viewer` 原本直接 `subprocess.Popen` 起 `ns-viewer.exe` 就返回，viser 自己挑随机端口（日志里出现过 `0.0.0.0:49164`），浏览器也没人开，用户点完什么都看不到。
     - 修法：`free_port()` 在 7007–7026 里找一个能 bind 的端口，`--viewer.websocket-port <port>` 钉死它；起一个后台线程每 0.5 s 用 `socket.create_connection` 探测端口，通了再 `webbrowser.open("http://127.0.0.1:<port>")`，90 s 超时，接口返回 `{ok, url, kind:"viewer", port}`。实测 7010 端口 17.2 s ready。
+    - viewer 没有窗口（`NO_WINDOW` 起进程、`stdout` 进 `viewer.log`），用户自己关不掉，所以另加 `POST /api/viewer_stop`：`proc.terminate()` 后等 8 s，清掉 `JOB["viewer_proc"]`。启动接口返回 200 不代表已经就绪，要等 `viewer.log` 里出现 `[viewer] 服务就绪` 或自己连一次端口。
     - 顺带：手动在没设 `PYTHONUTF8=1` 的终端里起会 `UnicodeEncodeError: 'gbk' codec can't encode character '\u2705'`（rich 的 legacy Windows 渲染打 ✅）。GUI 的 `tool_env()` 已设 `PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8`，所以从界面上点不会踩。
 
     - **点精灵不是高斯**：直接用 `gl_PointSize` 按真实半径投影，近处会糊成一片 bokeh（40 万点的散景反而看不出结构）；把尺寸因子压到 `aRad*800/z`、钳在 `[1.6, 6.5]`、默认俯仰 0.95 rad（接近俯视）、`zoom` 从 2.6 收回到 1.5，才得到「草坪 + 树篱」的读法。这是近似渲染，别拿它跟 `brush-render-video.py` 那张真高斯图比细节。
