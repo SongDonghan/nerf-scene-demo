@@ -148,11 +148,14 @@
       var run = j.run;
       if (!run) { return; }
       var rd = String(run.run_dir || "").split(/[\\/]/).pop();
-      if (!rd) { return; }
+      if (!rd) { if (running) { setTimeout(poll, 2000); } return; }
       window.__pick.log.push(rd + " / " + since + " / " + String(run.state));
-      if (since && rd < since) { return; }   // 上一轮的 run，等本轮的目录出现
+      if (since && rd < since) {             // 上一轮的 run，等本轮的目录出现
+        if (running) { setTimeout(poll, 2000); }   // 提前 return 也要续上下一轮，否则轮询就断了
+        return;
+      }
       if (!runName) { runName = rd; }
-      if (rd !== runName) { return; }
+      if (rd !== runName) { if (running) { setTimeout(poll, 2000); } return; }
       var pct = Number(run.percent || 0);   // status.json 里 0~100
       elPct.textContent = pct.toFixed(0) + "%";
       elBar.style.transform = "scaleX(" + (pct / 100).toFixed(3) + ")";   // 只动 transform，不动 width
