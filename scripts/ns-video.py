@@ -188,20 +188,66 @@ def make_orbit(start, cameras, steps, turns, radius, height, torch):
 
 
 
-def make_path(start, cameras, steps, torch):
-    """沿训练相机序列插值出一条平滑轨迹（Catmull-Rom）。
+def plane_basis(cameras, target, torch):
+    """由相机中心点云拟合轨道平面，返回 (normal, e1, e2, along, rel_in_plane)。
 
-    为什么默认用它：data/synthetic_tex 的 30 台相机虽然覆盖 348°（每 12° 一张，check-coverage.py 实测），
-    但两个训练视角中间（Δθ≤6°）30k 的 splatfacto 插不准 —— 训练视角 PSNR 28.6，中间视角只有 13.6，
-    渲出来就是「球被切开 + 黑条纹」。沿采集序列插值则保证每一帧都落在训练视角包围之内。
+    为什么需要它：make_path 原来按 transforms.json 里的文件顺序插值，而实拍数据集
+    （如 360_flowers 的 _DSC9040...）的相机顺序就是拍摄顺序，中途会回头、跳机位，
+    Catmull-Rom 就会在相邻两个机位之间直线穿场景 —— 渲出来就是「视角乱晃」。
+    先按绕目标的方位角排序，再插值，轨迹才是绕着场景转的。
+    """
+    c2w = cameras.camera_to_worlds[..., :3, :4].float()
+    pos = c2w[..., 3]
+    centroid = pos.mean(dim=0)
+    centred = pos - centroid
+    cov = centred.T @ centred / max(len(centred) - 1, 1)
+    _vals, vecs = torch.linalg.eigh(cov)
+    normal = vecs[:, 0]
+    cam_up = c2w[..., 1].mean(dim=0)
+    if float(normal @ cam_up) < 0:
+        normal = -normal
+    normal = normal / normal.norm().clamp_min(1e-8)
+
+    rel = pos - target
+    along = rel @ normal
+    rel_in_plane = rel - along[:, None] * normal
+    ref = rel_in_plane[0]
+    if float(ref.norm()) < 1e-6:
+        ref = torch.tensor([1.0, 0.0, 0.0], device=pos.device, dtype=pos.dtype)
+    e1 = ref - (ref @ normal) * normal
+    e1 = e1 / e1.norm().clamp_min(1e-8)
+    e2 = torch.cross(normal, e1, dim=0)
+    return normal, e1, e2, along, rel_in_plane
+
+
+def make_path(start, cameras, steps, torch):
+    """沿训练相机序列插值出一条平滑轨迹（Catmull-Rom），先按方位角排序。
+
+    为什么按方位角排序：实拍数据集的文件顺序 = 拍摄顺序，不保证绕场景单向推进；
+    直接按文件顺序插值会跨场景「跳镜头」。排序后相机按绕目标的方位角单调排列，
+    轨迹就是一段连续弧；同时 up 固定为轨道平面法线，避免逐帧插值 up 带来的滚转抖动。
     """
     from nerfstudio.cameras.cameras import Cameras
 
-    c2w = cameras.camera_to_worlds[..., :3, :4].float()
-    pos = c2w[..., 3]
-    ups = c2w[..., 1]
-    n = len(pos)
     target = estimate_target(cameras, torch)
+    normal, e1, e2, along, rel_in_plane = plane_basis(cameras, target, torch)
+    ang = torch.atan2(rel_in_plane @ e2, rel_in_plane @ e1)
+    order = torch.argsort(ang)
+    c2w = cameras.camera_to_worlds[..., :3, :4].float()
+    pos = c2w[..., 3][order]
+    n = len(pos)
+    if n < 2:
+        raise SystemExit("[错误] 训练相机少于 2 台，无法插值轨迹")
+
+    # 排序后的相邻夹角：出现大缺口说明相机没绕满一圈（或分成了几段）
+    deg = torch.rad2deg(ang[order])
+    steps_deg = (deg[1:] - deg[:-1]) % 360.0
+    gap = float(steps_deg.max()) if len(steps_deg) else 0.0
+    cover = float(deg[-1] - deg[0]) if n > 1 else 0.0
+    print("[轨迹] 按方位角排序 %d 台相机：覆盖 %.1f°，相邻最大间隔 %.1f°" % (n, cover, gap), flush=True)
+    if gap > 45.0:
+        print("[警告] 相邻相机最大间隔 %.1f°：轨迹会跨过这段没有视角的区域，渲出来可能是噪声。"
+              "可改用 --mode orbit（只绕有覆盖的弧段）或补拍。" % gap, flush=True)
 
     def catmull(p0, p1, p2, p3, t):
         return 0.5 * (
@@ -218,15 +264,13 @@ def make_path(start, cameras, steps, torch):
         t = u - k
         i0, i1, i2, i3 = max(k - 1, 0), k, min(k + 1, n - 1), min(k + 2, n - 1)
         p = catmull(pos[i0], pos[i1], pos[i2], pos[i3], t)
-        up = catmull(ups[i0], ups[i1], ups[i2], ups[i3], t)
-        up = up / up.norm().clamp_min(1e-8)
-        poses.append(look_at_pose(p, target, up, torch))
+        poses.append(look_at_pose(p, target, normal, torch))
     new_c2ws = torch.stack(poses, dim=0)
 
     nearest = torch.cdist(new_c2ws[:, :3, 3], pos).min(dim=1).values
     print(
-        "[轨迹] 沿训练序列插值 %d 帧（训练相机 %d 台）：到最近训练相机的位置偏差中位 %.3f、最差 %.3f"
-        % (steps, n, float(nearest.median()), float(nearest.max())),
+        "[轨迹] 沿方位角排序后的相机序列插值 %d 帧：到最近训练相机的位置偏差中位 %.3f、最差 %.3f"
+        % (steps, float(nearest.median()), float(nearest.max())),
         flush=True,
     )
     print("[轨迹] 目标点 = (%.3f, %.3f, %.3f)" % (*[float(v) for v in target],), flush=True)

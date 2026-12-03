@@ -17,6 +17,7 @@ import json
 import mimetypes
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -24,7 +25,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 GUI_DIR = ROOT / "scripts" / "gui"
@@ -484,12 +485,75 @@ class Handler(BaseHTTPRequestHandler):
                 "rows": clean(cmp.get("rows") or []),
             }
 
-        # 真值点云的归属：前端据此决定要不要给「真值」「叠合」「误差」三个按钮
+        # 本次 run 自己的点云（来自 preview/live.jsonl 的最后一个检查点）。
+        # 评测页签的「点云」不再读 results/pointcloud_scene（那是合成球场景的固定结果），
+        # 否则训练花朵/花园时点云页签永远顶着那个球。
         rd = latest_run_dir()
+        out["runcloud"] = None
+        if rd:
+            try:
+                pts = live_eval_state(rd).get("points") or []
+                last = None
+                for rec in reversed(pts):
+                    if rec.get("cloud") and rec["cloud"].get("pred"):
+                        last = rec
+                        break
+                if last:
+                    c = last["cloud"]
+                    base = "/preview?run=" + quote(rd.name) + "&f="
+                    spec = {
+                        "run": rd.name,
+                        "step": last.get("step"),
+                        "center": c.get("center") or [0, 0, 0],
+                        "radius": c.get("radius") or 4.0,
+                        "maxErr": c.get("maxErr") or 4.0,
+                        "pred": {"url": base + quote(c["pred"]["file"]),
+                                 "bytes": c["pred"].get("bytes", 0),
+                                 "count": c["pred"].get("count", 0)},
+                        "gt": None,
+                    }
+                    if c.get("gt"):
+                        spec["gt"] = {"url": base + quote(c["gt"]["file"]),
+                                      "bytes": c["gt"].get("bytes", 0),
+                                      "count": c["gt"].get("count", 0)}
+                    out["runcloud"] = spec
+            except Exception:
+                out["runcloud"] = None
+
+        # 真值点云的归属：前端据此决定要不要给「真值」「叠合」「误差」三个按钮
+
         st = read_status(rd) if rd else None
         run_data = norm_data((st or {}).get("data"))
         out["gt"] = {"dataset": GT_DATA, "run": rd.name if rd else "",
                      "run_data": run_data, "match": gt_matches(run_data)}
+        # 旧 run 的 preview/live/gt.bin 可能还是合成球的残留：数据集不匹配就不给真值
+        if out.get("runcloud") and not out["gt"]["match"]:
+            out["runcloud"]["gt"] = None
+
+        # 本次 run 自己的评测视图：ns-preview.py 每个 checkpoint 追加一行 live.jsonl，
+        # 里面是「左真值、右预测」的并排图。实拍数据集没有 120 视角那套固定评测，
+        # 评测页签用它，才不会一直顶着合成球的旧结果。
+        out["own"] = None
+        if rd:
+            try:
+                recs = [r for r in (live_eval_state(rd).get("points") or []) if r.get("view")]
+                recs.sort(key=lambda r: r.get("step") or 0)
+                if recs:
+                    base = "/preview?run=" + quote(rd.name) + "&f="
+                    views = []
+                    for rec in recs[-24:]:
+                        item = {"step": rec.get("step"), "psnr": rec.get("psnr"),
+                                "bl_psnr": rec.get("bl_psnr"), "abs_rel": rec.get("abs_rel"),
+                                "view": base + quote(rec["view"])}
+                        if rec.get("geo"):
+                            item["geo"] = base + quote(rec["geo"])
+                        views.append(item)
+                    ost = read_status(rd) or {}
+                    out["own"] = {"run": rd.name, "data": norm_data(ost.get("data")),
+                                  "state": ost.get("state"), "step": ost.get("step"),
+                                  "total": ost.get("total"), "views": views}
+            except Exception:
+                out["own"] = None
 
         return out
 
@@ -739,6 +803,12 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(1.5)
 
     def do_viewer(self) -> dict:
+        """把 nerfstudio 的 viser 漫游服务拉起来，并把浏览器指到确定的地址。
+
+        原来的实现直接 spawn ns-viewer.exe 就返回，但 viser 默认随机端口
+        （日志里是 0.0.0.0:49164 这种），且无人打开浏览器 —— 用户点了「viewer」
+        等于什么都没发生。现在固定端口 + 等端口可连再打开浏览器。
+        """
         rd = latest_run_dir()
         if not rd:
             return {"error": "还没有训练记录"}
@@ -752,13 +822,62 @@ class Handler(BaseHTTPRequestHandler):
                 return {"error": "还没有 export_*.ply"}
             url = "http://127.0.0.1:%d/splat?run=%s" % (self.server.server_address[1], rd.name)
             webbrowser.open(url)
-            return {"ok": True, "url": url}
+            return {"ok": True, "url": url, "kind": "splat"}
         cfg = st.get("config")
         if not cfg or not Path(cfg).exists():
-            return {"error": "找不到 config.yml"}
+            return {"error": "找不到 config.yml（训练还没写出配置？）"}
         exe = ROOT / ".venv" / "Scripts" / "ns-viewer.exe"
-        spawn([exe, "--load-config", cfg], log=rd / "viewer.log")
-        return {"ok": True}
+        if not exe.exists():
+            return {"error": "缺少 ns-viewer.exe（.venv 里没装 nerfstudio）"}
+
+        port = free_port(7007)
+        if not port:
+            return {"error": "7007-7026 端口都被占用，先关掉旧的 viewer"}
+        log = rd / "viewer.log"
+        out = log.open("a", encoding="utf-8", errors="replace")
+        out.write("\n===== %s  ns-viewer --viewer.websocket-port %d =====\n" % (time.strftime("%H:%M:%S"), port))
+        out.flush()
+        proc = spawn([exe, "--load-config", cfg, "--viewer.websocket-port", str(port)], log=log)
+        JOB["viewer_proc"] = proc
+        url = "http://127.0.0.1:%d" % port
+
+        def wait_open() -> None:
+            deadline = time.time() + 90.0
+            while time.time() < deadline:
+                if proc.poll() is not None:
+                    try:
+                        out.write("[viewer] 进程已退出（code=%s），末尾日志见 viewer.log\n" % proc.returncode)
+                        out.flush()
+                    except Exception:
+                        pass
+                    return
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                        pass
+                    webbrowser.open(url)
+                    try:
+                        out.write("[viewer] 服务就绪，已打开 %s\n" % url)
+                        out.flush()
+                    except Exception:
+                        pass
+                    return
+                except OSError:
+                    time.sleep(0.5)
+
+        threading.Thread(target=wait_open, daemon=True).start()
+        return {"ok": True, "url": url, "kind": "viewer", "port": port}
+
+
+def free_port(preferred: int) -> int:
+    """从 preferred 起找一个能 bind 的本地端口。"""
+    for port in range(preferred, preferred + 20):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    return 0
 
 
 def main() -> int:

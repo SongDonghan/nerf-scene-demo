@@ -376,7 +376,7 @@
 
   /* ---------------------------------------------------------------- eval */
 
-  var EV = { data: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null };
+  var EV = { data: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null, cloudSig: "" };
 
   /* 真值点云只有合成球场景一份（data/eval_grid_120）。后端 /api/eval 的 gt.match
      说明当前 run 的数据集是不是同一场景；不是就只能看预测。 */
@@ -385,8 +385,32 @@
     return !g || g.match !== false;
   }
 
+  /* 实拍数据集没有合成球那套 120 视角评测：/api/eval 的 own 是本次 run
+     自己渲染的检查点（左真值、右预测）。有它就别再显示合成球的旧结果。 */
+  function ownMode() {
+    var o = EV.data && EV.data.own;
+    return !!(o && o.views && o.views.length && !gtOk());
+  }
+
+  function ownNote(kind) {
+    var o = EV.data && EV.data.own;
+    if (!o) return "";
+    if (kind === "spectral") {
+      return "频谱分解评测只对合成场景（data/eval_grid_120）生成；这个 run 只有整体 PSNR，没有分频数据。";
+    }
+    return "120 视角那套评测只对合成场景（data/eval_grid_120）生成；这里显示这次 run 自己的 " +
+      o.views.length + " 个检查点（" + shortData(o.data) + "），左边真值、右边预测。";
+  }
+
   function shortData(v) {
     return String(v || "").replace(/\\/g, "/").replace(/^.*?data\//i, "data/");
+  }
+
+  function pcNote() {
+    var spec = EV.data && EV.data.runcloud;
+    if (!spec) return "这次训练还没有导出点云（至少要跑完一个检查点）。";
+    return "这个 run 没有真值点云：真值点云靠解析深度反投影生成，只有合成场景（data/eval_grid_120）才有。" +
+      "当前是 " + shortData(spec.run) + "，所以只看预测高斯。";
   }
 
   function gtNote() {
@@ -424,12 +448,15 @@
     var rule = cssVar("--rule") || "#ddd7ca";
     var accent = cssVar("--accent") || "#b8401f";
     var mono = '11.5px "Cascadia Mono", Consolas, ui-monospace, monospace';
+    /* 实拍数据集没有深度真值，abs_rel / pc_acc 会是 null：整行不画，别留空坐标轴 */
     var defs = [
       ["PSNR", "psnr", "dB", 1],
       ["低频 PSNR", "bl_psnr", "dB", 1],
       ["深度 abs_rel", "abs_rel", "", 3],
       ["点云精度", "pc_acc", "m", 2]
-    ];
+    ].filter(function (def) {
+      return pts.some(function (p) { return typeof p[def[1]] === "number" && isFinite(p[def[1]]); });
+    });
     var left = 104, right = 78, top = 18, bottom = 24;
     var iw = w - left - right;
     var rh = (h - top - bottom) / defs.length;
@@ -588,7 +615,7 @@
       });
     }
 
-    function series(vals, marks, cur) {
+    function series(vals, marks, cur, xticks) {
       var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
       if (hi - lo < 1e-6) { hi += 0.5; lo -= 0.5; }
       var padv = (hi - lo) * 0.16;
@@ -638,8 +665,18 @@
         ctx.fillStyle = accent;
         ctx.beginPath(); ctx.arc(X(cur), Y(vals[cur]), 3.4, 0, Math.PI * 2); ctx.fill();
       }
-      frame(lo, hi, [[0.02, "0°"], [0.26, "90°"], [0.51, "180°"], [0.76, "270°"], [0.97, "357°"]], function (v) { return v.toFixed(1); });
+      frame(lo, hi, xticks || [[0.02, "0°"], [0.26, "90°"], [0.51, "180°"], [0.76, "270°"], [0.97, "357°"]], function (v) { return v.toFixed(1); });
       return { X: X, Y: Y };
+    }
+
+    if (EV.tab === "cross" && ownMode()) {
+      var ov = EV.data.own.views;
+      var ovs = [];
+      ov.forEach(function (v) { if (typeof v.psnr === "number") ovs.push(v.psnr); });
+      if (!ovs.length) return;
+      series(ovs, [], Math.min(EV.idx, ovs.length - 1),
+        [[0, String(ov[0].step)], [0.98, String(ov[ov.length - 1].step)]]);
+      return;
     }
 
     if (EV.tab === "spectral" && d.spectral) {
@@ -783,6 +820,36 @@
       }));
       return;
     }
+    if (EV.tab === "cross" && ownMode()) {
+      var ov = d.own.views;
+      bare(false);
+      shotEl.classList.toggle("wide", true);
+      nav.hidden = false;
+      EV.idx = Math.max(0, Math.min(EV.idx, ov.length - 1));
+      var oi = ov[EV.idx];
+      img.onload = function () { img.classList.add("on"); };
+      img.src = oi.view;
+      $("evalRange").max = String(ov.length - 1);
+      $("evalRange").value = String(EV.idx);
+      $("evalMeta").textContent = "本次 run · " + ov.length + " 个检查点";
+      figs.appendChild(evalFig("PSNR", num(oi.psnr, 2)));
+      figs.appendChild(evalFig("低频 PSNR", num(oi.bl_psnr, 2)));
+      figs.appendChild(evalFig("步数", String(oi.step)));
+      $("evalNote").hidden = false;
+      $("evalNote").textContent = ownNote();
+      return;
+    }
+
+    if (EV.tab === "geometry" && ownMode()) {
+      bare(true);
+      nav.hidden = true;
+      img.classList.remove("on");
+      $("evalMeta").textContent = "没有深度真值";
+      $("evalNote").hidden = false;
+      $("evalNote").textContent = "几何评测要 GT 深度，实拍数据集没有，所以这一项给不出数。";
+      return;
+    }
+
     if (EV.tab === "cross" || EV.tab === "geometry") {
       var set = EV.tab === "cross" ? d.cross : d.geometry;
       var names = (d.images && d.images[EV.tab === "cross" ? "grid" : "geometry"]) || [];
@@ -819,7 +886,7 @@
     nav.hidden = true;
     bare(true);
 
-    if (EV.tab === "spectral" && d.spectral) {
+    if (EV.tab === "spectral" && d.spectral && !ownMode()) {
       var sum = d.spectral.summary || {};
       var seen = d.spectral.seen || {};
       var unseen = d.spectral.unseen || {};
@@ -839,7 +906,7 @@
     }
 
     if (EV.tab === "pointcloud" && d.pointcloud) {
-      var okgt = gtOk();
+      var okgt = (EV.tab === "pointcloud" && window.PC && PC.hasGt) ? !!PC.hasGt() : gtOk();
       if (EV.pcLive) {
         var lv = EV.pcLive;
         $("evalMeta").textContent = "第 " + lv.step + " 步";
@@ -853,7 +920,7 @@
           okgt ? num(lv.acc, 2) + " / " + num(lv.med, 2) : "只预测", okgt ? "平均 / 中位" : ""]]);
         if (!okgt) {
           $("evalNote").hidden = false;
-          $("evalNote").textContent = gtNote();
+          $("evalNote").textContent = pcNote();
         }
         return;
       }
@@ -864,13 +931,20 @@
         : "高斯 " + (pcCounts.pred || 0) + " 点，没有真值";
       if (!okgt) {
         $("evalNote").hidden = false;
-        $("evalNote").textContent = gtNote();
+        $("evalNote").textContent = pcNote();
       }
       runs.forEach(function (r) {
         rows([["阈值 " + r.opacity_threshold, "中位精度 / 中位完整度",
           num((r.accuracy || {}).median, 2) + " / " + num((r.completeness || {}).median, 2),
           "P95 " + num((r.accuracy || {}).p95, 2) + " / " + num((r.completeness || {}).p95, 2) + "，Chamfer " + num(r.chamfer, 2)]]);
       });
+      return;
+    }
+
+    if (ownMode()) {
+      $("evalMeta").textContent = "没有这项评测";
+      $("evalNote").hidden = false;
+      $("evalNote").textContent = ownNote("spectral");
       return;
     }
 
@@ -881,7 +955,7 @@
     var el = $("eval");
     var from = (animate && el) ? el.getBoundingClientRect().height : 0;
     var pcon = EV.tab === "pointcloud" && window.PC && PC.has();
-    var okgt = gtOk();
+    var okgt = (EV.tab === "pointcloud" && window.PC && PC.hasGt) ? !!PC.hasGt() : gtOk();
     if (!okgt && EV.pcMode !== "pred") EV.pcMode = "pred";   // 没真值就只能看预测
     $("evalChart").hidden = !!pcon;
     $("pcCtl").hidden = !pcon;
@@ -915,9 +989,14 @@
     api("/api/eval").then(function (d) {
       EV.data = d || null;
       EV.loaded = true;
-      if (d && d.pointcloud && window.PC && (!PC.has() || PC.hasGt() !== gtOk())) {
-        PC.load(gtOk()).then(function (meta) {
-          if (meta) { EV.idx = 0; renderEval(); }
+      var spec = d && d.runcloud;
+      var sig = spec ? ("run:" + spec.run + ":" + spec.step + ":" + (spec.gt ? 1 : 0)) : "static";
+      if (window.PC && sig !== EV.cloudSig) {
+        EV.cloudSig = sig;
+        var job = spec ? PC.loadFrom(spec) : PC.load(gtOk());
+        job.then(function (meta) {
+          EV.idx = 0;
+          renderEval();
         });
       }
       renderEval();
@@ -1038,7 +1117,7 @@
     $("liveRange").value = String(i);
     $("livePcCtl").hidden = !wantCloud;
     if (wantCloud) {
-      var okgt = gtOk();
+      var okgt = !!(p.cloud && p.cloud.gt) && gtOk();   // 旧 run 的 live/gt.bin 可能是合成球残留
       if (!okgt && LPC_STATE.mode !== "pred") LPC_STATE.mode = "pred";
       Array.prototype.forEach.call($("livePcCtl").children, function (b) {
         var off = !okgt && b.dataset.lp !== "pred";
@@ -1079,7 +1158,9 @@
     meta.textContent = "共 " + pts.length + " 个检查点";
     figs.appendChild(evalFig("PSNR", num(p.psnr, 2) + " dB"));
     figs.appendChild(evalFig("低频 PSNR", num(p.bl_psnr, 2) + " dB"));
-    figs.appendChild(evalFig("深度 abs_rel", num(p.abs_rel, 3)));
+    if (p.abs_rel !== null && p.abs_rel !== undefined) {
+      figs.appendChild(evalFig("深度 abs_rel", num(p.abs_rel, 3)));
+    }
     pts.slice(-4).reverse().forEach(function (q) {
       var li = document.createElement("li");
       var who = document.createElement("div");
@@ -1089,13 +1170,16 @@
       nm.textContent = "第 " + q.step + " 步";
       var mt = document.createElement("span");
       mt.className = "meta";
-      mt.textContent = "低频 " + num(q.bl_psnr, 2) + "，深度 " + num(q.abs_rel, 3);
+      mt.textContent = "低频 " + num(q.bl_psnr, 2) +
+        ((q.abs_rel === null || q.abs_rel === undefined) ? "" : "，深度 " + num(q.abs_rel, 3));
       who.appendChild(nm); who.appendChild(mt);
       var b = document.createElement("b");
       b.textContent = num(q.psnr, 2) + " dB";
       var sub = document.createElement("span");
       sub.className = "sub";
-      sub.textContent = "点云 " + num(q.pc_acc, 2) + " m";
+      sub.textContent = (q.pc_acc === null || q.pc_acc === undefined)
+        ? "点云未与真值比对"
+        : "点云 " + num(q.pc_acc, 2) + " m";
       li.appendChild(who); li.appendChild(b); li.appendChild(sub);
       list.appendChild(li);
     });

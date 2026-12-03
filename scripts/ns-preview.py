@@ -78,6 +78,27 @@ def azimuth_deg(c2w: np.ndarray) -> float:
     return (math.degrees(math.atan2(float(c2w[2, 3]), float(c2w[0, 3]))) + 360.0) % 360.0
 
 
+# 真值深度/法线只有合成场景有（解析光线投射生成），所以实时评测分两条路：
+#   1) run 的数据集就是这些合成场景 -> 用 data/eval_grid_120 的固定方位角评测（含深度/法线/真值点云）；
+#   2) 实拍数据（如 360_flowers）-> 用 run 自己的 eval 视角当 GT，只算颜色指标，不伪造深度与真值点云。
+GRID_SCENES = ("data/synthetic_tex", "data/synthetic_tex_ns",
+               "data/eval_grid_120", "data/eval_grid_smooth_120")
+
+
+def norm_data(value) -> str:
+    s = str(value or "").replace("\\", "/")
+    root = str(ROOT).replace("\\", "/")
+    if s.lower().startswith(root.lower()):
+        s = s[len(root):].lstrip("/")
+    k = s.lower().find("data/")
+    return s[k:] if k >= 0 else s
+
+
+def gt_matches(value) -> bool:
+    d = norm_data(value)
+    return any(d == g or d.startswith(g + "/") for g in GRID_SCENES)
+
+
 def to_luma(img: np.ndarray) -> np.ndarray:
     return 0.299 * img[..., 0] + 0.587 * img[..., 1] + 0.114 * img[..., 2]
 
@@ -219,7 +240,14 @@ def main() -> int:
 
     live_views = []  # [(camera, gt_rgb, gt_depth_m, azimuth)]
     gt_cloud = None
-    if args.eval_views > 0:
+    gt_tree = None
+    live_cloud_meta = {"center": [0.0, 0.0, 0.0], "radius": 4.0, "maxErr": LIVE_MAX_ERR}
+    dm_cfg = getattr(config.pipeline.datamanager, "data", "")
+    run_data = norm_data(dm_cfg)
+    use_grid = gt_matches(run_data)
+    if args.eval_views > 0 and not use_grid:
+        log("数据集 %s 不是合成球场景，实时评测改用本次 run 自己的视角（只算 PSNR，不伪造深度/真值点云）" % run_data)
+    if args.eval_views > 0 and use_grid:
         ev_dir = Path(args.eval_data).resolve()
         tf_file = ev_dir / "transforms.json"
         if not tf_file.exists():
@@ -323,6 +351,37 @@ def main() -> int:
             except Exception as exc:
                 log("实时评测初始化失败（%s），本轮只出预览帧。" % exc)
                 live_views, gt_cloud = [], None
+    elif args.eval_views > 0:
+        # 实拍数据：GT 直接取 run 自己的 eval 视角（没有 eval 划分就用训练视角并注明）
+        ds = getattr(pipeline.datamanager, "eval_dataset", None)
+        split = "eval"
+        if ds is None or len(ds) == 0:
+            ds = pipeline.datamanager.train_dataset
+            split = "train"
+        n = len(ds)
+        k = max(1, min(args.eval_views, n))
+        idxs = sorted({round(i * (n - 1) / max(k - 1, 1)) for i in range(k)})
+        try:
+            for i in idxs:
+                cam = ds.cameras[i:i + 1].to(pipeline.device)
+                item = ds[i]
+                img = item["image"].detach().float().cpu().numpy()
+                if img.max() > 1.5:
+                    img = img / 255.0
+                gt_rgb = img[..., :3].copy()
+                c2w = cam.camera_to_worlds[0].detach().cpu().numpy().astype(np.float64)
+                live_views.append((cam, gt_rgb, None, None, azimuth_deg(c2w)))
+            pos = np.stack([v[0].camera_to_worlds[0].detach().cpu().numpy()[:3, 3] for v in live_views])
+            ctr = pos.mean(0)
+            rad = float(np.percentile(np.linalg.norm(pos - ctr, axis=1), 90))
+            live_cloud_meta = {"center": [round(float(x), 4) for x in ctr],
+                               "radius": round(float(min(max(rad * 0.75, 1.0), 8.0)), 4),
+                               "maxErr": LIVE_MAX_ERR}
+            log("实时评测视角 = %s（%s 划分 %d 张里取 %d 张，没有深度/法线真值）" % (
+                [round(v[4], 1) for v in live_views], split, n, len(live_views)))
+        except Exception as exc:
+            log("实时评测初始化失败（%s），本轮只出预览帧。" % exc)
+            live_views, gt_cloud = [], None
 
     def model_points() -> tuple[np.ndarray, np.ndarray] | None:
         try:
@@ -417,12 +476,16 @@ def main() -> int:
                 "abs_rel": round(float(np.mean(ars)), 4) if ars else None,
             }
             rec.update(write_visuals(step, shots))
-            got = model_points() if gt_cloud is not None else None
+            got = model_points()
             if got is not None:
                 pts, cols = got
-                d, _ = gt_tree.query(pts, k=1, workers=-1)
-                rec["pc_acc"] = round(float(np.mean(d)), 3)
-                rec["pc_med"] = round(float(np.median(d)), 3)
+                if gt_tree is not None:
+                    d, _ = gt_tree.query(pts, k=1, workers=-1)
+                    rec["pc_acc"] = round(float(np.mean(d)), 3)
+                    rec["pc_med"] = round(float(np.median(d)), 3)
+                else:
+                    # 没有真值点云：仍然导出高斯中心，前端只看形状，不给精度数字
+                    d = np.zeros(pts.shape[0], dtype=np.float32)
                 cname = "live/step_%06d_cloud.bin" % step
                 blob = pack_cloud(pts, cols, d)
                 (out_dir / cname).write_bytes(blob)

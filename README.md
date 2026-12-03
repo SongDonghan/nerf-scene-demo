@@ -208,7 +208,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 右侧面板：数据集 / 模型 / 迭代数 / 分辨率缩放 / 预览步长 / 实验名，以及「开始训练」「停止」「渲染视频」「viewer」
 - 训练与预览是**两个进程**：`ns-run.py` 负责训练，`ns-preview.py` 常驻轮询 `nerfstudio_models/*.ckpt`，一有新 checkpoint 就 `load_state_dict` 后渲染固定机位。预览约占 0.5~1 GB 显存，显存紧就在面板里关掉「训练时实时预览」
 - 停止按钮：GUI 在运行目录写 `stop.flag`，`ns-run.py` 收到后自己 `terminate()` 训练子进程（父杀子永远允许，比外部 `taskkill` 稳），最终状态记为 `stopped`
-- 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`：ns-render spiral 不支持 splatfacto 的 FullImageDatamanager，且它自带的螺旋轨迹半径太小会把镜头送进模型里，详见下面第 11 条）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
+- 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`：ns-render spiral 不支持 splatfacto 的 FullImageDatamanager，且它自带的螺旋轨迹半径太小会把镜头送进模型里，详见下面第 11 条；`--mode path` 会先按相机平面 PCA + 方位角把训练相机排成环，再插值位置，实拍数据集里 `transforms.json` 的拍摄顺序有 100° 以上的回跳，不排序镜头就会来回甩）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）
@@ -219,6 +219,10 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - **点云查看器**（点云页签内）：`scripts/export-pointcloud.py` 把 30k checkpoint 的 874,395 个高斯按不透明度过滤、降采样到 30 万点导出成 5.7 MB 二进制，同时用 `data/eval_grid_120` 的解析深度反投影出 239,760 点真值点云，每个预测点带一条「到真值表面最近距离」通道；`scripts/gui/pointcloud.js` 用原生 WebGL1 渲染，拖拽旋转、滚轮缩放、双击复位
 - 四种着色：`真值` 只有球壳与条纹地面；`预测` 是高斯中心的点云（默认只画误差 ≤0.35 m 的 9.8%，其余是漂浮的雾）；`误差` 按距离上色——球顶平均 0.19 m（灰），4 m 外地面平均 1.74 m（砖红），全场 75% 的点误差 >1.5 m。这就是「PSNR 28.70 但几何是雾」的直观证据
 - **真值只有一份，跨数据集时不再假装有**：真值点云由 `data/eval_grid_120` 的解析深度反投影而来，只对合成四套场景（`data/synthetic_tex`、`data/synthetic_tex_ns`、`data/eval_grid_120`、`data/eval_grid_smooth_120`）成立。`GET /api/eval` 现在多带一个 `gt = {dataset, run, run_data, match}`；当前 run 不是这些场景时，「点云」页签只画预测，「真值 / 叠合 / 误差」三个按钮置灰，下方一行正文写清「真值点云只有合成球场景一份（data/eval_grid_120），当前 run 是 data/ns/360_garden，不是同一个场景，所以只显示预测」；「实时」区块的点云同一套规则（滑块照常切导出步数，真值那一档自动收起）
+- **评测页签跟着这次 run 走，不再固定顶合成球**（2026-12-03）：120 视角那套评测（`results/cross_30k_grid120.json` 等）只对 `data/eval_grid_120` 成立，训练实拍数据集时页签原来永远显示球。现在 `GET /api/eval` 多带一个 `own = {run, data, state, step, total, views[]}`——从该 run 的 `preview/live.jsonl` 里取有渲染图的检查点，跨视角页签直接显示这些检查点的 GT | 预测并排图（滑块按检查点走，横轴改成步数），频谱与几何改成一句「只对合成场景生成 / 没有深度真值」的说明，页签说明里写清当前是 `data/ns/360_flowers` 这样的实拍数据集。点云页签同时只画预测高斯
+
+![评测页签跟随本次 run：训练 data/ns/360_flowers 时，跨视角显示这次 run 自己的检查点（左真值、右预测），频谱与几何各自说明为什么没有这项评测](docs/images/gui-eval-own-2026-12-03.png)
+
 - 跨视角 / 几何的渲染对照图原始尺寸共 197 MB，不入库；仓库里带了 16 张代表视角的 800px JPEG（`results/renders/grid120_30k/repr/`、`results/renders/geometry_30k/repr/`）与 `index.json`（每个方位角的 seen / PSNR / SSIM）：训练视角 az 0° 30.08 dB、中间 63° 只剩 12.2 dB、最好的中间视角 333° 14.67 dB、最差 69° 11.97 dB
 - 点云只在本地生成、不入库：`results/pointcloud_scene/` 下 `pred.bin`、`gt.bin`、`meta.json`（`python scripts/export-pointcloud.py --load-config <config.yml>` 重跑）
 
