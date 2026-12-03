@@ -481,7 +481,7 @@ def splat_steps(run_dir: Path) -> list:
             items.append({"step": step, "file": "splat/%s/splat.bin" % d.name,
                           "bytes": meta["bytes"], "count": meta.get("count"),
                           "center": meta.get("center"), "radius": meta.get("radius"),
-                          "up": meta.get("up"),
+                          "up": meta.get("up"), "views": meta.get("views"),
                           "title": meta.get("title") or meta.get("source") or ("export_%05d" % step)})
         items.sort(key=lambda it: it["step"])
         return items, sorted(stale, reverse=True)

@@ -139,7 +139,18 @@ demo：同一个球，光源从左上移到右下，阴影跟着走。
 - **GUI 入口**：顶栏「单图」→ `/ff`，拖图 → 约 26 s →「在漫游里打开」，走的是训练结果同一个 WebGL2 查看器（`/splat?ff=<set>`）；
 - **隔离环境**：`.venv-ff` 只放 TripoSR 的纯 python 依赖，推理运行时借主 `.venv` 的 torch 2.11+cu128（本机 sm_120 装不了官方 torch 2.4.1），GUI 用 `PYTHONPATH` 挂上去，见 DEVELOPMENT 坑 38。
 
-下一步（仍未做）：把 `outputs/_ff/<set>/sparse_pc.ply` 喂给 splatfacto 当初始点，少图（3~6 张）微调——也就是原步骤 3 里唯一还有功能价值的那一半。
+接下来是 §2.5：6 张图的少图微调链路已跑通（用 COLMAP 稀疏点）；「前馈点云当初始点」那一条仍未做。
+
+### 2.5 少数几张图也能出可漫游结果（2026-12-03，已验证）
+
+不做对照，只确认链路通：
+
+- **子集**：`data/subsets/person2_06`——从 `data/ns/person2` 的 120 帧里每 60° 取一张（`[0,20,40,60,80,100]`）。脚本化命令：`scripts/views-subset.py --data data/ns/person2 --out data/subsets/person2_06 --views 6`（抽帧 + 复制图 + 按「至少 2 个保留视角可见」过滤稀疏点云）。GUI 的「数据集」下拉会自动发现 `data/subsets/*`，不用改代码。
+- **训练**：splatfacto 3000 步 **80.5 s**，留出单视角 PSNR **37.1**，导出 **133,566** 个高斯。
+- **查看**：`/splat?run=<6 图那次 run>` 能走进去，人物、课桌、显示器都可辨；「实时」区块同样自动出这一版。
+- **关键改动**：导出时把前 8 个训练相机的位姿写进 `meta.views`，查看器有它就**从训练相机自己的位置起步**（少图重建的薄片从别的方位看像拖影，从相机位置看才正常）；取景框的相机数阈值从 8 降到 2，否则 6 张图的子集根本算不出取景框。细节见 DEVELOPMENT 坑 39。
+
+仍未做：把 `outputs/_ff/<set>/sparse_pc.ply`（前馈点云）当初始点喂给 splatfacto——目前 6 图实验用的还是 COLMAP 稀疏点。
 
 ---
 
@@ -149,6 +160,7 @@ demo：同一个球，光源从左上移到右下，阴影跟着走。
 - [x] 步骤 2：`scripts/research-geometry-eval.py` + `scripts/research-pointcloud-eval.py`
 - [ ] 步骤 3：少图实验（对照线已取消）
 - [x] 前馈单图 → 可漫游：`scripts/ff-init.py`（TripoSR）+ `/ff` 面板 + 复用 `splat.bin` 查看器
+- [x] 少图（6 张）微调出可漫游结果：`data/subsets/person2_06` + splatfacto 3000 步（§2.5）
 - [ ] 前馈点云当 splatfacto 初始点（少图微调）
 
 ### 3.1 真值 pass（步骤 1）

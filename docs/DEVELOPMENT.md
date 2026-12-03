@@ -702,6 +702,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - **`torchmcubes` 不编译**：`tsr/models/isosurface.py:6` 硬 import，编译要 MSVC + CUDA 工具链。改为在 `ff-init.py` 里 `sys.modules` 注入同名 shim（内部用 `skimage.measure.marching_cubes`），并**先把 level 夹进 (lo,hi)**，否则空体素区间会抛 ValueError；`hi-lo < 1e-6` 直接返回空网格。
     - **上轴是 +X，不是 +Y**：实测椅子的包围盒 `1.0722 / 0.5723 / 0.5998`，最长轴是 X；按 Y-up 显示就是「椅子躺着」。导出前绕 Z 转 90°（`[[0,-1,0],[1,0,0],[0,0,1]]`，det=+1）把 +X 对到 +Y，法线跟着一起转。取景半径要给到包围球 **3 倍**（`pack_splats` 内部还会 ×1.25），否则椅背/后腿直接顶出画面（第一版用 1.2 倍，整只椅子糊在镜头上，看起来像「又糊了」）。
     - 顺带两个通用坑：① **在 `.tmp/` 里执行 python 脚本会只打印 3 行 CSS 然后 exit 1**——`.tmp/tokenize.py` 把标准库 `tokenize` 遮蔽了；调试脚本一律放仓库根（`_t.py` 这种），或用 `-P`。② `do_POST` 开头已经 `body = self.body_json()` 读掉整个 body，路由里再调一次 `body_json()` 会在 `self.rfile.read(n)` 上永久阻塞（`HTTPServer` 单线程 → 整个 GUI 卡死，前端表现为请求超时、但输出目录已经建好）。
+39. **少图（6 张）微调出来的高斯，进查看器更像「满屏拖影」**（2026-12-03，做步骤 3 的少图链路）:
+    - 数据：`data/subsets/person2_06` 从 `data/ns/person2` 的 120 帧里按 `PICK=[0,20,40,60,80,100]` 取 6 帧（60° 一张），`images/` 只留这 6 张，`transforms.json` 的 `frames` 过滤后 `ply_file_path` 指向原 COLMAP 稀疏点（13,968 点）。抽子集的命令是 `scripts/views-subset.py --data data/ns/person2 --out data/subsets/person2_06 --views 6`（读 PLY 走 trimesh：`sparse_pc.ply` 既有 ascii 也有 binary，自己按 binary 抠字节在 ascii 上会 `reshape` 直接报错）。`ns-gui.py` 的 `datasets()` 用 `data/*/transforms.json` + `data/*/*/transforms.json` 自动发现，所以新子集目录直接出现在下拉里，不用改代码。
+    - 训练：`splatfacto-person2-6v` 3000 步 **80.5 s**、留出单视角 PSNR **37.1**，导出 `step_002999` 共 133,566 个高斯。
+    - **坑一（取景框阈值把所有少图实验判死）**：`brush_splat.frame_from_cameras()` 原来 `if len(P) < 8: return None`，6 帧直接返回 None，`ns-preview` 于是退回 `camera_frame(data_dir)`——那是**数据集坐标**里的相机，而高斯在**模型空间**（见坑 36），meta 里 `space: 'world'`、`cameras: 0`，浏览器一进去就是满屏彩色拖影。改成 `if len(P) < 2` 即可（PCA 在近共面相机环上仍给得出法线），6 帧算出 center≈0、ring 0.9143、up `[0.0131,-0.0905,0.9958]`、`cameras: 6`、`space: 'model'`。
+    - **坑二（手动复现时导出写到别处）**：`ns-preview.py:193` 的 `out_dir = Path(args.out_dir).resolve()`，`export_step` 写的是 `<out_dir>/splat/step_XXXXXX/`；手动跑时把 `--out-dir` 指到 run 根就会落到 `outputs/_runs/<run>/splat/…`，而 GUI 读的是 `preview/splat/…`（它自己起的 worker 传的就是 `preview`）。排查时先 `find` 真正的落盘位置，别只看 API 返回空。
+    - **坑三（相机机位没传到底）**：少图训练的高斯会为补洞拉出很长薄片，从随便挑的方位进去像拖影，从训练相机自己的位置看才正常。为此 `export_step(..., views=)` 把前 8 个训练相机的 c2w 写进 `meta['views']`，`splat-view.js` 的 `reset()` 有 views 就用它当初始机位。**`camera_to_worlds` 是 3×4**，必须 `np.vstack([c2w, [0,0,0,1]])` 补成 4×4（第一版忘了补，meta 里只有 12 个数，查看器判 `length >= 16` 直接不认，白改一轮）；查看器现在两样都收（`>= 12` 即可，3×4 行主序的前 3 行足够定机位）。另外 `ns-gui.py` 的 `splat_steps()` 组 item 时只挑白名单字段，**`views` 会被静默丢掉**，必须显式 `"views": meta.get("views")`。
+    - 实测：改前 eye `[0.0027,-1.555,0.065]`、满屏彩色拖影；改后 eye `[-0.937,-0.885,-0.057]`（正是第 0 号训练相机），人物、课桌、显示器都能认出来。边缘仍有薄片拖影——这是少图外插视角的固有限制，不是查看器 bug：同一模型 nerfstudio 自己固定视角渲染是干净人像；133,566 个高斯里 `>0.3 m` 只有 151 个，问题在各向异性薄片（`exp(scale)` p99 每轴可达 2.4 m），缩 scale 或降 opacity 都救不回（见坑 36 的量化）。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

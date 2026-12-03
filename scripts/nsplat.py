@@ -162,7 +162,7 @@ def model_splats(model, tr: np.ndarray, nscale: float) -> dict:
 
 def export_step(model, out_dir: str | Path, step: int, data_dir=None,
                 tfr_path=None, max_points: int = 250000, source: str = "",
-                frame: dict | None = None) -> dict:
+                frame: dict | None = None, views=None) -> dict:
     """把一个检查点的高斯写成 <out_dir>/splat/step_XXXXXX/{splat.bin,meta.json}。
 
     高斯参数**原样导出**（不搬回数据集坐标），取景框用跟它同一空间的训练相机算，
@@ -175,6 +175,15 @@ def export_step(model, out_dir: str | Path, step: int, data_dir=None,
                        source or "checkpoint %d" % int(step), frame=frame)
     meta["step"] = int(step)
     meta["space"] = "model" if frame else "world"
+    # 真实训练相机的 c2w（OpenGL 约定，行主序 16 个数）：查看器拿它当初始机位。
+    # 少图（3~6 张）时高斯会为了补洞长出很长的薄片，从「随便挑一个方位」进去会满屏拖影，
+    # 从相机自己的位置看则干净得多。
+    if views is not None and len(views):
+        vs = []
+        for m in list(views)[:8]:
+            a = np.asarray(m, dtype=np.float64).reshape(-1)[:16]
+            vs.append([round(float(v), 5) for v in a])
+        meta["views"] = vs
     # pack_splats 已经把 meta.json 落盘了，这两个键是之后才加的，得再写一次
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return meta

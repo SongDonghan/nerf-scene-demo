@@ -176,7 +176,8 @@ def frame_from_cameras(centers, ups) -> dict | None:
     """
     P = np.asarray(centers, dtype=np.float64)
     U = np.asarray(ups, dtype=np.float64)
-    if len(P) < 8:
+    # 少图（3~6 张）也得能算：只要 ≥2 帧就够了，PCA 在近共面的相机环上也能给出法线
+    if len(P) < 2:
         return None
     center = P.mean(axis=0)
     d = np.linalg.norm(P - center, axis=1)

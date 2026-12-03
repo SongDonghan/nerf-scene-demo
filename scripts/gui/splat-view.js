@@ -461,13 +461,24 @@
       if (!META) return;
       var c = META.center || [0, 0, 0], r = META.radius || 1;
       var b = planeBasis(UP);
-      fly.pos = vecAdd(vecAdd(c, vecMul(b[0], r * 1.35)), vecMul(UP, r * 0.18));
-      // 初始朝向必须盯着场景中心：只给个固定 yaw 的话，一进去可能正对着云外的空处
-      var dir = norm(vecSub(c, fly.pos));
-      fly.pitch = Math.asin(Math.max(-1, Math.min(1, dot(dir, UP))));
-      fly.yaw = Math.atan2(dot(dir, b[1]), dot(dir, b[0]));
+      var v0 = (META.views && META.views.length) ? META.views[0] : null;
+      if (v0 && v0.length >= 12) {  // 3x4 行主序也认（前 3 行就够定机位）
+        // 有真实训练相机就用它当初始机位：少图训练的高斯会拉出很长的薄片补洞，
+        // 从相机自己的位置看是干净的，从随便挑的方位进去会满屏拖影。
+        fly.pos = [v0[3], v0[7], v0[11]];
+        var fw = norm([-v0[2], -v0[6], -v0[10]]);
+        fly.pitch = Math.asin(Math.max(-1, Math.min(1, dot(fw, UP))));
+        fly.yaw = Math.atan2(dot(fw, b[1]), dot(fw, b[0]));
+      } else {
+        fly.pos = vecAdd(vecAdd(c, vecMul(b[0], r * 1.35)), vecMul(UP, r * 0.18));
+        // 初始朝向必须盯着场景中心：只给个固定 yaw 的话，一进去可能正对着云外的空处
+        var dir = norm(vecSub(c, fly.pos));
+        fly.pitch = Math.asin(Math.max(-1, Math.min(1, dot(dir, UP))));
+        fly.yaw = Math.atan2(dot(dir, b[1]), dot(dir, b[0]));
+      }
       fly.speed = Math.max(0.05, r * 0.6);
-      orbit.yaw = 0.9; orbit.pitch = 0.35; orbit.zoom = 1.6;
+      orbit.yaw = 0.9; orbit.pitch = 0.35;
+      orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
       dirty = true;
       broadcast();
       if (!raf) raf = requestAnimationFrame(frame);

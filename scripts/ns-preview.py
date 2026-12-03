@@ -503,15 +503,21 @@ def main() -> int:
                     # 取景框必须用跟高斯同一空间的训练相机算（高斯原样留在模型空间，
                     # 不搬回数据集坐标，见 DEVELOPMENT 坑 36）
                     frame = None
+                    views = None
                     try:
                         tc = pipeline.datamanager.train_dataset.cameras
                         c2wn = tc.camera_to_worlds.detach().cpu().numpy().astype(np.float64)
                         frame = frame_from_cameras(c2wn[:, :3, 3], c2wn[:, :3, 1])
+                        if frame is not None:
+                            # camera_to_worlds 是 3x4，补一行 [0,0,0,1] 成 4x4 再交给查看器
+                            views = [np.vstack([c2wn[i], [0.0, 0.0, 0.0, 1.0]]).tolist()
+                                     for i in range(min(8, len(c2wn)))]
                     except Exception:
                         frame = None
+                        views = None
                     ms = export_step(pipeline.model, out_dir, step, data_dir=dm_cfg or None,
                                      tfr_path=tfr, max_points=args.splat_points,
-                                     frame=frame)
+                                     frame=frame, views=views)
                     rec["splat"] = {"step": int(step), "count": ms["count"],
                                     "radius": ms["radius"], "ring": ms.get("ring"),
                                     "file": "splat/step_%06d/splat.bin" % int(step)}
