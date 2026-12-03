@@ -739,6 +739,21 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - `window.openFFInRoam(set)`：切页签（`Panes.show("roam")`）+ 重置 `steps/idx/_loaded/_sig` + 立刻 `pollFF()`。必须挂到 `window` 上——app.js 整个包在 IIFE 里，没有别的对外通道。
     - 交互：单图生成完成时 `onDone("ff", set)` 自动切到漫游页（这就是「一键」）；历史列表的「漫游查看 →」在 `preventDefault` 后调同一个函数；`/ff` 薄壳页没有 `openFFInRoam` 时仍走原 `/splat?ff=` 跳转，两套都留着。
     - 排查提示：页签切过去但画布是黑的，先看 `Panes.show` 之后有没有触发 `renderLiveSplat`（画布 0×0 的坑见 41-二）；`__splatDiag` 只在 `?debug=1` 时存在，工作台里没有它属正常。
+44. **新加的前端脚本必须同时在 `ns-gui.py` 里开路由，否则是「静默失效」**（2026-12-04，视觉六版）:
+    - 现象：`glass.js` 已经写进 `index.html`，页面 200、`document.scripts` 里也有它，但卡片光斑与倾斜一动不动，控制台也没报错——因为 `/glass.js` 返回 404，脚本根本没执行。
+    - `do_GET` 是逐个 `if u.path == ...` 的白名单，不是静态目录。加文件时按 `/panes.js` 的样子补一条 `send_file(GUI_DIR / "glass.js")`，改完要重启服务（`http.server` 不会热加载）。
+    - 排查手法：`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8501/glass.js`，200 才算挂上。
+45. **`box-shadow: 0 10px 24px var(--lg-shadow)` 会整条声明被丢掉**（2026-12-04）:
+    - `--lg-shadow` 本身是 `0 12px 30px rgba(2,3,16,.45)` 这样的完整阴影列表，再拼一个 24px 偏移就变成非法值；CSS 对「计算值阶段失效」的处理是把整条 `box-shadow` 当 `none`，于是胶囊看着没有描边高光，很难查。
+    - 修法：要么把令牌单独当作一项（`box-shadow: inset ..., var(--lg-shadow);`），要么另开一个 `--lg-shadow-lift` 存抬升后的完整值。同理适用于 `filter`/`transition` 里嵌套的整串令牌。
+46. **旧的 `.btn:hover:not(:disabled)` 会盖掉新的 `.btn { transform: ... }`**（2026-12-04，按钮悬停放大）:
+    - 旧规则是 `:hover` + `:not()` 双重伪类（特异性 0,3,0），新写的 `.btn` 只有 0,1,0，所以不管写多晚都输；表现为 `--grow` 已经是 1.055，但 `getComputedStyle().transform` 还是 `scale(1.025)` 或 `none`。
+    - 修法：用同样特异性把 `.btn:hover:not(:disabled), .btn:active:not(:disabled) { transform: scale(calc(var(--grow) * var(--press))); }` 写在最后；按下的 `--press` 是在放大后的尺寸上再压缩，符合「以放大尺寸为基准做点击动画」。
+47. **去掉页头大标题之后，三处布局立刻露馅**（2026-12-04，视觉六版）:
+    - `.runstrip` 原来带 `margin-bottom: -s3` 是为了贴住页头 h1，把 h1 移进顶栏后它开始压住卡片顶边和卡片标题（截图里像「新建」被削掉一条）；改成 `margin: 0` 并给吸顶条加 `backdrop-filter: blur(10px)` + 接近底色的渐变，滚过去的卡片才不会透出来。
+    - 生成历史列表不封顶：7 条记录把「新建」卡片撑到 1002px，整页跟着滚；`.srcRuns { max-height: 168px; overflow-y: auto }` 收到 3 行以内，卡片正好落在视口里。
+    - 评测页只有一张卡而窗口比内容高 125px，看着空一半；`.pane[data-pane="eval"]` 改成 flex 列 + `flex: 1 1 auto`，画布改成 `position: absolute; inset: 8px` 铺满图区，`drawEvalChartBody` 里的 `var h = 300` 换成 `c.clientHeight || 300`，并把 `clientHeight` 加进重绘签名，否则拉伸后不会重画。
+    - 验证光标层要用真实鼠标（`ego_hover`）：`dispatchEvent(new PointerEvent(...))` 之后立刻读 `is-lit` 会读到 false——`glass.js` 把写变量放在 `requestAnimationFrame` 里，要等一帧。
 
 **实测记录（2026-11-28）**
 

@@ -5,22 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>nerf-scene-demo 训练控制台</title>
 <meta name="description" content="在本地浏览器里启动、监控并回看 nerf-scene-demo 的 3D 重建训练。" />
-<link rel="stylesheet" href="/style.css?v=59" />
+<link rel="stylesheet" href="/style.css?v=61" />
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
 <div class="app">
 
   <header class="topbar">
-    <a class="brand" href="#top" aria-label="nerf-scene-demo">
+    <a class="brand" href="#top" aria-label="nerf-scene-demo 训练工作台">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.5 7v10L12 21.4 3.5 17V7z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
-      <span>nerf-scene-demo</span>
+      <h1>训练工作台</h1>
     </a>
     <nav class="topnav" aria-label="工作台分区" role="tablist">
-      <a href="#run" data-ptab="run" role="tab" class="is-on" aria-selected="true" aria-current="page">运行</a>
+      <span class="tabpill" aria-hidden="true"></span>
+      <a href="#new" data-ptab="new" role="tab" class="is-on" aria-selected="true" aria-current="page">新建</a>
+      <a href="#run" data-ptab="run" role="tab" aria-selected="false">运行</a>
       <a href="#roam" data-ptab="roam" role="tab" aria-selected="false">漫游</a>
       <a href="#eval" data-ptab="eval" role="tab" aria-selected="false">评测</a>
-      <a href="#new" data-ptab="new" role="tab" aria-selected="false">新建</a>
     </nav>
     <div class="topright">
       <span class="chip"><em class="num" id="dsCount">--</em> 数据集</span>
@@ -45,10 +46,6 @@
       <span class="num rs-step" id="rsStep">0 / 0</span>
       <span class="rs-eta" id="rsEta">空闲</span>
     </div>
-
-    <header class="head">
-      <h1>训练工作台</h1>
-    </header>
 
     <div class="pane is-on" data-pane="run" id="pane-run">
 
@@ -199,7 +196,6 @@
       <section class="card" aria-label="新建">
         <div class="evalhead">
           <h2>新建</h2>
-          <span class="evalmeta" id="newMeta">选数据来源 → 起任务</span>
         </div>
         <div class="seg" role="tablist" aria-label="数据来源">
           <button class="tab is-on" type="button" data-seg="data" role="tab" aria-selected="true">已有数据集</button>
@@ -276,8 +272,9 @@
 
 <script src="/pointcloud.js?v=30"></script>
 <script src="/splat-view.js?v=11"></script>
-<script src="/panes.js?v=2"></script>
+<script src="/panes.js?v=3"></script>
 <script src="/source.js?v=5"></script>
-<script src="/app.js?v=58"></script>
+<script src="/glass.js?v=1"></script>
+<script src="/app.js?v=60"></script>
 </body>
 </html>

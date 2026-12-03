@@ -131,7 +131,7 @@
       $("rsStep").textContent = $("stepText").textContent;
       $("rsEta").textContent = busy
         ? "剩 " + (run && run.eta_s !== null && run.eta_s !== undefined ? fmtTime(run.eta_s) : "--:--")
-        : (STATE_TEXT[st] || st);
+        : "";
     }
 
     if ($("sideExp")) $("sideExp").textContent = (run && run.experiment) || "暂无实验";
@@ -574,7 +574,7 @@
   function drawEvalChart() {
     var c = $("evalChart");
     if (!c || c.hidden) return;
-    var sig = [EV.tab, EV.idx, EV.live ? ((EV.live.points || []).length) : 0, c.clientWidth].join("|");
+    var sig = [EV.tab, EV.idx, EV.live ? ((EV.live.points || []).length) : 0, c.clientWidth, c.clientHeight].join("|");
     if (sig !== EV._animSig) {
       EV._animSig = sig;
       anim("eval", drawEvalChartBody);
@@ -590,7 +590,8 @@
     if (c.hidden) return;
     var dpr = window.devicePixelRatio || 1;
     var w = c.clientWidth || 640;
-    var h = 300;
+    // 图区高度跟着卡片长（评测页只剩一张卡，卡片吃满分区的剩余高度），不再写死 300
+    var h = c.clientHeight || 300;
     c.width = Math.round(w * dpr);
     c.height = Math.round(h * dpr);
     var ctx = c.getContext("2d");
@@ -621,7 +622,7 @@
         ctx.beginPath(); ctx.moveTo(pad.l, gy + 0.5); ctx.lineTo(w - pad.r, gy + 0.5); ctx.stroke();
         ctx.fillText(yfmt(hi - (hi - lo) * g / 4), pad.l - 10, gy + 3.6);
       }
-      ctx.textAlign = "left";
+      ctx.textAlign = xlabels.length === 1 ? "center" : "left";
       xlabels.forEach(function (x) {
         ctx.fillText(x[1], pad.l + iw * x[0], h - 12);
       });
@@ -686,8 +687,11 @@
       var ovs = [];
       ov.forEach(function (v) { if (typeof v.psnr === "number") ovs.push(v.psnr); });
       if (!ovs.length) return;
-      series(ovs, [], Math.min(EV.idx, ovs.length - 1),
-        [[0, String(ov[0].step)], [0.98, String(ov[ov.length - 1].step)]]);
+      // 只有一个检查点时首尾标签会重复（1499 / 1499），改成单个居中的“1499 步”
+      var xl = ovs.length > 1
+        ? [[0, String(ov[0].step)], [0.98, String(ov[ov.length - 1].step)]]
+        : [[0.5, String(ov[0].step) + " 步"]];
+      series(ovs, [], Math.min(EV.idx, ovs.length - 1), xl);
       return;
     }
 

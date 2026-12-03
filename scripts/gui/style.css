@@ -923,6 +923,8 @@ select option:disabled { color: var(--faint); }
   column-gap: 18px;
   row-gap: 12px;
   align-items: start;
+  /* 不让三行把右侧拉成等分：原来 KPI 与导出信息之间空出 120px，看着像掉了一块 */
+  align-content: start;
   max-width: none;
 }
 #liveBody.splatmode .evalshot { grid-area: shot; aspect-ratio: 16 / 10; }
@@ -1254,18 +1256,25 @@ body {
   letter-spacing: -.01em;
 }
 .brand svg { width: 19px; height: 19px; color: var(--accent); }
+/* 页面唯一的 h1 落在顶栏：原来主区顶部还占一行大标题，四个分区都要为它让出 70px */
+.brand h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  color: var(--ink);
+}
 
-.topnav { display: flex; gap: 2px; }
+.topnav { display: flex; gap: 2px; position: relative; }
 .topnav a {
-  padding: 6px 12px;
+  padding: 6px 14px;
   border-radius: 999px;
   color: var(--muted);
   text-decoration: none;
   font-size: 12.5px;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--ease-spring);
+  transition: color var(--dur-fast) var(--ease-out);
 }
-.topnav a:hover { background: var(--veil-70); color: var(--ink); transform: translateY(-1px); }
-.topnav a:active { transform: scale(.97); }
 
 .topright { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 
@@ -1884,7 +1893,8 @@ body::-webkit-scrollbar { display: none; }
 .srcHistHead b { font-size: 12.5px; font-weight: 600; }
 .srcHistHead .srcHint { margin-left: auto; }
 
-.srcRuns { display: grid; gap: 8px; }
+/* 生成历史最多占 3 行多一点，超了自己滚：7 条记录会把卡片撑到 1000px，整页跟着滚 */
+.srcRuns { display: grid; gap: 8px; max-height: 168px; overflow-y: auto; scrollbar-width: thin; }
 
 .srcRun {
   display: flex;
@@ -1933,8 +1943,7 @@ body::-webkit-scrollbar { display: none; }
 
 .pane { display: none; }
 .pane.is-on { display: block; }
-/* 深色主题里 --ink 是亮色、--white 也亮，白字压白底会看不见：文字取 --surface 才两头都成立 */
-.topnav a.is-on { background: var(--ink); color: var(--surface); }
+/* 选中态底色交给导航胶囊（见文件末尾「视觉六版」），链接本身不再画底色 */
 
 /* 常驻运行条：切到评测或漫游也要看得见进度与 PSNR，所以它留在分区外 */
 
@@ -1946,12 +1955,16 @@ body::-webkit-scrollbar { display: none; }
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 calc(var(--s3) * -1);
+  margin: 0;
   padding: 7px 0 9px;
   border-bottom: 1px solid var(--line);
   font-size: 11.5px;
   color: var(--muted);
-  background: linear-gradient(180deg, var(--bg-2), var(--bg-2) 70%, transparent);
+  /* 负外边距会把下面卡片的顶边和标题压到条子底下（原来上面还有一行大标题挡着，看不到）；
+     现在条子自己占一行，吸顶时用接近底色的渐变 + 模糊挡住滚过去的卡片 */
+  background: linear-gradient(180deg, var(--bg-2), var(--bg-2) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 .rs-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
@@ -1985,6 +1998,220 @@ body::-webkit-scrollbar { display: none; }
   grid-template-rows: auto;
 }
 
+/* 预览比日志高的时候，日志卡只占半截、下面空一大块；让它跟着行高长，日志自己滚 */
+.row .log { align-self: stretch; display: flex; flex-direction: column; min-height: 0; }
+.row .log pre { flex: 1 1 auto; min-height: 120px; }
+
 @media (max-width: 1080px) {
   .row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "prev" "log"; }
 }
+
+/* 评测页只有一张卡：让它吃掉分区剩下的高度，图区跟着长。
+   不这么做的话卡片 625px、窗口 750px，页脚会空出一条 125px 的横带。 */
+.pane[data-pane="eval"].is-on {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pane[data-pane="eval"].is-on > .card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pane[data-pane="eval"] .evalbody {
+  flex: 1 1 auto;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.pane[data-pane="eval"] .evalchart {
+  position: relative;
+  height: 100%;
+  min-height: 300px;
+}
+
+/* 画布绝对定位铺满内边距，clientHeight 才是确定值，canvas 才能按真实高度重画 */
+.pane[data-pane="eval"] .evalchart canvas#evalChart {
+  position: absolute;
+  inset: 8px;
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+}
+
+/* ============================================================ 视觉六版 2026-12-04
+   液态玻璃统一层：导航胶囊（移动时沿方向拉长、到位回弹、一圈细高光）、
+   卡片跟随光标的光斑与 4° 以内倾斜、按钮悬停原位放大。
+   颜色全部走令牌，动效在 prefers-reduced-motion 下整体退化为静态。 */
+
+:root {
+  --pill-at: 0px;
+  --pill-w: 88px;
+  --mask-ink: #000;
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-a: 0;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --dur-pill: 440ms;
+  --ease-pill: cubic-bezier(.22, .92, .2, 1);
+  --r-glass: 16px;
+  --card-lit: color-mix(in oklab, var(--white) 14%, transparent);
+  --card-sheen: color-mix(in oklab, var(--white) 7%, transparent);
+  --rim-lit: color-mix(in oklab, var(--white) 52%, transparent);
+  --btn-grow: 1.055;
+  --btn-shrink: .955;
+  --lg-shadow-lift: 0 22px 48px rgba(2, 3, 16, .5);
+}
+
+/* 选中态是一块会走的玻璃：底色、描边、高光都在胶囊上，链接只做文字颜色过渡 */
+.topnav a,
+.topnav a:hover,
+.topnav a:active,
+.topnav a.is-on {
+  position: relative;
+  z-index: 1;
+  background: none;
+  color: var(--muted);
+  transform: none;
+}
+
+.topnav a:hover { color: var(--ink); }
+.topnav a.is-on { color: var(--ink); }
+
+.tabpill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  width: var(--pill-w);
+  border-radius: 999px;
+  translate: var(--pill-at) 0;
+  transform-origin: left center;
+  pointer-events: none;
+  background: linear-gradient(158deg, var(--lg-on-a), var(--lg-on-b));
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px var(--lg-line-2),
+    inset 0 1px 0 var(--veil-95),
+    var(--lg-shadow);
+  transition: translate var(--dur-pill) var(--ease-pill);
+}
+
+.tabpill::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--veil-80), transparent 46%);
+  opacity: .55;
+}
+
+.tabpill.is-move { animation: pillFlow var(--dur-pill) var(--ease-pill); }
+
+@keyframes pillFlow {
+  0%   { scale: 1 1; }
+  32%  { scale: 1.06 1; }
+  66%  { scale: .993 1; }
+  100% { scale: 1 1; }
+}
+
+/* 分区切换：新面板从下方 10px 淡入，胶囊同时在顶部移动，两者用同一条缓动 */
+.pane.is-on {
+  display: block;
+  animation: paneIn 400ms var(--ease-out) both;
+}
+
+@keyframes paneIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 卡片：液态玻璃底 + 光标处一团柔和径向光斑；倾斜只在悬停时加 transform，
+   平时不建立新的包含块，避免影响卡内 fixed 定位的下拉与浮层 */
+.card {
+  position: relative;
+  border-radius: var(--r-glass);
+  border: 1px solid var(--line-strong);
+  background:
+    radial-gradient(460px 320px at var(--spot-x) var(--spot-y), var(--card-lit), transparent 66%),
+    linear-gradient(158deg, var(--lg-bg), var(--card-sheen));
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+  box-shadow: inset 0 1px 0 var(--veil-70), var(--card-shadow);
+  transition: transform 520ms var(--ease-out), border-color 260ms var(--ease-out), box-shadow 320ms var(--ease-out);
+}
+
+.card.is-lit {
+  border-color: var(--lg-line-2);
+  box-shadow: inset 0 1px 0 var(--veil-95), var(--lg-shadow-lift);
+  transform: perspective(1200px) rotateX(var(--tilt-y)) rotateY(var(--tilt-x));
+}
+
+/* 靠近光标的一段边框单独提亮：用遮罩裁出 1px 环，只在环上画光 */
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: radial-gradient(260px 200px at var(--spot-x) var(--spot-y), var(--rim-lit), transparent 72%);
+  opacity: var(--spot-a);
+  -webkit-mask: linear-gradient(var(--mask-ink) 0 0) content-box, linear-gradient(var(--mask-ink) 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(var(--mask-ink) 0 0) content-box, linear-gradient(var(--mask-ink) 0 0);
+  mask-composite: exclude;
+  transition: opacity 260ms var(--ease-out);
+}
+
+/* 按钮：悬停原位放大，按下从放大后的尺寸压缩回去 */
+.btn {
+  --grow: 1;
+  --press: 1;
+  transform: scale(calc(var(--grow) * var(--press)));
+  transition:
+    transform 320ms var(--ease-spring),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { --grow: var(--btn-grow); }
+}
+
+/* 旧规则里有 .btn:hover{translateY(-1px) scale(1.025)} 和 .btn:active{scale(.965)}，
+   特异性比 .btn 高，会盖掉上面的 --grow/--press；这里用同样的特异性把它们收回来 */
+.btn:hover:not(:disabled),
+.btn:active:not(:disabled) {
+  transform: scale(calc(var(--grow) * var(--press)));
+}
+
+.btn:active:not(:disabled) {
+  --press: var(--btn-shrink);
+  transition-duration: 90ms;
+}
+
+@media (hover: hover) {
+  .iconbtn:hover { transform: scale(1.06); }
+  .tab:hover { transform: translateY(-1px) scale(1.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabpill,
+  .tabpill.is-move,
+  .pane.is-on { animation: none; transition: none; }
+  .card,
+  .card.is-lit { transform: none; transition: none; }
+  .btn,
+  .btn:active:not(:disabled) { transform: none; transition: none; }
+}
+

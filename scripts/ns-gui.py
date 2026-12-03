@@ -931,6 +931,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/source.js":
             # 单图与少图两个面板共用这一份（/ff、/pick 薄壳页与工作台「新建」页都引它）
             return self.send_file(GUI_DIR / "source.js")
+        if u.path == "/glass.js":
+            # 液态玻璃交互层：卡片光标光斑与 3° 内倾斜（导航胶囊由 panes.js 驱动）
+            return self.send_file(GUI_DIR / "glass.js")
         if u.path == "/panes.js":
             # 工作台四个分区（运行/漫游/评测/新建）的切换与 hash 路由
             return self.send_file(GUI_DIR / "panes.js")
