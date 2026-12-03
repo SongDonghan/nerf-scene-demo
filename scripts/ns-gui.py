@@ -611,6 +611,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(live_eval_state(latest_run_dir()))
         if u.path == "/api/eval":
             return self.send_json(self.eval_payload())
+        if u.path == "/api/viewer_status":
+            return self.send_json(self.do_viewer_status())
         if u.path.startswith("/results/"):
             rel = unquote(u.path[len("/results/"):]).replace("\\", "/")
             if ".." in rel:
@@ -682,6 +684,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.do_video(body))
         if u.path == "/api/viewer":
             return self.send_json(self.do_viewer())
+        if u.path == "/api/viewer_status":
+            return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewer_stop":
             return self.send_json(self.do_viewer_stop())
         self.send_error(404)
@@ -815,14 +819,18 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
         JOB["viewer_proc"] = None
+        JOB["viewer_url"] = None
+        JOB["viewer_port"] = None
         return {"ok": True, "stopped": True}
 
     def do_viewer(self) -> dict:
         """把 nerfstudio 的 viser 漫游服务拉起来，并把浏览器指到确定的地址。
 
-        原来的实现直接 spawn ns-viewer.exe 就返回，但 viser 默认随机端口
-        （日志里是 0.0.0.0:49164 这种），且无人打开浏览器 —— 用户点了「viewer」
-        等于什么都没发生。现在固定端口 + 等端口可连再打开浏览器。
+        两个坑：
+        1) viser 默认随机端口（日志里 0.0.0.0:49164 这种），所以这里固定端口；
+        2) 浏览器不能由服务端 webbrowser.open 打开 —— 用户若已有「以提升权限运行」
+           的 Edge 实例，系统会弹「现有实例正在以提升的权限运行，是否用普通权限重启」。
+           现在只把地址交给前端，由前端在自己的浏览器上下文里 window.open。
         """
         rd = latest_run_dir()
         if not rd:
@@ -836,8 +844,9 @@ class Handler(BaseHTTPRequestHandler):
             if not meta:
                 return {"error": "还没有 export_*.ply"}
             url = "http://127.0.0.1:%d/splat?run=%s" % (self.server.server_address[1], rd.name)
-            webbrowser.open(url)
-            return {"ok": True, "url": url, "kind": "splat"}
+            JOB["viewer_url"] = url
+            JOB["viewer_port"] = None
+            return {"ok": True, "url": url, "kind": "splat", "ready": True}
         cfg = st.get("config")
         if not cfg or not Path(cfg).exists():
             return {"error": "找不到 config.yml（训练还没写出配置？）"}
@@ -869,9 +878,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     with socket.create_connection(("127.0.0.1", port), timeout=0.5):
                         pass
-                    webbrowser.open(url)
                     try:
-                        out.write("[viewer] 服务就绪，已打开 %s\n" % url)
+                        out.write("[viewer] 服务就绪，等前端打开 %s\n" % url)
                         out.flush()
                     except Exception:
                         pass
@@ -879,8 +887,28 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     time.sleep(0.5)
 
+        JOB["viewer_url"] = url
+        JOB["viewer_port"] = port
         threading.Thread(target=wait_open, daemon=True).start()
-        return {"ok": True, "url": url, "kind": "viewer", "port": port}
+        return {"ok": True, "url": url, "kind": "viewer", "port": port, "ready": False}
+
+    def do_viewer_status(self) -> dict:
+        """前端轮询用：viewer 端口通了没。返回 ready 后由前端 window.open。"""
+        url = JOB.get("viewer_url")
+        if not url:
+            return {"ready": False, "url": None}
+        proc = JOB.get("viewer_proc")
+        if proc is not None and proc.poll() is not None:
+            return {"ready": False, "url": url,
+                    "error": "viewer 进程已退出（code=%s），看运行目录的 viewer.log" % proc.returncode}
+        port = JOB.get("viewer_port")
+        if not port:
+            return {"ready": True, "url": url}
+        try:
+            with socket.create_connection(("127.0.0.1", int(port)), timeout=0.4):
+                return {"ready": True, "url": url}
+        except OSError:
+            return {"ready": False, "url": url}
 
 
 def free_port(preferred: int) -> int:

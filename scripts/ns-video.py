@@ -114,6 +114,9 @@ def make_orbit(start, cameras, steps, turns, radius, height, torch):
     if float(normal @ cam_up) < 0:
         normal = -normal
     normal = normal / normal.norm().clamp_min(1e-8)
+    # 拟合平面法线只有在接近竖直时才是可靠的上方向；实拍手持数据会歪十几度，
+    # 拿它当 up，整段视频的地平线就是斜的（360_flowers 实测 17.35°）。
+    normal, tilt = choose_up(normal, torch)
 
     rel = pos - target
     along = rel @ normal
@@ -132,8 +135,8 @@ def make_orbit(start, cameras, steps, turns, radius, height, torch):
     centre = target + normal * h
 
     print(
-        "[轨迹] 目标点 = (%.3f, %.3f, %.3f)，轨道法线 = (%.3f, %.3f, %.3f)"
-        % (*[float(v) for v in target], *[float(v) for v in normal]),
+        "[轨迹] 目标点 = (%.3f, %.3f, %.3f)，轨道 up = (%.3f, %.3f, %.3f)（与相机平面法线差 %.1f°）"
+        % (*[float(v) for v in target], *[float(v) for v in normal], tilt),
         flush=True,
     )
     print(
@@ -188,6 +191,34 @@ def make_orbit(start, cameras, steps, turns, radius, height, torch):
 
 
 
+def choose_up(normal, torch):
+    """轨道平面的 up：地面环绕时「相机高度随手起伏」不该让画面跟着倾斜。
+
+    173 张手持照片拟合出的平面法线可能离世界 Z 差十几度（360_flowers 实测 17.35°），
+    直接拿它当 up，整段视频地平线就是歪的。所以法线接近世界 Z 时一律用世界 Z；
+    只有真的竖着拍（例如桌面转台）才用拟合法线。
+    """
+    z = torch.tensor([0.0, 0.0, 1.0], device=normal.device, dtype=normal.dtype)
+    tilt = math.degrees(math.acos(min(1.0, abs(float(normal @ z)))))
+    if tilt <= 25.0:
+        return z, tilt
+    return normal, tilt
+
+
+def smooth_ring(values, kernel=5):
+    """环形滑动平均：抹掉逐张照片的半径/高度抖动，免得镜头一路轻微点头。"""
+    import numpy as np
+
+    v = np.asarray(values, dtype=float)
+    n = len(v)
+    if n < kernel or kernel < 3:
+        return v
+    pad = kernel // 2
+    ext = np.concatenate([v[-pad:], v, v[:pad]])
+    w = np.ones(kernel) / kernel
+    return np.convolve(ext, w, mode="valid")
+
+
 def plane_basis(cameras, target, torch):
     """由相机中心点云拟合轨道平面，返回 (normal, e1, e2, along, rel_in_plane)。
 
@@ -220,59 +251,96 @@ def plane_basis(cameras, target, torch):
     return normal, e1, e2, along, rel_in_plane
 
 
-def make_path(start, cameras, steps, torch):
-    """沿训练相机序列插值出一条平滑轨迹（Catmull-Rom），先按方位角排序。
+def make_path(start, cameras, steps, turns, torch):
+    """绕场景一圈的轨迹：按方位角重采样成「匀速 + 水平」的环。
 
-    为什么按方位角排序：实拍数据集的文件顺序 = 拍摄顺序，不保证绕场景单向推进；
-    直接按文件顺序插值会跨场景「跳镜头」。排序后相机按绕目标的方位角单调排列，
-    轨迹就是一段连续弧；同时 up 固定为轨道平面法线，避免逐帧插值 up 带来的滚转抖动。
+    三个条件缺一不可（每一个都单独踩过）：
+    1) 顺序：实拍数据集的 transforms.json 是拍摄顺序，中途会回跳，先按绕目标的方位角排序；
+    2) 水平：手持拍摄时每台相机的 up 都在抖（360_flowers 173 帧实测 up 与 Z 夹角
+       2°~38°、均值 20°，因为镜头在俯拍花朵），逐帧沿用相机 up 并插值就会让地平线
+       一边走一边翻，所以轨迹的 up 固定成世界 Z —— 相机再俯，画面里的地平线也不转；
+    3) 匀速：训练相机沿方位角并不均匀（360_flowers 平均 2.1°、最大间隔 15.5°），
+       按相机序号插值会让镜头忽快忽慢，改成按方位角均匀采样，半径/高度插值上来。
     """
+    import numpy as np
     from nerfstudio.cameras.cameras import Cameras
 
     target = estimate_target(cameras, torch)
-    normal, e1, e2, along, rel_in_plane = plane_basis(cameras, target, torch)
-    ang = torch.atan2(rel_in_plane @ e2, rel_in_plane @ e1)
-    order = torch.argsort(ang)
+    plane_normal, _e1, _e2, _along, _rel = plane_basis(cameras, target, torch)
+    up, tilt = choose_up(plane_normal, torch)
+
     c2w = cameras.camera_to_worlds[..., :3, :4].float()
-    pos = c2w[..., 3][order]
+    pos = c2w[..., 3]
     n = len(pos)
     if n < 2:
         raise SystemExit("[错误] 训练相机少于 2 台，无法插值轨迹")
 
-    # 排序后的相邻夹角：出现大缺口说明相机没绕满一圈（或分成了几段）
+    rel = pos - target
+    vert = rel @ up
+    horiz = rel - vert[:, None] * up
+    radius = horiz.norm(dim=-1)
+    ref = horiz[0]
+    if float(ref.norm()) < 1e-6:
+        ref = torch.tensor([1.0, 0.0, 0.0], device=pos.device, dtype=pos.dtype)
+    e1 = ref / ref.norm().clamp_min(1e-8)
+    e2 = torch.cross(up, e1, dim=0)
+    ang = torch.atan2(horiz @ e2, horiz @ e1)
+    order = torch.argsort(ang)
+
     deg = torch.rad2deg(ang[order])
-    steps_deg = (deg[1:] - deg[:-1]) % 360.0
-    gap = float(steps_deg.max()) if len(steps_deg) else 0.0
-    cover = float(deg[-1] - deg[0]) if n > 1 else 0.0
-    print("[轨迹] 按方位角排序 %d 台相机：覆盖 %.1f°，相邻最大间隔 %.1f°" % (n, cover, gap), flush=True)
+    gaps = (deg[1:] - deg[:-1]) % 360.0
+    gap = float(gaps.max()) if len(gaps) else 0.0
+
+    # 覆盖角度必须看「展开后」的方位角跨度：atan2 回到 -180..180，
+    # 直接拿首尾相减会得到 359.6° 这种「看起来绕满」的假象（也踩过）。
+    th = np.unwrap(ang[order].cpu().numpy().astype(np.float64))
+    rr = radius[order].cpu().numpy().astype(np.float64)
+    hh = vert[order].cpu().numpy().astype(np.float64)
+    th = th - th[0]
+    if th[-1] < 0.5 * math.pi:          # 围绕方向与 e1×e2 相反
+        th = th + 2.0 * math.pi
+    span = math.degrees(float(th[-1]))
+    full_loop = n > 8 and span >= 315.0
+    print("[轨迹] 按方位角排序 %d 台相机：覆盖 %.1f°，相邻最大间隔 %.1f°"
+          % (n, span, gap), flush=True)
+    print("[轨迹] up = %s（相机平面法线与世界 Z 相差 %.1f°）"
+          % ("世界 Z (0,0,1)" if float(up[2]) > 0.999 else "轨道平面法线", tilt), flush=True)
     if gap > 45.0:
         print("[警告] 相邻相机最大间隔 %.1f°：轨迹会跨过这段没有视角的区域，渲出来可能是噪声。"
               "可改用 --mode orbit（只绕有覆盖的弧段）或补拍。" % gap, flush=True)
 
-    def catmull(p0, p1, p2, p3, t):
-        return 0.5 * (
-            2.0 * p1
-            + (-p0 + p2) * t
-            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t
-            + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t * t * t
-        )
+    if full_loop:
+        th_ext = np.concatenate([th, [th[0] + 2.0 * math.pi]])
+        rr_s = smooth_ring(np.concatenate([rr, rr[:1]])[:-1])
+        hh_s = smooth_ring(np.concatenate([hh, hh[:1]])[:-1])
+        rr_ext = np.concatenate([rr_s, rr_s[:1]])
+        hh_ext = np.concatenate([hh_s, hh_s[:1]])
+        total = 2.0 * math.pi * max(turns, 1e-6)
+    else:
+        th_ext, rr_ext, hh_ext = th, rr, hh
+        total = float(th[-1])
+        print("[警告] 相机只覆盖 %.1f°：这一圈绕不满，视频会在这段弧上来回扫。"
+              % math.degrees(th[-1]), flush=True)
+
+    u = np.linspace(0.0, total, steps)
+    thetas = th[0] + u
+    radii = np.interp(thetas, th_ext, rr_ext)
+    heights = np.interp(thetas, th_ext, hh_ext)
+    print("[轨迹] 匀速绕行 %d 帧：每帧 %.2f°、半径 %.2f~%.2f m、高度起伏 %.2f m"
+          % (steps, math.degrees(total) / max(steps - 1, 1),
+             float(radii.min()), float(radii.max()), float(heights.max() - heights.min())), flush=True)
 
     poses = []
     for i in range(steps):
-        u = (i / max(steps - 1, 1)) * (n - 1)
-        k = min(int(math.floor(u)), max(n - 2, 0))
-        t = u - k
-        i0, i1, i2, i3 = max(k - 1, 0), k, min(k + 1, n - 1), min(k + 2, n - 1)
-        p = catmull(pos[i0], pos[i1], pos[i2], pos[i3], t)
-        poses.append(look_at_pose(p, target, normal, torch))
+        a = float(thetas[i])
+        p = target + up * float(heights[i]) + float(radii[i]) * (
+            math.cos(a) * e1 + math.sin(a) * e2)
+        poses.append(look_at_pose(p, target, up, torch))
     new_c2ws = torch.stack(poses, dim=0)
 
     nearest = torch.cdist(new_c2ws[:, :3, 3], pos).min(dim=1).values
-    print(
-        "[轨迹] 沿方位角排序后的相机序列插值 %d 帧：到最近训练相机的位置偏差中位 %.3f、最差 %.3f"
-        % (steps, float(nearest.median()), float(nearest.max())),
-        flush=True,
-    )
+    print("[轨迹] 到最近训练相机的位置偏差：中位 %.3f、最差 %.3f"
+          % (float(nearest.median()), float(nearest.max())), flush=True)
     print("[轨迹] 目标点 = (%.3f, %.3f, %.3f)" % (*[float(v) for v in target],), flush=True)
 
     return Cameras(
@@ -284,7 +352,6 @@ def make_path(start, cameras, steps, torch):
         width=start.width[0].expand(steps).long(),
         height=start.height[0].expand(steps).long(),
     )
-
 
 def find_ffmpeg() -> str:
     for name in ("ffmpeg", "ffmpeg.exe"):
@@ -311,10 +378,17 @@ def main() -> int:
     parser.add_argument("--mode", choices=["path", "orbit", "spiral"], default="path",
                         help="path=沿训练相机序列插值（默认，扫掠式采集用这个）；orbit=绕场景中心一圈；spiral=nerfstudio 原版")
     parser.add_argument("--fps", type=int, default=30)
+    parser.add_argument("--seconds", type=float, default=0.0,
+                        help="视频时长（秒）；>0 时用 seconds*fps 覆盖 --num-frames。"
+                             "一圈的角度固定，时长决定镜头速度：想慢就加时长，不要硬加帧数")
     parser.add_argument("--keep-frames", action="store_true")
     args = parser.parse_args()
 
     prepare_env()
+
+    if args.seconds and args.seconds > 0:
+        args.num_frames = max(2, int(round(args.seconds * args.fps)))
+        print("[轨迹] 时长 %.1f s × %d fps → %d 帧" % (args.seconds, args.fps, args.num_frames), flush=True)
 
     import numpy as np
     import torch
@@ -334,7 +408,7 @@ def main() -> int:
     start = first_camera(pipeline.datamanager)
     if args.mode == "path":
         cameras = all_cameras(pipeline.datamanager)
-        path = make_path(start, cameras, args.num_frames, torch)
+        path = make_path(start, cameras, args.num_frames, args.turns, torch)
     elif args.mode == "spiral":
         from nerfstudio.cameras.camera_paths import get_spiral_path
 

@@ -208,7 +208,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 - 右侧面板：数据集 / 模型 / 迭代数 / 分辨率缩放 / 预览步长 / 实验名，以及「开始训练」「停止」「渲染视频」「viewer」
 - 训练与预览是**两个进程**：`ns-run.py` 负责训练，`ns-preview.py` 常驻轮询 `nerfstudio_models/*.ckpt`，一有新 checkpoint 就 `load_state_dict` 后渲染固定机位。预览约占 0.5~1 GB 显存，显存紧就在面板里关掉「训练时实时预览」
 - 停止按钮：GUI 在运行目录写 `stop.flag`，`ns-run.py` 收到后自己 `terminate()` 训练子进程（父杀子永远允许，比外部 `taskkill` 稳），最终状态记为 `stopped`
-- 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`：ns-render spiral 不支持 splatfacto 的 FullImageDatamanager，且它自带的螺旋轨迹半径太小会把镜头送进模型里，详见下面第 11 条；`--mode path` 会先按相机平面 PCA + 方位角把训练相机排成环，再插值位置，实拍数据集里 `transforms.json` 的拍摄顺序有 100° 以上的回跳，不排序镜头就会来回甩）、「打开 viewer」（localhost:7007）、「打开 TensorBoard」（localhost:6006）
+- 训练完成后可一键「渲染环绕视频」（走 `scripts/ns-video.py`：ns-render spiral 不支持 splatfacto 的 FullImageDatamanager，且它自带的螺旋轨迹半径太小会把镜头送进模型里，详见下面第 11 条；`--mode path` 会先按相机平面 PCA + 方位角把训练相机排成环，再按方位角**均匀**重采样位置（实拍数据集里 `transforms.json` 的拍摄顺序有 100° 以上的回跳，不排序镜头就会来回甩；按相机序号插值又会忽快忽慢），轨迹的 up 固定成世界 Z（实拍每台相机的 up 与 Z 夹角 2°~38°，逐帧沿用画面就会一边走一边翻），`--seconds 6 --fps 30` 控制时长也就是镜头速度）、「打开 viewer」（localhost:7007，由前端在你自己的浏览器里开新标签页，服务端不再 `webbrowser.open`，免得撞上管理员权限的 Edge 实例弹「是否用普通权限重启」）、「打开 TensorBoard」（localhost:6006）、「打开 TensorBoard」（localhost:6006）
 - 首次跑 splatfacto 会就地编译 gsplat 的 25 个 CUDA 源文件（实测约 11 分钟：单文件 nvcc 80~145 秒，4 并发；产物落在 `.torch-extensions\gsplat_cuda\`），之后靠 build 签名缓存秒级启动
 - 命令行等价物：`.venv\Scripts\python.exe scripts\ns-run.py --model splatfacto --data data\synthetic_tex_ns --iters 3000 --all-frames`（`--all-frames` 让所有图都参与训练，见第 13 条），终端里同样有 `█───` 进度条
 - 每次运行的实时状态写在 `outputs\_runs\<时间戳>_<模型>\status.json`，日志在同目录 `train.log`，预览帧与索引在同目录 `preview\`（`index.json` + `frames\*.png`）

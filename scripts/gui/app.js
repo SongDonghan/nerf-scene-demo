@@ -1521,8 +1521,59 @@
     }).catch(function (e) { toast(e.message); });
   };
 
+  /* viewer：浏览器必须由前端自己打开。服务端 webbrowser.open 会命中用户那个
+     「以提升权限运行」的 Edge 实例，弹「现有实例正在以提升的权限运行」的对话框。 */
+  function viewerOpen(url) {
+    if (!window.open(url, "_blank")) toast("浏览器拦了新标签页，允许弹窗后重试");
+  }
   $("btnViewer").onclick = function () {
-    post("/api/viewer").then(function (r) { toast(r.error || "viewer 启动中"); });
+    var b = $("btnViewer");
+    if (b._busy) return;
+    b._busy = true;
+    var w = window.open("", "_blank");   // 必须在点击手势里就开，延时后会被弹窗拦截
+    if (w) {
+      try {
+        w.document.write('<title>viewer 启动中</title><body style="margin:0;min-height:100vh;background:#0b0b16;color:#c9cbf5;font:14px/1.7 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center"><p>正在启动 viewer，首次加载约 20–30 秒…</p></body>');
+      } catch (e) {}
+    }
+    post("/api/viewer").then(function (r) {
+      if (r.error) {
+        b._busy = false;
+        if (w) w.close();
+        toast(r.error);
+        return;
+      }
+      if (r.ready) {
+        b._busy = false;
+        if (w) w.location = r.url; else viewerOpen(r.url);
+        toast("已打开 viewer");
+        return;
+      }
+      toast("viewer 启动中");
+      var n = 0;
+      var t = setInterval(function () {
+        n++;
+        fetch("/api/viewer_status").then(function (x) { return x.json(); }).then(function (s) {
+          if (s.error) {
+            clearInterval(t); b._busy = false;
+            if (w) w.close();
+            toast(s.error);
+          } else if (s.ready) {
+            clearInterval(t); b._busy = false;
+            if (w) w.location = s.url; else viewerOpen(s.url);
+            toast("viewer 已就绪");
+          } else if (n > 90) {
+            clearInterval(t); b._busy = false;
+            if (w) w.close();
+            toast("viewer 90 秒没起来，看运行目录的 viewer.log");
+          }
+        }).catch(function () {});
+      }, 1000);
+    }).catch(function (e) {
+      b._busy = false;
+      if (w) w.close();
+      toast(e.message);
+    });
   };
 
   /* 预览工具条：适应方式 + 全屏 */

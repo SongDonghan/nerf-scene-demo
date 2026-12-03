@@ -639,11 +639,17 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 旧 run 的 `preview/live.jsonl` 里还留着球场景产物，改完 `ns-preview.py` 必须删掉 `preview/live.jsonl` 与 `preview/live/*.{bin,png}` 再重跑一次 `--once`，否则界面继续显示旧数据。
 31. **实拍数据集的 `transforms.json` 顺序是「拍摄顺序」，按它做相机路径会来回跳机位**（2026-12-03，用户报「渲染视频视角乱晃」）:
     - 实测 `data/ns/360_flowers/transforms.json`（173 帧、1256×828）前 12 帧方位角是 181.8 → 181.7 → 146.4 → 148.9 → 122.0 → 124.5 → 110.0 → 111.8 → 102.3 → 103.8 → 94.8 → 96.4：相邻步进均值 11.31°，但有一次 **最大 109.5°** 的回跳。Catmull-Rom 顺着这个顺序插值，镜头就会绕出去再拐回来。
-    - 修法：`ns-video.py` 新增 `plane_basis(cameras, target, torch)`（PCA 拟合相机中心平面，返回 `normal/e1/e2/along/rel_in_plane`，用相机 up 对齐 `normal` 的符号），`make_path` 先 `estimate_target` 再按 `atan2(rel@e2, rel@e1)` 的方位角排序，日志打印「按方位角排序 N 台相机：覆盖 X°、相邻最大间隔 Y°」，间隔 >45° 时警告（说明有一段没有相机覆盖，渲染出来必然糊）。插值只对**位置**做 Catmull-Rom，`up` 固定成平面法线——逐帧插值 up 会让画面滚转抖动。
+    - 修法（第一版）：`ns-video.py` 新增 `plane_basis(cameras, target, torch)`（PCA 拟合相机中心平面，返回 `normal/e1/e2/along/rel_in_plane`，用相机 up 对齐 `normal` 的符号），`make_path` 先 `estimate_target` 再按 `atan2(rel@e2, rel@e1)` 的方位角排序，日志打印「按方位角排序 N 台相机：覆盖 X°、相邻最大间隔 Y°」，间隔 >45° 时警告（说明有一段没有相机覆盖，渲染出来必然糊）。插值只对**位置**做，`up` 固定。
+    - 但用户复看还是说「视角依旧有问题」，再量一次才找到第二层原因：**相机 up 本身在抖**。`data/ns/360_flowers` 173 帧里每台相机的 up 与 Z 夹角是 **1.9°~37.9°、均值 20.1°**（镜头在俯拍花坛），而相机中心几乎共面（拟合平面法线与 Z 只差 0.8°）。所以平面法线当 up 没错，问题是逐帧 `look_at` 重算姿态时俯仰在相邻相机之间被平滑成一条缓慢摆动的弧，看着像镜头在晃。
+    - 修法（第二版）：新增 `choose_up(normal, torch)`——法线与 Z 夹角 ≤25° 就返回世界 Z，否则才退回轨道法线；`make_path` 里位置与 `look_at_pose` 的 up 全用这同一个 up，相机再俯拍，画面里的地平线也不转。同时加 `--seconds`（`steps = seconds*fps`）：一圈角度固定，**时长决定镜头速度**，第一版 90 帧跑完 360° 只有 3 s，偏快。
+    - 覆盖角度判定也有坑：`atan2` 回到 -180..180，首尾直接相减会得到 359.6° 这种「看着绕满」的假象（第一版反而把满圈误判成缺口、打印「这一圈绕不满」）。要先用 `np.unwrap` 展开方位角，再看跨度 `span ≥ 315°` 才算闭合环。
+    - 实测（6 s / 180 帧）：`按方位角排序 173 台相机：覆盖 359.6°，相邻最大间隔 15.4°`、`up = 世界 Z (0,0,1)（相机平面法线与世界 Z 相差 0.8°）`、`匀速绕行 180 帧：每帧 2.01°、半径 0.80~0.94 m、高度起伏 0.16 m`；抽 0/60/120/179 四帧，地平线水平、花坛匀速转。
 32. **GUI 里「viewer 打不开」不是 viewer 坏了，是没人告诉你端口**（2026-12-03）:
     - 根因：`do_viewer` 原本直接 `subprocess.Popen` 起 `ns-viewer.exe` 就返回，viser 自己挑随机端口（日志里出现过 `0.0.0.0:49164`），浏览器也没人开，用户点完什么都看不到。
-    - 修法：`free_port()` 在 7007–7026 里找一个能 bind 的端口，`--viewer.websocket-port <port>` 钉死它；起一个后台线程每 0.5 s 用 `socket.create_connection` 探测端口，通了再 `webbrowser.open("http://127.0.0.1:<port>")`，90 s 超时，接口返回 `{ok, url, kind:"viewer", port}`。实测 7010 端口 17.2 s ready。
-    - viewer 没有窗口（`NO_WINDOW` 起进程、`stdout` 进 `viewer.log`），用户自己关不掉，所以另加 `POST /api/viewer_stop`：`proc.terminate()` 后等 8 s，清掉 `JOB["viewer_proc"]`。启动接口返回 200 不代表已经就绪，要等 `viewer.log` 里出现 `[viewer] 服务就绪` 或自己连一次端口。
+    - 修法：`free_port()` 在 7007–7026 里找一个能 bind 的端口，`--viewer.websocket-port <port>` 钉死它；后台线程每 0.5 s 用 `socket.create_connection` 探测端口，只把结果写进 `viewer.log`，接口立刻返回 `{ok, url, kind:"viewer", port, ready:false}`。
+    - 浏览器不能由服务端 `webbrowser.open` 打开：用户机器上若已有**以管理员权限运行**的 Edge，系统会弹「Microsoft Edge 未响应，因为现有实例正在以提升的权限运行。是否要用普通权限重启现有实例？」——点「是」会把用户当前所有标签页换掉。这也是两处「权限」看着不一致的来源。
+    - 现在由前端开窗：点击时**同步** `window.open("")` 先占一个标签页（写「正在启动 viewer，首次加载约 20–30 秒…」），再每秒轮询新增的 `GET /api/viewer_status`（返回 `{ready, url}`，进程死了给 `error` + 退出码），`ready` 后把该标签页的 `location` 指到 viser。必须同步开窗——延时后的 `window.open` 会被弹窗拦截。实测 25.0 s ready，标签页标题变 `Viser`、URL 变 `http://127.0.0.1:7007/`。
+    - viewer 没有窗口（`NO_WINDOW` 起进程、`stdout` 进 `viewer.log`），用户自己关不掉，所以另加 `POST /api/viewer_stop`：`proc.terminate()` 后等 8 s，清掉 `JOB["viewer_proc"/"viewer_url"/"viewer_port"]`。启动接口返回 200 只代表进程起来了，就绪要看 `/api/viewer_status` 的 `ready`。
     - 顺带：手动在没设 `PYTHONUTF8=1` 的终端里起会 `UnicodeEncodeError: 'gbk' codec can't encode character '\u2705'`（rich 的 legacy Windows 渲染打 ✅）。GUI 的 `tool_env()` 已设 `PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8`，所以从界面上点不会踩。
 
     - **点精灵不是高斯**：直接用 `gl_PointSize` 按真实半径投影，近处会糊成一片 bokeh（40 万点的散景反而看不出结构）；把尺寸因子压到 `aRad*800/z`、钳在 `[1.6, 6.5]`、默认俯仰 0.95 rad（接近俯视）、`zoom` 从 2.6 收回到 1.5，才得到「草坪 + 树篱」的读法。这是近似渲染，别拿它跟 `brush-render-video.py` 那张真高斯图比细节。
