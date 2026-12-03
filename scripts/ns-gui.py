@@ -682,6 +682,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.do_video(body))
         if u.path == "/api/viewer":
             return self.send_json(self.do_viewer())
+        if u.path == "/api/viewer_stop":
+            return self.send_json(self.do_viewer_stop())
         self.send_error(404)
 
     def do_start(self, body: dict) -> dict:
@@ -801,6 +803,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             time.sleep(1.5)
+
+    def do_viewer_stop(self) -> dict:
+        """停掉由上面这个 GUI 拉起的 viewer（它没有窗口，用户自己也关不掉）。"""
+        proc = JOB.get("viewer_proc")
+        if proc is None:
+            return {"ok": True, "stopped": False}
+        try:
+            proc.terminate()
+            proc.wait(timeout=8)
+        except Exception:
+            pass
+        JOB["viewer_proc"] = None
+        return {"ok": True, "stopped": True}
 
     def do_viewer(self) -> dict:
         """把 nerfstudio 的 viser 漫游服务拉起来，并把浏览器指到确定的地址。
