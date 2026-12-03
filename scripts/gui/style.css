@@ -1774,8 +1774,10 @@ body::-webkit-scrollbar { display: none; }
 .srcStatus b { color: var(--ink); font-weight: 600; }
 
 /* 页脚按字段排：字段名在控件上方，主按钮与输入框底边对齐，状态文字贴着按钮基线 */
-/* 数据集下拉跟「自动挑 / 清空」同一行：下拉吃剩余宽度，按钮就不会被挤到第二行 */
-.srcRow .srcSelect { width: auto; flex: 1 1 240px; min-width: 200px; }
+/* 数据集下拉跟「自动挑 / 清空」同一行：下拉吃剩余宽度，按钮就不会被挤到第二行。
+   少图的下拉也走 app.js 的自绘面板，flex 尺寸要落在包裹层 .sel 上（原生 select 已 display:none） */
+.srcRow .srcSelect,
+.srcRow .sel { width: auto; flex: 1 1 240px; min-width: 200px; }
 .srcFoot { align-items: flex-end; gap: 12px; }
 .srcFoot .field { display: flex; flex-direction: column; gap: 6px; flex: 0 0 160px; }
 .srcFoot .field label { font-size: 12px; color: var(--muted); }

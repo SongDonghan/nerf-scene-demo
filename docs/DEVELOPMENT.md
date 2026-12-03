@@ -795,7 +795,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 55. **缩略图墙按「整行」算高度，别把剩余高度直接给 flex**（2026-12-04，少图分段）:
     - 1256×774 下卡片只有 612px，网格拿到的剩余高度是 127px，而 9 列缩略图每格 143px——**一屏连一整行都放不下**，用户看到的是被卡片底边切掉半行的墙，右侧还有一条压在图上方的滚动条。
     - 两个叠加原因：（1）数据集下拉占满整行，把「自动挑 3/6/12 + 清空」挤到第二行，白吃 52px；（2）网格高度跟着 flex 走，不以行为单位。
-    - 修法：`.srcRow .srcSelect { width: auto; flex: 1 1 240px; min-width: 200px; }` 让下拉与按钮同行（网格顶从 399 提到 331）；`source.js` 的 `fitGrid()` 按 `window.innerHeight - 网格 top - 下方页脚/提示/进度条高度 - 28` 折算行数（`Math.max(2, Math.min(8, rows))`），把 `height` 设成 `rows*行高 + (rows-1)*gap`、`flex: 0 0 auto`；滚动条用 `scrollbar-width: none` + `::-webkit-scrollbar { display: none }` 隐掉，再给容器 `scroll-snap-type: y proximity`、格子 `scroll-snap-align: start`——同一行格子顶端相同，按格子吸附就等于按行吸附（实测 `scrollTop=69` 自动回到 138）。
+    - 修法：`.srcRow .sel { width: auto; flex: 1 1 240px; min-width: 200px; }`（下拉后来改成自绘面板，flex 尺寸落在包裹层上）让下拉与按钮同行（网格顶从 399 提到 331）；`source.js` 的 `fitGrid()` 按 `window.innerHeight - 网格 top - 下方页脚/提示/进度条高度 - 28` 折算行数（`Math.max(2, Math.min(8, rows))`），把 `height` 设成 `rows*行高 + (rows-1)*gap`、`flex: 0 0 auto`；滚动条用 `scrollbar-width: none` + `::-webkit-scrollbar { display: none }` 隐掉，再给容器 `scroll-snap-type: y proximity`、格子 `scroll-snap-align: start`——同一行格子顶端相同，按格子吸附就等于按行吸附（实测 `scrollTop=69` 自动回到 138）。
     - 结果：11 列 × 2 整行、墙 263px，迭代/开始训练/状态/进度都在首屏，卡片 630px 不再溢出主区。
     - 提醒：页脚原来那条 `.srcPickHint`（「点缩略图选中/取消…」）与 `.srcStatus` 说的是同一件事，删掉后把文案并进 `status()`，省 30px 也少一句小字。
 
@@ -803,6 +803,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - `.pane[data-pane="eval"] .evalbody { grid-template-rows: minmax(0, 1fr); }` 在 `bare`（单列两行）时只定义了第一行，第二行按 auto 反算：520px 高、列表 331px → 第一行只剩 189px；而 `.evalchart` 有 `min-height: 300px`，直接溢出这 189px 的行，**列表侧栏从 378 起压在图表 188..488 上**，腰部的 x 轴标签被糊掉——看起来就是「间距有问题」。
     - 修法：`.pane[data-pane="eval"] .evalbody.bare { grid-template-rows: auto minmax(0, 1fr); }`，图表按自身高度占（300px），列表吃剩下的 204px 并在自己列内滚。实测 `gridTemplateRows` 变成 `300px 204.25px`，chart 188..488 / side 504..708，不再重叠。
     - 排查手法：行高不对时看 `getComputedStyle(body).gridTemplateRows` 的**解析值**，别只看 CSS；再对比子元素 rect 是否有一条边落进了别人的区间。
+
+57. **懒挂载分段里的 <select> 不会被启动时那次批量增强扫到**（2026-12-04，少图的数据集下拉仍是系统灰列表）:
+    - `app.js` 末尾对 `document.querySelectorAll("select")` 跑一遍 `enhanceSelect()` 包成自绘面板，但少图分段是**懒挂载**的（`[data-src]` + `tryMount`），执行那一刻 DOM 里还没有这个 select，于是一直用原生控件——点开就是一片灰色系统列表，和「已有数据集」分段的玻璃面板完全不一路。
+    - 修法：把增强函数挂到 `window.enhanceSelect`，`source.js` 的 `mountFew()` 造完 DOM 后立刻对自己那个 select 调一次；顺带给它加 `id="fFewData"`、字段名改成 `<label for>`，`enhanceSelect` 里那段 `label[for]` 拦截才会生效（否则点字段名没反应，或者去激活原生下拉）。
+    - CSS 也要跟着改：原生 select 被 `.sel .native-sel { display: none }` 干掉后，原来写在 `.srcRow .srcSelect` 上的 flex 尺寸落到一个隐藏元素上，包裹层 `.sel` 必须自己写一份，否则下拉会缩成内容宽。
+    - 附带修一个换数据集才露出来的问题：`renderGrid()` 重建网格时没归零 `scrollTop`，上一份数据的滚动位置会留下，自动挑的那几张滚在视野上方，只见「已选 6 张」却看不到任何序号——看着像挑图逻辑坏了。
 
 **实测记录（2026-11-28）**
 

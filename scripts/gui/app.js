@@ -1880,6 +1880,7 @@ setInterval(pollSplat, 5000);
     label();
     sel._sel = true;
   }
+  window.enhanceSelect = enhanceSelect;   /* 懒挂载的分段（少图）要在自己 DOM 造好后手动补一次 */
   Array.prototype.forEach.call(document.querySelectorAll("select"), enhanceSelect);
   window.__selSync = function () {
     Array.prototype.forEach.call(document.querySelectorAll("select"), function (s) {

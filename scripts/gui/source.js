@@ -270,8 +270,8 @@
     '<div class="src src-few">',
     '  <p class="srcLead">从数据集里挑几张图造子集，训一个能走进去的高斯场景。挑得越少，外插视角的薄片越明显。</p>',
     '  <div class="srcRow">',
-    '    <label class="srcLabel">数据集</label>',
-    '    <select class="srcSelect"></select>',
+    '    <label class="srcLabel" for="fFewData">数据集</label>',
+    '    <select id="fFewData" class="srcSelect"></select>',
     '    <span class="srcHint srcDsHint">共 0 帧</span>',
     '    <span class="srcSpacer"></span>',
     '    <button class="btn" type="button" data-pick="3">自动挑 3</button>',
@@ -299,6 +299,8 @@
     root.appendChild(box);
     if (opts.lead === false) { box.querySelector(".srcLead").remove(); }
     var elDs = box.querySelector(".srcSelect");
+    /* 这个 select 是本分段懒挂载后才有的，app.js 启动时那次批量增强扫不到它 */
+    if (window.enhanceSelect) { window.enhanceSelect(elDs); }
     var elGrid = box.querySelector(".srcGrid");
     var elDsHint = box.querySelector(".srcDsHint");
     var elNPick = box.querySelector(".srcNPick");
@@ -340,6 +342,7 @@
 
     function renderGrid() {
       elGrid.innerHTML = "";
+      elGrid.scrollTop = 0;   /* 换数据集后别停在上一份的滚动位置，否则选中的几张都滚到视野外 */
       frames.forEach(function (f) {
         var d = el("div", "srcThumb");
         d.dataset.i = String(f.i);
