@@ -673,6 +673,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 修法（三处）：① `free_port` 改为三重判断——先 `connect` 探活（连得上就跳过）、再 `bind(("0.0.0.0", port))` + `listen`（与 ns-viewer 同样的绑定方式）；若「没人监听但 bind 失败」则视为上一位退出留下的 TIME_WAIT，直接放行（ns-viewer 带 SO_REUSEADDR 能绑上）。② `do_viewer` 每次点击先 `do_viewer_stop()` 停掉自己拉起的那个，保证同一时刻只有一个 viewer、且一定加载当前 run 的 config；URL 带 `?v=<时间戳>` 破缓存。③ `do_viewer_status` 除了端口通，还要求我们那个进程 `poll() is None`，并返回 `run` 与 `port`（前端 toast 会写「viewer 已就绪：<run>（端口 7007）」）。
     - 顺手补的：`main()` 里 `atexit.register(shutdown_children)`，GUI 退出时带走 `viewer_proc` 与 `proc`，不再留孤儿；新增 `GET /api/viewers` 列出 7007-7026 上的占用者（含 pid），`free_port` 全被占时的报错会点名是哪些 pid，提示去任务管理器结束 `ns-viewer.exe`。
     - 实测：放一个占位监听在 7007 后点 viewer → 自动落到 7008，日志是当前 run 的 `splatfacto-tanks_train ... step-000007999.ckpt`；连续 3 次「起→停」都复用 7008（不再一路往 7009/7010 涨）；`/api/viewers` 返回 `[{port:7007,pid:16512},{port:7008,pid:9580}]`。
+35. **自写 WebGL2 高斯泼溅查看器的六个坑**（2026-12-03，做「像 Brush 客户端那样能走进去」的实时预览）:
+    - **纹理长度不足会静默变黑**：`texImage2D` 要求像素数组 ≥ 宽×高×通道数，少一个元素就是 `INVALID_OPERATION`，纹理留空 → 所有高斯塌到原点、屏幕全黑且控制台不报错。现在 `padded = TEXW*ceil(n/TEXW)`，四张属性纹理与排序纹理都按 padded 分配再上传。
+    - **四元数和雅可比都必须按列写进 mat3**：脚本里用 `mat3(c0,c1,c2)` 构造，写成行就是拿到 `R` 的转置，每颗高斯的椭圆朝向随机乱转（画面上像被风吹散的絮状）。
+    - **镜头取景不能用点云分位数**：person2 的点云 p98 距离 49.8，而真实相机环半径只有 3.49（COLMAP 尺度），包围球一大，镜头退到 55 单位外、每颗高斯投影不足 1 像素，画面就是一层灰雾（看起来像「加载失败」）。`brush_splat.camera_frame()` 改成用 transforms.json 的相机中心定 `center`、相机到中心的中位距离定 `radius=ring*1.25`，并按 `|p-center| <= ring*6` 裁掉浮空长尾。
+    - **初始朝向要盯着场景中心**：固定 yaw 在多数 run 里正对云外空处（黑屏），reset() 里按 `pitch = asin(dot(dir,UP))`、`yaw = atan2(dot(dir,e2),dot(dir,e1))` 反算。
+    - **椭圆半径与 alpha 阈值决定「看得清」还是「糊成一片」**：`rmax = 0.16*min(w,h)`、半径按 `clamp(3*sqrt(λ),0.6,rmax)`，片段阶段 `alpha<0.010` 直接 discard（阈值 0.004 会让远处高斯叠出灰雾）。
+    - **`fmt` 版本号必须跟着格式走**：`brush_splat.FMT` 与 `ns-gui.py` 的两处判据要同步（2→3），否则旧 24 字节/点的 bin 被当新格式读，画面是彩色噪点；`splat_steps()` 的扫描也要以 PLY 为准（先列 `export_*.ply` 再查对应目录），否则删掉 `preview/splat` 后永远判成「不需要重转」。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

@@ -321,28 +321,90 @@ def latest_ply(run_dir: Path):
     return best
 
 
+_SPLAT_FILLING: set = set()
+
+
+def splat_step_convert(run_dir: Path, step: int, data: str = "") -> bool:
+    """把某一版 export_%05d.ply 转成 32 字节/点的新格式（fmt 2）写回 step 目录。"""
+    ply = run_dir / ("export_%05d.ply" % step)
+    d = run_dir / "preview" / "splat" / ("step_%06d" % step)
+    if not ply.exists():
+        return False
+    d.mkdir(parents=True, exist_ok=True)
+    cmd = [str(PY), str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(d)]
+    if data:
+        cmd += ["--data", data]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=tool_env(), timeout=600)
+    except Exception:
+        return False
+    return proc.returncode == 0
+
+
+def _splat_fill(run_dir: Path, steps: list, data: str) -> None:
+    try:
+        for step in steps:
+            splat_step_convert(run_dir, step, data)
+    finally:
+        _SPLAT_FILLING.discard(str(run_dir))
+
+
 def splat_steps(run_dir: Path) -> list:
-    """训练期间每导出一版 PLY 就转一份 bin，这里列出已有的版本（按步数升序）。"""
-    out = []
-    for d in sorted((run_dir / "preview" / "splat").glob("step_*")):
-        try:
-            step = int(d.name.split("_", 1)[1])
-        except ValueError:
-            continue
-        binp, metap = d / "splat.bin", d / "meta.json"
-        if not (binp.exists() and metap.exists()):
-            continue
-        try:
-            meta = json.loads(metap.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if meta.get("bytes") != binp.stat().st_size:
-            continue
-        out.append({"step": step, "file": "splat/%s/splat.bin" % d.name,
-                    "bytes": meta["bytes"], "count": meta.get("count"),
-                    "center": meta.get("center"), "radius": meta.get("radius"),
-                    "title": meta.get("title") or ("export_%05d" % step)})
-    return out
+    """训练期间每导出一版 PLY 就转一份 bin，这里列出已有的版本（按步数升序）。
+
+    fmt 1 的老 bin（24 字节/点、没有四元数与 SH）不能给 WebGL2 查看器用，
+    所以见到就重转：最新那一版当场转（用户马上能看到最新云），其余的丢给后台线程
+    慢慢补，前端每 5 s 轮询一次就能陆续看到。
+    """
+    st = read_status(run_dir) or {}
+    data = str(st.get("data") or "")
+
+    def scan():
+        # 以 PLY 为准遍历：preview/splat 目录被删掉时也要能重新转出来
+        dirs = {}
+        for d in (run_dir / "preview" / "splat").glob("step_*"):
+            try:
+                dirs[int(d.name.split("_", 1)[1])] = d
+            except ValueError:
+                continue
+        items, stale = [], []
+        for ply in sorted(run_dir.glob("export_*.ply")):
+            try:
+                step = int(ply.stem.split("_", 1)[1])
+            except ValueError:
+                continue
+            d = dirs.get(step)
+            binp, metap = (d / "splat.bin", d / "meta.json") if d else (None, None)
+            if d is None or not (binp.exists() and metap.exists()):
+                stale.append(step)
+                continue
+            try:
+                meta = json.loads(metap.read_text(encoding="utf-8"))
+            except Exception:
+                stale.append(step)
+                continue
+            if meta.get("bytes") != binp.stat().st_size or meta.get("fmt") != 3:
+                stale.append(step)
+                continue
+            items.append({"step": step, "file": "splat/%s/splat.bin" % d.name,
+                          "bytes": meta["bytes"], "count": meta.get("count"),
+                          "center": meta.get("center"), "radius": meta.get("radius"),
+                          "up": meta.get("up"),
+                          "title": meta.get("title") or ("export_%05d" % step)})
+        items.sort(key=lambda it: it["step"])
+        return items, sorted(stale, reverse=True)
+
+    items, stale = scan()
+    if stale and str(run_dir) not in _SPLAT_FILLING:
+        newest = stale[0]
+        splat_step_convert(run_dir, newest, data)
+        rest = stale[1:]
+        items, stale = scan()
+        if rest:
+            _SPLAT_FILLING.add(str(run_dir))
+            threading.Thread(target=_splat_fill, args=(run_dir, list(reversed(rest)), data),
+                             daemon=True).start()
+    return items
 
 
 def brush_splat(run_dir: Path) -> dict | None:
@@ -355,14 +417,17 @@ def brush_splat(run_dir: Path) -> dict | None:
     if binp.exists() and metap.exists() and metap.stat().st_mtime >= ply.stat().st_mtime:
         try:
             meta = json.loads(metap.read_text(encoding="utf-8"))
-            if meta.get("bytes") == binp.stat().st_size:
+            if meta.get("bytes") == binp.stat().st_size and meta.get("fmt") == 3:
                 meta["title"] = ply.stem
                 return meta
         except Exception:
             pass
     out.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run([str(PY), str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(out)],
-                          capture_output=True, text=True, env=tool_env(), timeout=600)
+    st = read_status(run_dir) or {}
+    cmd = [str(PY), str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(out)]
+    if st.get("data"):
+        cmd += ["--data", str(st["data"])]
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=tool_env(), timeout=600)
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout or "brush_splat.py 失败").strip()[-400:])
     meta = json.loads(metap.read_text(encoding="utf-8"))

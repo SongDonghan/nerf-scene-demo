@@ -24,7 +24,11 @@ from pathlib import Path
 import numpy as np
 
 SH_C0 = 0.28209479177387814
-STRIDE = 24  # xyz(12) + rgb(3) + pad(1) + radius(4) + opacity(1) + pad(3)
+# 32 字节/点：xyz f32(12) | scale f32×3(12) | quat int8×4(4，w,x,y,z) | rgb u8×3 | opacity u8
+# 前端的真实 3DGS 渲染器需要各向异性协方差（scale + 四元数），只给单一半径画出来就是
+# 一团圆点，看着「糊」而且没有边缘。
+STRIDE = 32
+FMT = 3  # 二进制布局版本：meta.json 里带 fmt，前端据此拒绝旧格式（3 = 包围球取相机位）
 
 
 def read_ply(path: str | Path) -> dict:
@@ -70,8 +74,17 @@ def read_ply(path: str | Path) -> dict:
     else:
         quat = np.zeros((n, 4), np.float32)
         quat[:, 0] = 1.0
+    # 完整 SH（degree 3）：视角相关的高光/反射都在这 45 个系数里。只留直流项会把
+    # 镜面地板、玻璃、车漆拍平成一片死灰——这也是「糊」的一部分观感来源。
+    sh = None
+    rest_names = ["f_rest_%d" % i for i in range(45)]
+    if all(nm in col for nm in rest_names):
+        rest = np.stack([col[nm] for nm in rest_names], axis=1)  # (n, 45) 按 R/G/B 各 15 个
+        sh = np.zeros((n, 16, 3), dtype=np.float32)
+        sh[:, 0, :] = np.stack([col["f_dc_0"], col["f_dc_1"], col["f_dc_2"]], axis=1)
+        sh[:, 1:, :] = rest.reshape(n, 3, 15).transpose(0, 2, 1)
     return {"xyz": xyz, "rgb": rgb, "opacity": op.astype(np.float32),
-            "scale": scale, "radius": radius, "quat": quat, "count": int(n)}
+            "scale": scale, "radius": radius, "quat": quat, "sh": sh, "count": int(n)}
 
 
 def filtered(splats: dict, min_opacity: float = 0.02, max_radius: float = 0.5) -> dict:
@@ -85,8 +98,76 @@ def filtered(splats: dict, min_opacity: float = 0.02, max_radius: float = 0.5) -
     return out
 
 
+def camera_frame(data_dir: str | Path | None) -> dict | None:
+    """从 transforms.json 反推「相机围绕什么转、转多大圈」。
+
+    高斯云的坐标是 COLMAP 尺度（任意单位），但训练相机的环半径是确定的：
+    person2 的相机环半径只有 3.5，而点云里浮空长尾一直甩到 60。若拿点云分位数当包围球，
+    镜头会退到 55 单位外，每颗高斯投到屏幕上不足 1 像素 —— 画面就是「一层灰雾」。
+    所以包围球一律用相机位：中心取相机均值，半径取相机到中心的中位距离。
+    """
+    if not data_dir:
+        return None
+    p = Path(data_dir)
+    if p.is_dir():
+        p = p / "transforms.json"
+    if not p.is_file():
+        return None
+    try:
+        meta = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    pos = []
+    for f in meta.get("frames") or []:
+        m = np.asarray(f.get("transform_matrix"), np.float64)
+        if m.shape == (4, 4):
+            pos.append(m[:3, 3])
+    if len(pos) < 8:
+        return None
+    P = np.asarray(pos)
+    center = P.mean(axis=0)
+    d = np.linalg.norm(P - center, axis=1)
+    return {"center": center, "radius": float(np.median(d)), "n": int(len(pos))}
+
+
+def camera_up(data_dir: str | Path | None) -> np.ndarray:
+    """数据集相机的「上」方向：中心平面 PCA 法线，符号对齐相机自己的 up。
+
+    3DGS 世界坐标来自 COLMAP，世界 Z 不一定是上（360_garden 差 28°）。前端飞行相机
+    要是拿 Z 当 up，走两步地平线就歪了，所以把这个方向一起发给它。
+    """
+    up = np.array([0.0, 0.0, 1.0])
+    if not data_dir:
+        return up
+    p = Path(data_dir)
+    if p.is_dir():
+        p = p / "transforms.json"
+    if not p.is_file():
+        return up
+    try:
+        meta = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return up
+    pos, ups = [], []
+    for f in meta.get("frames") or []:
+        m = np.asarray(f.get("transform_matrix"), np.float64)
+        if m.shape == (4, 4):
+            pos.append(m[:3, 3])
+            ups.append(m[:3, 1])
+    if len(pos) < 8:
+        return up
+    P = np.asarray(pos)
+    rel = P - P.mean(axis=0)
+    _, vecs = np.linalg.eigh(rel.T @ rel)
+    n = vecs[:, 0]
+    n /= np.maximum(np.linalg.norm(n), 1e-9)
+    if float(np.dot(n, np.asarray(ups).mean(axis=0))) < 0:
+        n = -n
+    return n
+
+
 def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 400000,
-               seed: int = 0) -> dict:
+               seed: int = 0, data_dir: str | Path | None = None) -> dict:
     splats = filtered(read_ply(ply_path))
     # Brush 会留大量浮空长尾（360_garden 30k：整云 p90 距离 400+，真花园半径只有 ~11）。
     # 中心取「高不透明度核」的中位数，只留 2.2 倍核 p85 半径内的点；否则查看器里全是噪点、
@@ -96,6 +177,10 @@ def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 4000
     d0 = np.linalg.norm(splats["xyz"] - center0, axis=1)
     ref = core if core.sum() > 100 else np.ones(len(d0), bool)
     keep = d0 <= max(float(np.percentile(d0[ref], 85)) * 2.2, 1e-6)
+    # 有相机位姿时再按「相机环半径」裁一次尾巴：6 倍环半径外的只会是浮空噪点
+    cam = camera_frame(data_dir)
+    if cam is not None:
+        keep &= np.linalg.norm(splats["xyz"] - cam["center"], axis=1) <= cam["radius"] * 6.0
     if keep.sum() >= 512:
         splats = {k: (v[keep] if isinstance(v, np.ndarray) and len(v) == splats["count"] else v)
                   for k, v in splats.items()}
@@ -107,29 +192,40 @@ def export_bin(ply_path: str | Path, out_dir: str | Path, max_points: int = 4000
         idx = np.sort(rng.choice(n, max_points, replace=False))
         n = max_points
     xyz = splats["xyz"][idx]
+    scale = splats["scale"][idx]
+    quat = splats["quat"][idx]
     rgb = (splats["rgb"][idx] * 255.0 + 0.5).astype(np.uint8)
-    radius = splats["radius"][idx]
     opacity = (splats["opacity"][idx] * 255.0 + 0.5).astype(np.uint8)
 
     buf = np.zeros((n, STRIDE), dtype=np.uint8)
     buf[:, 0:12] = xyz.astype("<f4").view(np.uint8).reshape(n, 12)
-    buf[:, 12:15] = rgb
-    buf[:, 16:20] = radius.astype("<f4").view(np.uint8).reshape(n, 4)
-    buf[:, 20] = opacity
+    buf[:, 12:24] = scale.astype("<f4").view(np.uint8).reshape(n, 12)
+    buf[:, 24:28] = np.clip(np.rint(quat * 127.0), -127, 127).astype(np.int8).view(np.uint8)
+    buf[:, 28:31] = rgb
+    buf[:, 31] = opacity
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "splat.bin").write_bytes(buf.tobytes())
     center = np.median(xyz, axis=0)
     dist = np.linalg.norm(xyz - center, axis=1)
+    up = camera_up(data_dir)
+    cam = camera_frame(data_dir)
+    # 包围球优先用相机位（尺度真实、镜头不会退太远）；没有 transforms.json 才退回点云分位数
+    view_center = cam["center"] if cam else center
+    view_radius = (cam["radius"] * 1.25) if cam else float(np.percentile(dist, 90) * 1.2 + 1e-3)
     meta = {
         "count": int(n),
+        "fmt": FMT,
+        "up": [round(float(v), 4) for v in up],
         "source": Path(ply_path).name,
-        "center": [round(float(v), 4) for v in center],
-        "radius": round(float(np.percentile(dist, 90) * 1.2 + 1e-3), 4),
+        "center": [round(float(v), 4) for v in view_center],
+        "radius": round(float(view_radius), 4),
+        "cameras": int(cam["n"]) if cam else 0,
+        "ring": round(float(cam["radius"]), 4) if cam else 0.0,
         "radius_p98": round(float(np.percentile(dist, 98)), 4),
-        "radius_p50": round(float(np.median(radius)), 5),
-        "radius_p95": round(float(np.percentile(radius, 95)), 5),
+        "radius_p50": round(float(np.median(splats["radius"][idx])), 5),
+        "radius_p95": round(float(np.percentile(splats["radius"][idx], 95)), 5),
         "stride": STRIDE,
         "bytes": int(buf.nbytes),
     }
@@ -142,8 +238,9 @@ def main() -> int:
     ap.add_argument("ply")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-points", type=int, default=400000)
+    ap.add_argument("--data", default="", help="数据集目录：用来给前端算「上」方向")
     args = ap.parse_args()
-    meta = export_bin(args.ply, args.out, args.max_points)
+    meta = export_bin(args.ply, args.out, args.max_points, data_dir=args.data)
     print(json.dumps(meta, ensure_ascii=False))
     return 0
 

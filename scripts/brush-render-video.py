@@ -200,10 +200,14 @@ def read_poses(data_dir: str | None):
     e1 = axis - up * float(np.dot(axis, up))
     e1 /= np.maximum(np.linalg.norm(e1), 1e-9)
     e2 = np.cross(up, e1)
+    h = rel @ up
+    rad = np.hypot(rel @ e1, rel @ e2)
+    elev = np.degrees(np.arctan2(h, np.maximum(rad, 1e-6)))
     return {
-        "center": center + up * float(np.median(rel @ up)),
+        "center": center + up * float(np.median(h)),
         "up": up, "e1": e1, "e2": e2,
-        "radius": float(np.median(np.hypot(rel @ e1, rel @ e2))),
+        "radius": float(np.median(rad)),
+        "elev": float(np.median(elev)),
         "frames": len(P),
         "tilt": float(np.degrees(np.arccos(min(1.0, abs(float(up[2])))))),
         "source": str(p),
@@ -220,7 +224,7 @@ def look_at(pos, target, up=(0.0, 0.0, 1.0)):
 
 
 def render_frame(pos, target, splats, intr, w, h, device, exposure=1.0, bg=(8, 8, 12),
-                 up=(0.0, 0.0, 1.0)):
+                 up=(0.0, 0.0, 1.0), gamma=1.0, rasterize_mode="classic"):
     r, d, f = look_at(pos, target, up=up)
     R = np.stack([r, d, f], axis=1)  # 相机三轴在世界系下（列向量）
     vm = np.eye(4, dtype=np.float32)
@@ -230,7 +234,12 @@ def render_frame(pos, target, splats, intr, w, h, device, exposure=1.0, bg=(8, 8
     K = np.array([[intr["fx"], 0.0, intr["cx"]],
                   [0.0, intr["fy"], intr["cy"]],
                   [0.0, 0.0, 1.0]], dtype=np.float32)
-    colors = torch.as_tensor(np.clip(splats["rgb"] * exposure, 0.0, 1.0), device=device)
+    if splats.get("sh") is not None:
+        colors = torch.as_tensor(splats["sh"] * exposure, device=device)
+        sh_degree = 3
+    else:
+        colors = torch.as_tensor(np.clip(splats["rgb"] * exposure, 0.0, 1.0), device=device)
+        sh_degree = None
     out, alpha, _ = rasterization(
         torch.as_tensor(splats["xyz"], device=device),
         torch.as_tensor(splats["quat"], device=device),
@@ -240,12 +249,17 @@ def render_frame(pos, target, splats, intr, w, h, device, exposure=1.0, bg=(8, 8
         torch.as_tensor(vm, device=device)[None],
         torch.as_tensor(K, device=device)[None],
         int(w), int(h),
-        sh_degree=None,
+        sh_degree=sh_degree,
         render_mode="RGB",
-        rasterize_mode="antialiased",
+        rasterize_mode=rasterize_mode,
         backgrounds=torch.tensor([[c / 255.0 for c in bg]], device=device, dtype=torch.float32),
     )
-    img = out[0].clamp(0, 1).pow(1 / 2.2)  # 近似 sRGB
+    # Brush 的 f_dc 存的就是「显示值」（它训练时直接拿 PNG 的 0..1 当目标，没做线性化），
+    # 所以这里绝不能再 pow(1/2.2)：那会把中调整体抬亮、对比度压平，画面看着就是「糊 + 发灰」。
+    # 实测同一组 GT 视角 PSNR：不转 27.45 dB，转 1/2.2 只有 11.94 dB。
+    img = out[0].clamp(0, 1)
+    if gamma and abs(gamma - 1.0) > 1e-6:
+        img = img.pow(gamma)
     return (img.mul(255).byte().cpu().numpy())
 
 
@@ -260,10 +274,15 @@ def main() -> int:
     ap.add_argument("--height", type=int, default=0)
     ap.add_argument("--max-dim", type=int, default=1280)
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--elev", type=float, default=30.0)
+    ap.add_argument("--elev", type=float, default=-1.0,
+                    help="环绕相机的仰角（度）。<0 = 用训练相机的仰角中位数（站得太高会看到训练视角外的浮空拖影）")
     ap.add_argument("--dist-scale", type=float, default=0.0, help="0 = 有 transforms.json 用 1.0，否则 2.2")
     ap.add_argument("--clip", type=float, default=2.2, help="保留核心半径的多少倍（裁浮空长尾）")
     ap.add_argument("--exposure", type=float, default=1.0)
+    ap.add_argument("--gamma", type=float, default=1.0,
+                    help="额外 gamma。Brush 的颜色已是显示值，默认 1.0（不做变换）；填 2.2 只会发灰")
+    ap.add_argument("--aa", action="store_true",
+                    help="用 antialiased（Mip-Splatting 抗锯齿）而不是 classic 光栅模式；实测 classic 更清晰")
     ap.add_argument("--preview", default="")
     args = ap.parse_args()
 
@@ -305,7 +324,9 @@ def main() -> int:
     print("[brush-video] 内参 fx %.1f fy %.1f cx %.1f cy %.1f 来自 %s"
           % (intr["fx"], intr["fy"], intr["cx"], intr["cy"], intr["source"]), flush=True)
 
-    elev = math.radians(args.elev)
+    elev_deg = args.elev if args.elev >= 0 else (poses["elev"] if poses else 20.0)
+    elev = math.radians(elev_deg)
+    print("[brush-video] 环绕仰角 %.1f°（%s）" % (elev_deg, "跟训练相机一致" if args.elev < 0 else "命令行指定"), flush=True)
 
     def cam_pos(yaw):
         # 环在数据自己的水平面上（e1/e2），高度沿数据自己的 up —— 实拍数据的 up 不一定是 Z
@@ -315,14 +336,16 @@ def main() -> int:
     frames_dir = frames_dir.parent / (frames_dir.name + "_frames")
     frames_dir.mkdir(parents=True, exist_ok=True)
     if args.preview:
-        img = render_frame(cam_pos(0.0), center, splats, intr, w, h, device, args.exposure, up=up)
+        img = render_frame(cam_pos(0.0), center, splats, intr, w, h, device, args.exposure, up=up,
+                           gamma=args.gamma, rasterize_mode="antialiased" if args.aa else "classic")
         Image.fromarray(img).save(args.preview)
         print("[brush-video] preview ->", args.preview, flush=True)
         return 0
 
     for i in range(frames):
         yaw = 2 * math.pi * i / frames
-        img = render_frame(cam_pos(yaw), center, splats, intr, w, h, device, args.exposure, up=up)
+        img = render_frame(cam_pos(yaw), center, splats, intr, w, h, device, args.exposure, up=up,
+                           gamma=args.gamma, rasterize_mode="antialiased" if args.aa else "classic")
         Image.fromarray(img).save(frames_dir / ("frame_%04d.png" % i))
         if i % 20 == 0:
             print("[brush-video] frame %d/%d  %.1fs" % (i + 1, frames, time.time() - t0), flush=True)

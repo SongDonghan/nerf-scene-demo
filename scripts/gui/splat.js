@@ -16,6 +16,22 @@
 
   document.getElementById("btnReset").addEventListener("click", function () { view.reset(); });
 
+  /* 漫游（自由飞行）/ 轨道（绕着场景转）两个模式；键盘、滚轮由 splat-view.js 处理 */
+  var modeBtns = document.querySelectorAll("[data-sm]");
+  function syncBtns() {
+    for (var i = 0; i < modeBtns.length; i++) {
+      var on = modeBtns[i].dataset.sm === view.mode();
+      modeBtns[i].classList.toggle("on", on);
+      modeBtns[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+  for (var i = 0; i < modeBtns.length; i++) {
+    modeBtns[i].addEventListener("click", function () {
+      view.setMode(this.dataset.sm);
+      syncBtns();
+    });
+  }
+
   fetch("/api/splat?run=" + encodeURIComponent(RUN))
     .then(function (r) { return r.json(); })
     .then(function (m) {

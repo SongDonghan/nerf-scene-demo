@@ -37,12 +37,23 @@ def make_splat(run_dir: Path, ply: Path, step: int, log) -> bool:
     out = run_dir / "preview" / "splat" / ("step_%06d" % step)
     metap = out / "meta.json"
     if metap.exists():
-        return True
+        try:
+            old = json.loads(metap.read_text(encoding="utf-8"))
+            if old.get("fmt") == 3:  # 旧格式（24 字节/点、或包围球取点云）要重转，前端只认 fmt 3
+                return True
+        except Exception:
+            pass
     out.mkdir(parents=True, exist_ok=True)
+    data = ""
+    try:
+        data = str(json.loads((run_dir / "status.json").read_text(encoding="utf-8")).get("data") or "")
+    except Exception:
+        data = ""
+    cmd = [sys.executable, str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(out)]
+    if data:
+        cmd += ["--data", data]
     t0 = time.time()
-    proc = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "brush_splat.py"), str(ply), "--out", str(out)],
-        capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         log.write("[brush] 点云转换失败（%s）：%s\n"
                   % (ply.name, (proc.stderr or proc.stdout or "").strip()[-300:]))

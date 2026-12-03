@@ -241,17 +241,19 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![实时区块点云模式：该 checkpoint 的高斯云与真值点云叠加，原位显示不跳页签](docs/images/gui-live-cloud-2026-12-02.png)
 
-- **Brush 训练中也能看高斯云**：Brush 不写 live.jsonl、也不会算 PSNR，所以「实时」区块在 brush 的 run 上整个换成高斯云浏览器——`scripts/brush-run.py` 每遇到一个新的 `export_<step>.ply` 就调 `scripts/brush_splat.py` 转一版（存到 `preview/splat/step_<步数>/`，40 万点 / 9.6 MB，约 3.5 s），前端每 5 s 拉 `/api/splat_steps` 自动跟到最新一版，也可以拖滑块回到任意一次导出（第 3000 步只有 27 万点，越往后越密）；画布用的是与独立查看器同一份 `scripts/gui/splat-view.js`（工厂 `createSplatViewer`，GUI 里挂 `SVIEW`，独立页 `/splat?run=` 挂同一套），拖拽旋转、滚轮缩放、双击复位都在原地生效。30k 训练默认每 3000 步一版（`export_every = max(1000, iters/10)`），想更密就调小 `--export-every`——代价是每版 PLY 275 MB、每次转换 3.5 s。
+- **Brush 训练中也能看高斯云，而且能走进去看**：Brush 不写 live.jsonl、也不会算 PSNR，所以「实时」区块在 brush 的 run 上整个换成高斯云浏览器——`scripts/brush-run.py` 每遇到一个新的 `export_<step>.ply` 就调 `scripts/brush_splat.py` 转一版（存到 `preview/splat/step_<步数>/`，40 万点 / 12.8 MB，约 3.5 s），前端每 5 s 拉 `/api/splat_steps` 自动跟到最新一版，也可以拖滑块回到任意一次导出（第 3000 步只有 27 万点，越往后越密）；画布用的是与独立查看器同一份 `scripts/gui/splat-view.js`（工厂 `createSplatViewer`，GUI 里挂 `SVIEW`，独立页 `/splat?run=` 挂同一套）。查看器是 **WebGL2 实例化高斯泼溅**（不是点精灵）：每颗高斯按 scale + 四元数算 3D 协方差、投成屏幕椭圆、按深度排序做 alpha 混合，画质与 Brush 客户端同一类；默认「漫游」——拖动看四周、W/A/S/D 平移、Q/E 升降、Shift 加速、滚轮调速、F 或双击复位，左下角实时显示速度（`2.6 m/s`），按钮可切「轨道」绕场景转。画布左下角那两个按钮与速度胶囊在独立页和「实时」区块里是同一套。30k 训练默认每 3000 步一版（`export_every = max(1000, iters/10)`），想更密就调小 `--export-every`——代价是每版 PLY 275 MB、每次转换 3.5 s。
 
 ![实时区块里 Brush 的高斯云：按导出步数切换，40 万点，可原地拖拽](docs/images/gui-live-splat-2026-12-03.png)
 
 - **Brush 的 viewer / 环绕视频**：Brush 只吐 export_&lt;step&gt;.ply，没有 config.yml，所以 ns-viewer 与 ns-video.py 那套读 load_config 的链路都用不了。为此加了两条独立通道，都直接吃 PLY：
-  - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外的浮空长尾，再压成 24 字节/点的 splat.bin + meta.json（中心 / 半径 / 点数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
-  - scripts/gui/splat-view.js + splat.html + splat.js：原生 WebGL1 点精灵查看器（位置 / 颜色 / 半径 / 不透明度四个属性），拖拽旋转、滚轮缩放、双击复位；查看器做成工厂 `createSplatViewer(canvasId)`，独立页与「实时」区块各挂一个实例。标题栏直接写 export_30000 · 400,000 个高斯
+  - scripts/brush_splat.py：解析二进制 PLY（62 个 float/顶点）→ rgb = clamp(SH_C0·f_dc + 0.5)、opacity = sigmoid、radius = max(exp(scale))，并保留 scale 三轴与四元数（查看器要靠它们算各向异性协方差）；先按「不透明度 > 0.3 的核」定中心，裁掉 2.2 倍核半径以外、以及 6 倍相机环半径以外的浮空长尾，再压成 **32 字节/点**的 splat.bin + meta.json（xyz f32×3 / scale f32×3 / quat int8×4 / rgb u8×3 / opacity u8；meta 里 `fmt:3` 标布局版本，`center`/`radius` 取**相机位**的均值与中位环半径 ×1.25，没有 transforms.json 才退回点云分位数）。GUI 的「viewer」按钮对 model=brush 会现转一次（缓存在 run 目录 splat/，之后按 mtime 复用），然后打开 /splat?run=&lt;run&gt;
+  - scripts/gui/splat-view.js + splat.html + splat.js：WebGL2 高斯泼溅查看器——属性走 4 张 RGBA32F/RGBA8 纹理（位置+不透明度 / scale / 四元数 / 颜色）+ 1 张 R32I 排序纹理，顶点着色器用 `gl_InstanceID` 取高斯、算 2D 椭圆（雅可比 + 特征分解），片段阶段 `exp(-4.5 r²)` 加权、`SRC_ALPHA/ONE_MINUS_SRC_ALPHA` 远→近混合；排序是 CPU 计数排序（768 桶）。相机有「漫游 / 轨道」两种模式，键盘鼠标手柄操作见上一条；查看器做成工厂 `createSplatViewer(canvasId)`，独立页与「实时」区块各挂一个实例。标题栏直接写 export_30000 · 400,000 个高斯
   - scripts/brush-render-video.py：用 gsplat 1.4 做正规 3DGS 光栅化（EWA 各向异性协方差投影 + 按深度排序的 alpha 合成 + tile 并行，nerfstudio 的 splatfacto 后端就是它），输入是 PLY 里的原样参数（xyz / scale=exp(scale_i) / rot 四元数 wxyz / opacity=sigmoid / SH 直流项颜色）；相机环从数据集的 transforms.json 反推——相机中心平面 PCA 的法线当 up（360_garden 的法线与世界 Z 差 28.1°，硬用 Z 会把地表画斜）、环半径取相机中位数，内参按输出画幅等比缩放；绕场景一圈交 ffmpeg。GUI 的「渲染视频」按钮对 model=brush 改走它，输出 renders/&lt;实验名&gt;_orbit.mp4。实测 360_garden 30k：90 万高斯 / 1280×828 / 300 帧 / 51 s。**旧版是手写点光栅器**（每颗高斯压成 1.2~24 px 圆点、3×3 采样、按像素最近深度硬切、不排序也不做 alpha 合成），所以看起来就是一片稀疏点云，已删除
-  - 两个必须知道的坑：① PLY header 写着 Vertical axis: y，但实测绕 y 转会把草地转成隧道，真正的上方向是 COLMAP 的 +z；② 整片云里绝大多数点是不透明度极低的浮空长尾（整云 p90 距离 400+，真花园半径只有 ~11），不裁就是一片噪点、包围球还会膨胀到镜头只能看到一粒灰点
+  - 三个必须知道的坑：① PLY header 写着 Vertical axis: y，但实测绕 y 转会把草地转成隧道，真正的上方向是 COLMAP 的 +z；② 整片云里绝大多数点是不透明度极低的浮空长尾（整云 p90 距离 400+，真花园半径只有 ~11），不裁就是一片噪点；包围球若用点云分位数，person2 的 p98 距离是 49.8（真实相机环半径只有 3.49），镜头会退到 55 单位外、每颗高斯投到屏幕上不足 1 像素，画面就是一层灰雾——所以 `meta.center/radius` 一律取相机位；③ 高斯坐标是 COLMAP 尺度（person2 的相机环半径 3.49，点云长尾一直甩到 61），把浏览器里的场景缩放当成米会误判「场景怎么这么大」
 
-![Brush 的 PLY 查看器：40 万高斯、拖拽旋转，按 export 步数打开](docs/images/gui-brush-splat-2026-12-03.png)
+![Brush 的 PLY 查看器：WebGL2 高斯泼溅，能走进去（W/A/S/D），左下角带漫游/轨道与速度](docs/images/gui-splat-roam-2026-12-03.png)
+
+![实时区块里的高斯云：同一套查看器，训练期间按导出步数切](docs/images/gui-live-splat-roam-2026-12-03.png)
 
 ![Brush 环绕视频的一帧：brush-render-video.py 用 gsplat 光栅化 export_30000.ply](docs/images/brush-orbit-2026-12-03.png)
 

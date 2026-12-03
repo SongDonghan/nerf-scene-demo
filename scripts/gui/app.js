@@ -1034,6 +1034,28 @@
      所以「实时」区块对 brush 走另一条数据源 /api/splat_steps。 */
   var SPL = { steps: [], idx: null, follow: true, _sig: null, _loaded: null, run: "" };
   var SVIEW = window.createSplatViewer ? window.createSplatViewer("liveSplatCanvas") : null;
+  /* 高斯漫游控件：只有 brush 的「实时」区块（splatmode）才出现 */
+  var SPLAT_CTL = $("liveSplatCtl");
+  function syncSplatCtl() {
+    if (!SVIEW || !SPLAT_CTL) return;
+    var m = SVIEW.mode();
+    Array.prototype.forEach.call(SPLAT_CTL.children, function (b) {
+      if (!b.dataset || !b.dataset.sm) return;
+      var on = b.dataset.sm === m;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  if (SPLAT_CTL) {
+    Array.prototype.forEach.call(SPLAT_CTL.children, function (b) {
+      if (!b.dataset || !b.dataset.sm) return;
+      b.onclick = function () {
+        if (!SVIEW) return;
+        SVIEW.setMode(b.dataset.sm);
+        syncSplatCtl();
+      };
+    });
+  }
 
   function livePoints() { return (EV.live && EV.live.points) || []; }
 
@@ -1102,6 +1124,8 @@
     $("liveCtl").hidden = false;
     $("liveSplatCanvas").hidden = true;
     $("liveSplatEmpty").hidden = true;
+    $("liveSplatCtl").hidden = true;
+    $("splatHint").hidden = true;
     if (SVIEW) SVIEW.show(false);
     $("liveImg").hidden = false;
     $("liveImg").classList.remove("off");
@@ -1213,6 +1237,9 @@
     $("livePcCanvas").hidden = true;
     $("liveCloudEmpty").hidden = true;
     if (window.LPC) LPC.show(false);
+    $("liveSplatCtl").hidden = !SVIEW;
+    $("splatHint").hidden = !SVIEW;
+    if (SVIEW) syncSplatCtl();
     if (SPL.idx === null || SPL.idx > steps.length - 1) SPL.idx = steps.length - 1;
     var i = Math.max(0, SPL.idx);
     var p = steps[i];
