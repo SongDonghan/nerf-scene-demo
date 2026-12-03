@@ -696,6 +696,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 坑中坑：判断 config 是否「本轮的」不能用 run 目录的 `st_mtime`——run 目录里新建 `preview/` 会把 mtime 往后推，本轮自己的 config 反被判成过期（第一版就是这么漏判的）。要用 `min(st_ctime, st_mtime)`（Windows 上 `st_ctime` 是创建时间，不随内容变）。
     - 实测：2500 步的 run 的 `worker.log` 加载的是本轮新实验 `2026-12-03_191415`，`live.jsonl` 依次 500/1500/2000；1200 步的 run 靠收尾补渲补出 `step_001199`（PSNR 28.52）；浏览器首页**不刷新**，「实时」区块自己从「共 2 次导出 / 第 1000 步 52680 高斯」长到「共 3 次导出 / 第 1500 步 131959 高斯」；中途停止到 1990 步的 run 也留下 500/1000/1500 三版。
 
+38. **单图前馈（TripoSR）在本机跑起来要绕五个弯**（2026-12-03，做「一张图出一个能走进去的 3D」）:
+    - **sm_120 装不了官方 torch**：RTX 5060 Laptop 是 Blackwell。`torch 2.4.1+cu121` 能装、能 import、`cuda.is_available()` 也是 True，但第一个 kernel 就 `CUDA capability sm_120 is not compatible with the current PyTorch installation`（wheel 只编到 sm_90）；换 `torch 2.7.1+cu128` 则 wheel（3121 MiB）从 download.pytorch.org 下到 0 字节卡死。最终走**混合环境**：主 `.venv`（torch 2.11.0+cu128）提供推理运行时，`.venv-ff/Lib/site-packages` 只放 TripoSR 的纯 python 依赖（numpy 1.26.4 / pillow / transformers 4.35 / omegaconf / einops / trimesh / scikit-image / moderngl），GUI 在 `ff_env()` 里用 `PYTHONPATH` 把它们挂到主解释器上。**必须删掉 `.venv-ff` 里被 uv 顺带拉进来的 torch / torchvision / functorch**，否则 PYTHONPATH 中的 2.4.1 会盖掉主环境的 2.11。
+    - **权重只能从 ModelScope 拿**：hf-mirror 的 LFS 大文件握手就 ~13 s，`read` 直接 TimeoutError（`model.ckpt` 0 字节），curl / git 因 schannel `SEC_E_NO_CREDENTIALS` 全废。可用写法 `https://modelscope.cn/api/v1/models/<org>/<repo>/repo?Revision=master&FilePath=<file>`（`stabilityai/TripoSR`、`facebook/dino-vitb16` 都存在），实测 3~5.6 MiB/s，1.68 GB 的 ckpt 约 500 s。DINO 那份存到 `models/dino-vitb16/`，`ff-init.py` 会把它写进 `config.local.yaml` 的 `pretrained_model_name_or_path`（并包装 `hf_hub_download`，本地目录直接返回文件名），否则 transformers 会去连不上的 HF。
+    - **`torchmcubes` 不编译**：`tsr/models/isosurface.py:6` 硬 import，编译要 MSVC + CUDA 工具链。改为在 `ff-init.py` 里 `sys.modules` 注入同名 shim（内部用 `skimage.measure.marching_cubes`），并**先把 level 夹进 (lo,hi)**，否则空体素区间会抛 ValueError；`hi-lo < 1e-6` 直接返回空网格。
+    - **上轴是 +X，不是 +Y**：实测椅子的包围盒 `1.0722 / 0.5723 / 0.5998`，最长轴是 X；按 Y-up 显示就是「椅子躺着」。导出前绕 Z 转 90°（`[[0,-1,0],[1,0,0],[0,0,1]]`，det=+1）把 +X 对到 +Y，法线跟着一起转。取景半径要给到包围球 **3 倍**（`pack_splats` 内部还会 ×1.25），否则椅背/后腿直接顶出画面（第一版用 1.2 倍，整只椅子糊在镜头上，看起来像「又糊了」）。
+    - 顺带两个通用坑：① **在 `.tmp/` 里执行 python 脚本会只打印 3 行 CSS 然后 exit 1**——`.tmp/tokenize.py` 把标准库 `tokenize` 遮蔽了；调试脚本一律放仓库根（`_t.py` 这种），或用 `-P`。② `do_POST` 开头已经 `body = self.body_json()` 读掉整个 body，路由里再调一次 `body_json()` 会在 `self.rfile.read(n)` 上永久阻塞（`HTTPServer` 单线程 → 整个 GUI 卡死，前端表现为请求超时、但输出目录已经建好）。
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

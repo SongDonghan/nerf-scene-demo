@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单图生成 3D · nerf-scene-demo</title>
+<style>
+/* Hallmark · 单图生成 3D（TripoSR 前馈）
+   2026-12-03：与 /splat 查看器同一套深色底；颜色全部走令牌，圆角与描边两级。 */
+:root {
+  color-scheme: dark;
+  --bg: #0b0b16;
+  --ink: #eef0fa;
+  --mute: #9aa1c4;
+  --line: rgba(255, 255, 255, .10);
+  --line-strong: rgba(255, 255, 255, .18);
+  --line-dash: rgba(255, 255, 255, .22);
+  --fill: rgba(255, 255, 255, .04);
+  --fill-2: rgba(255, 255, 255, .08);
+  --fill-3: rgba(255, 255, 255, .16);
+  --sunken: #16162a;
+  --shade: rgba(0, 0, 0, .30);
+  --sel: #8ca0ff;
+  --sel-soft: rgba(140, 160, 255, .08);
+  --on-ink: #12121f;
+  --radius: 14px;
+  --radius-sm: 10px;
+}
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+  font: 14px/1.6 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+a { color: var(--sel); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible, .drop:focus-visible {
+  outline: 2px solid var(--sel); outline-offset: 2px; border-radius: var(--radius-sm);
+}
+.wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 60px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+.sub { color: var(--mute); font-size: 12.5px; margin: 0; }
+.card {
+  border: 1px solid var(--line); background: var(--fill); border-radius: var(--radius);
+  padding: 18px; margin-bottom: 16px; color: var(--ink);
+}
+.drop {
+  display: grid; place-items: center; gap: 10px; min-height: 190px; padding: 18px;
+  border: 1px dashed var(--line-dash); border-radius: var(--radius-sm); cursor: pointer; text-align: center;
+}
+.drop.over { border-color: var(--sel); background: var(--sel-soft); }
+.drop b { font-weight: 600; }
+.drop small { color: var(--mute); }
+.preview {
+  width: 200px; height: 200px; border-radius: var(--radius-sm); background: var(--sunken);
+  background-position: center; background-size: cover;
+}
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.runhead { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; }
+.runhead b { font-weight: 600; }
+button {
+  appearance: none; border: 1px solid var(--line-strong); background: var(--fill-2);
+  color: var(--ink); font: inherit; font-size: 13px; padding: 8px 16px;
+  border-radius: 999px; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--fill-3); }
+button.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 600; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.status { font-size: 13px; color: var(--mute); }
+.status b { color: var(--ink); font-weight: 600; }
+pre.log {
+  margin: 12px 0 0; max-height: 200px; overflow: auto; font-size: 12px; color: var(--mute);
+  background: var(--shade); border-radius: var(--radius-sm); padding: 10px 12px; white-space: pre-wrap;
+}
+.runs { display: grid; gap: 10px; }
+.run { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--fill); }
+.run .thumb {
+  width: 54px; height: 54px; flex: 0 0 54px; border-radius: var(--radius-sm); background: var(--sunken);
+  background-position: center; background-size: cover;
+}
+.run .meta { flex: 1; font-size: 12.5px; color: var(--mute); }
+.run .meta b { display: block; color: var(--ink); font-size: 13px; font-weight: 600; }
+.empty { color: var(--mute); font-size: 13px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>单图生成 3D</h1>
+      <p class="sub">TripoSR 前馈：一张图出一个可漫游的高斯场景，不用训练。</p>
+    </div>
+    <a href="/">← 回到工作台</a>
+  </header>
+
+  <section class="card">
+    <label class="drop" id="drop" tabindex="0">
+      <b>拖一张图进来，或点这里选</b>
+      <small>物体居中、背景干净的照片效果最好（PNG / JPG）</small>
+      <div class="preview" id="preview" hidden></div>
+      <input id="file" type="file" accept="image/*" hidden>
+    </label>
+    <div class="row">
+      <button class="primary" id="btnGo" type="button" disabled>生成 3D</button>
+      <span class="status" id="status">还没有选图</span>
+    </div>
+    <pre class="log" id="log" hidden></pre>
+  </section>
+
+  <section class="card">
+    <div class="runhead">
+      <b>生成过的</b>
+      <span class="status" id="runsHint"></span>
+    </div>
+    <div class="runs" id="runs"></div>
+  </section>
+</div>
+<script src="/ff.js?v=2"></script>
+</body>
+</html>

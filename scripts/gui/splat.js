@@ -6,7 +6,9 @@
 (function () {
   "use strict";
 
-  var RUN = new URLSearchParams(location.search).get("run") || "";
+  var QS = new URLSearchParams(location.search);
+  var RUN = QS.get("run") || "";
+  var FF = QS.get("ff") || "";  // 单图生成的结果（outputs/_ff/<set>），跟训练的 run 不是一个来源
   var elTitle = document.getElementById("title");
   var elSub = document.getElementById("sub");
   var elEmpty = document.getElementById("empty");
@@ -54,6 +56,20 @@
           "/api/splat.bin?run=" + encodeURIComponent(RUN), m);
       })
       .catch(function (e) { fail("加载失败：" + e.message); });
+  }
+
+  if (FF) {
+    fetch("/api/ff_steps?set=" + encodeURIComponent(FF))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var steps = (d && d.steps) || [];
+        if (!steps.length) { fail(d.error || "这个单图结果还没有 splat.bin（生成可能失败了）"); return; }
+        var p = steps[0];
+        return ok(p.title || "单图生成", p.count, "TripoSR 前馈",
+          "/api/ff.bin?set=" + encodeURIComponent(FF) + "&v=" + p.bytes, p);
+      })
+      .catch(function (e) { fail("加载失败：" + e.message); });
+    return;
   }
 
   fetch("/api/splat_steps?run=" + encodeURIComponent(RUN))

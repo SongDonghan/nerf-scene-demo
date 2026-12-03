@@ -1,5 +1,6 @@
 # python 环境（本地生成，不入库）
 .venv/
+.venv-ff/
 .uv-cache/
 .uv-python/
 __pycache__/
@@ -8,6 +9,9 @@ __pycache__/
 
 # 本地工具链（按需下载，体积大，不入库）
 tools/
+
+# 前馈模型权重（1.7 GB，从 ModelScope 下，不入库）
+models/
 
 # 数据与产物
 data/

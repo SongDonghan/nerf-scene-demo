@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import base64
 import json
 import mimetypes
 import os
@@ -526,6 +527,126 @@ def brush_splat(run_dir: Path) -> dict | None:
     return meta
 
 
+# ------------------------------------------------- 单图 → 3D 前馈（TripoSR）
+# 一张图出 3D 的活儿用「主 .venv 的 torch + 隔离 .venv-ff 的 TripoSR 依赖」混合跑：
+# RTX 5060 Laptop 是 sm_120（Blackwell），只有主环境的 torch 2.11+cu128 编了对应 kernel；
+# .venv-ff 里只装 TripoSR 需要的纯 python 包（transformers/trimesh/omegaconf/...），不装 torch，
+# 避免两套 CUDA 扩展互相打烂。ff-env 通过 PYTHONPATH 挂在主解释器后面。
+FF_DIR = ROOT / "outputs" / "_ff"
+FF_PY = ROOT / ".venv" / "Scripts" / "python.exe"
+FF_SITE = ROOT / ".venv-ff" / "Lib" / "site-packages"
+FFJOB: dict = {}
+FF_LOCK = threading.Lock()
+
+
+def ff_env() -> dict:
+    env = tool_env()
+    # TripoSR 的图像编码器权重也放在仓库里，HF 缓存别再落到用户目录
+    env["HF_HOME"] = str(ROOT / ".tmp" / "hf-cache")
+    # TripoSR 的依赖（transformers/trimesh/omegaconf/einops/skimage/moderngl）
+    env["PYTHONPATH"] = str(FF_SITE)
+    return env
+
+
+def ff_spawn(cmd: list, log: Path) -> subprocess.Popen:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    fh = log.open("ab")
+    return subprocess.Popen(
+        [str(c) for c in cmd], cwd=str(ROOT), env=ff_env(),
+        stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+        creationflags=NO_WINDOW,
+    )
+
+
+def ff_log_tail(set_name: str, n: int = 12) -> list:
+    p = FF_DIR / set_name / "ff.log"
+    try:
+        return p.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
+    except Exception:
+        return []
+
+
+def ff_runs() -> list:
+    """列出 outputs/_ff 下的单图生成结果（新的在前）。"""
+    out = []
+    if not FF_DIR.exists():
+        return out
+    for d in sorted(FF_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        if not d.is_dir():
+            continue
+        item = {"id": d.name, "at": time.strftime("%m-%d %H:%M", time.localtime(d.stat().st_mtime))}
+        imgs = sorted(d.glob("input.*"))
+        if imgs:
+            item["image"] = "/ff_image?set=%s&f=%s" % (d.name, imgs[0].name)
+        item["done"] = (d / "ff.json").exists()
+        try:
+            meta = json.loads((d / "splat" / "meta.json").read_text(encoding="utf-8"))
+            item.update(count=meta.get("count"), bytes=meta.get("bytes"), radius=meta.get("radius"))
+        except Exception:
+            pass
+        if (d / "ff.json").exists():
+            try:
+                summary = json.loads((d / "ff.json").read_text(encoding="utf-8"))
+                item["seconds"] = summary.get("seconds")
+                item["splats"] = summary.get("splats")
+            except Exception:
+                pass
+        out.append(item)
+    return out
+
+
+def ff_job_state() -> dict:
+    """当前/最近一次单图生成任务的状态（前端每 1.5 s 轮询）。"""
+    jid = FFJOB.get("id")
+    if not jid:
+        runs = ff_runs()
+        return {"state": "done" if runs else "idle", "set": runs[0]["id"] if runs else "", "log": []}
+    proc = FFJOB.get("proc")
+    alive = proc is not None and proc.poll() is None
+    d = FF_DIR / jid
+    done = (d / "ff.json").exists()
+    if alive:
+        state = "running"
+    elif done:
+        state = "done"
+    else:
+        state = "error"
+    res = {"state": state, "set": jid, "log": ff_log_tail(jid)}
+    if done:
+        try:
+            summary = json.loads((d / "ff.json").read_text(encoding="utf-8"))
+            res.update(seconds=summary.get("seconds"), splats=summary.get("splats"), meta=summary.get("meta"))
+        except Exception:
+            pass
+    return res
+
+
+def ff_start(image_name: str, data_b64: str) -> dict:
+    """把上传的图落盘，拉起 scripts/ff-init.py（子进程按创建时间建目录）。"""
+    global FFJOB
+    with FF_LOCK:
+        proc = FFJOB.get("proc")
+        if proc is not None and proc.poll() is None:
+            return {"error": "上一张图还在生成，等它跑完"}
+        if not FF_PY.exists():
+            return {"error": "缺 .venv-ff（单图前馈的隔离环境），先按 docs/DEVELOPMENT.md 装一个"}
+        payload = data_b64.split(",", 1)[-1]
+        raw = base64.b64decode(payload)
+        ext = (Path(image_name or "input.png").suffix or ".png").lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+            ext = ".png"
+        set_name = time.strftime("%Y%m%d-%H%M%S") + "_ff"
+        d = FF_DIR / set_name
+        d.mkdir(parents=True, exist_ok=True)
+        img = d / ("input" + ext)
+        img.write_bytes(raw)
+        log = d / "ff.log"
+        cmd = [FF_PY, ROOT / "scripts" / "ff-init.py", "--image", img, "--out", d]
+        p = ff_spawn(cmd, log)
+        FFJOB = {"id": set_name, "proc": p, "image": img.name, "at": time.time()}
+        return {"ok": True, "set": set_name}
+
+
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "ns-gui/2.0"
@@ -735,6 +856,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "splat.html")
         if u.path == "/splat.js":
             return self.send_file(GUI_DIR / "splat.js")
+        if u.path == "/ff":
+            return self.send_file(GUI_DIR / "ff.html")
+        if u.path == "/ff.js":
+            return self.send_file(GUI_DIR / "ff.js")
         if u.path == "/splat-view.js":
             return self.send_file(GUI_DIR / "splat-view.js")
         if u.path == "/api/splat":
@@ -757,6 +882,34 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self.send_json({"error": str(exc)})
             return self.send_json({"run": run, "steps": steps})
+        if u.path == "/api/ff_runs":
+            return self.send_json({"runs": ff_runs(), "job": ff_job_state()})
+        if u.path == "/api/ff_steps":
+            name = (q.get("set") or [""])[0]
+            if not SAFE_NAME.match(name):
+                return self.send_json({"error": "set 参数不合法"})
+            d = FF_DIR / name
+            steps = []
+            try:
+                meta = json.loads((d / "splat" / "meta.json").read_text(encoding="utf-8"))
+                steps.append({"step": 1, "file": "splat/splat.bin", "bytes": meta.get("bytes"),
+                              "count": meta.get("count"), "center": meta.get("center"),
+                              "radius": meta.get("radius"), "up": meta.get("up"),
+                              "title": "单图生成"})
+            except Exception:
+                pass
+            return self.send_json({"set": name, "steps": steps})
+        if u.path == "/api/ff.bin":
+            name = (q.get("set") or [""])[0]
+            if not SAFE_NAME.match(name):
+                return self.send_error(400)
+            return self.send_file(FF_DIR / name / "splat" / "splat.bin", cache="no-store")
+        if u.path == "/ff_image":
+            name = (q.get("set") or [""])[0]
+            fname = (q.get("f") or [""])[0].replace("\\", "/")
+            if not SAFE_NAME.match(name) or ".." in fname:
+                return self.send_error(400)
+            return self.send_file(FF_DIR / name / fname, cache="public, max-age=3600")
         if u.path == "/api/splat.bin":
             run = (q.get("run") or [""])[0]
             if not SAFE_NAME.match(run):
@@ -850,6 +1003,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.do_viewer())
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
+        if u.path == "/api/ff_start":
+            return self.send_json(ff_start(str(body.get("name") or ""), str(body.get("data") or "")))
         if u.path == "/api/viewer_stop":
             return self.send_json(self.do_viewer_stop())
         self.send_error(404)

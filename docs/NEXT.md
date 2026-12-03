@@ -66,7 +66,7 @@ demo：同一个球，光源从左上移到右下，阴影跟着走。
 |---|---|---|---|---|
 | 1 | 生成器加 pass：深度 / 法线 / 反照率 | `depth/*.npy`、`normal/*.npy`、`albedo/*.npy` | 半天 | 已完成（RGB 逐字节未变）|
 | 2 | 几何评测脚本：深度误差 + 点云精度/完整度 | `results/geometry_*.json`、`results/pointcloud_*.json` | 一天 | 已完成（splatfacto 30k）|
-| 3 | 少图实验：3 / 6 / 30 张 × 三种初始化 | 主图：质量 vs 图片数 | 40 分钟 | 待做 |
+| 3 | 少图实验：3 / 6 / 30 张 × 三种初始化 | 主图：质量 vs 图片数 | 40 分钟 | 暂缓（2026-12-03 起不做对照实验，改走下面 2.4 的功能线）|
 
 做完 1、2 两步，评测体系就从「PSNR」升级到「PSNR + 几何」，这是别人没有的对照维度；第 3 步才需要新模型权重。
 
@@ -130,13 +130,26 @@ demo：同一个球，光源从左上移到右下，阴影跟着走。
 - 每次 7000 迭代，9 组 ≈ 40 分钟；
 - 主图：留出视角的 PSNR 与 `normal_deg` 双纵轴，横轴图片数。
 
+### 2.4 前馈单图 → 可漫游（已落地 2026-12-03）
+
+不做对照，先把「一张图出 3D」这条链打通：
+
+- **复用开源、不自己训**：TripoSR（stabilityai，MIT）单图前向 → triplane 密度场 → marching cubes 出带顶点色的网格。自研要几万组监督 + 多卡，8 GB 显存不可能；`docs/LAB.md:32` 的创新点在缝合处，不在重训前馈模型；
+- **接线点在初始点**：前馈只负责「几何从哪来」，产物按 3DGS 的格式落盘（`scripts/ff-init.py` → `outputs/_ff/<set>/splat/`，32 字节/点、`fmt:3`），于是它天然就是 `sparse_pc.ply` 的替代品——训练侧零改动；
+- **GUI 入口**：顶栏「单图」→ `/ff`，拖图 → 约 26 s →「在漫游里打开」，走的是训练结果同一个 WebGL2 查看器（`/splat?ff=<set>`）；
+- **隔离环境**：`.venv-ff` 只放 TripoSR 的纯 python 依赖，推理运行时借主 `.venv` 的 torch 2.11+cu128（本机 sm_120 装不了官方 torch 2.4.1），GUI 用 `PYTHONPATH` 挂上去，见 DEVELOPMENT 坑 38。
+
+下一步（仍未做）：把 `outputs/_ff/<set>/sparse_pc.ply` 喂给 splatfacto 当初始点，少图（3~6 张）微调——也就是原步骤 3 里唯一还有功能价值的那一半。
+
 ---
 
 ## 3. 进度与实测
 
 - [x] 步骤 1：生成器 `--passes`、评测网格带 pass
 - [x] 步骤 2：`scripts/research-geometry-eval.py` + `scripts/research-pointcloud-eval.py`
-- [ ] 步骤 3：少图实验
+- [ ] 步骤 3：少图实验（对照线已取消）
+- [x] 前馈单图 → 可漫游：`scripts/ff-init.py`（TripoSR）+ `/ff` 面板 + 复用 `splat.bin` 查看器
+- [ ] 前馈点云当 splatfacto 初始点（少图微调）
 
 ### 3.1 真值 pass（步骤 1）
 
