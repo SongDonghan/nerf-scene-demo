@@ -1734,6 +1734,7 @@ setInterval(pollSplat, 5000);
   pollState(); pollPreview(); pollLog(); pollSplat(); loadEval(); renderLive();
 
   /* ---- 自有下拉：原生 select 继续持有值与 change 事件，面板自己画（玻璃 + 自有滚动条） */
+  var selOpen = null;   /* 同一时刻只允许一个面板展开，否则两个下拉会叠在一起 */
   function enhanceSelect(sel) {
     if (!sel || sel._sel) return;
     var wrap = document.createElement("div");
@@ -1775,6 +1776,7 @@ setInterval(pollSplat, 5000);
     function close() {
       panel.hidden = true;
       btn.setAttribute("aria-expanded", "false");
+      if (selOpen === close) { selOpen = null; }
     }
     function choose(o) {
       if (!o || o.disabled) return;
@@ -1810,6 +1812,8 @@ setInterval(pollSplat, 5000);
       });
     }
     function open() {
+      if (selOpen && selOpen !== close) { selOpen(); }
+      selOpen = close;
       build();
       panel.hidden = false;
       btn.setAttribute("aria-expanded", "true");
@@ -1844,6 +1848,18 @@ setInterval(pollSplat, 5000);
     };
     panel.onclick = function (e) { e.stopPropagation(); };
     document.addEventListener("click", close);
+
+    /* label[for] 默认会去激活原生 select（弹系统灰列表）；现在改成打开自绘面板 */
+    if (sel.id) {
+      var lab = document.querySelector('label[for="' + sel.id + '"]');
+      if (lab) {
+        lab.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();   // 别让 document 上的 close 把刚打开的面板又关掉
+          if (panel.hidden) { open(); } else { btn.focus(); }
+        });
+      }
+    }
 
     sel.addEventListener("change", function () {
       label();

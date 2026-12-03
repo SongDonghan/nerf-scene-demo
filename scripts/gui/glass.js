@@ -1,10 +1,13 @@
-/* 液态玻璃的交互层：给 .card 打光标光斑与 4° 以内的轻微倾斜，按钮按压交给 CSS。
+/* 液态玻璃的交互层：所有 .card 都跟着光标出一团径向光斑、靠近光标的边框提亮；
+   倾斜只给小卡（几乎占满一屏的大卡跟着转会让整页晃），角度上限 2°。
    一律事件委托 + rAF，卡片是运行时渲染的（历史列表、评测面板）也不用逐个绑定。 */
 (function () {
   "use strict";
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-  var MAX_TILT = 3.2;
+  var MAX_TILT = 2;
+  var MAX_W = 640;   // 只有长宽都不超过这个数的卡才算「小卡」
+  var MAX_H = 480;
   var frame = 0;
   var live = null;
   var pt = null;
@@ -19,9 +22,12 @@
     live.style.setProperty("--spot-x", (nx * 100).toFixed(1) + "%");
     live.style.setProperty("--spot-y", (ny * 100).toFixed(1) + "%");
     live.style.setProperty("--spot-a", "1");
-    live.classList.add("is-lit");
-    live.style.setProperty("--tilt-x", ((nx - 0.5) * MAX_TILT * 2).toFixed(2) + "deg");
-    live.style.setProperty("--tilt-y", ((0.5 - ny) * MAX_TILT * 2).toFixed(2) + "deg");
+    live.classList.add("is-spot");
+    if (r.width <= MAX_W && r.height <= MAX_H) {
+      live.classList.add("is-lit");
+      live.style.setProperty("--tilt-x", ((nx - 0.5) * MAX_TILT * 2).toFixed(2) + "deg");
+      live.style.setProperty("--tilt-y", ((0.5 - ny) * MAX_TILT * 2).toFixed(2) + "deg");
+    }
   }
 
   function onMove(e) {
@@ -37,6 +43,7 @@
   }
 
   function reset(card) {
+    card.classList.remove("is-spot");
     card.classList.remove("is-lit");
     card.style.setProperty("--spot-a", "0");
     card.style.setProperty("--tilt-x", "0deg");

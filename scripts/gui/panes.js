@@ -1,6 +1,7 @@
 /* 工作台分区：新建 / 运行 / 漫游 / 评测。
-   单页滚动改成分区之后，这里只做四件事：切 pane、移动导航胶囊、把当前分区记进 hash 与
-   localStorage、给需要「第一次切到才加载」的模块留钩子（少图那 120 张缩略图、漫游画布重算）。 */
+   单页滚动改成分区之后，这里只做四件事：切 pane、把当前分区记进 hash 与
+   localStorage、给需要「第一次切到才加载」的模块留钩子（少图那 120 张缩略图、漫游画布重算）。
+   导航胶囊的定位与悬停放大交给 dock.js（同一个 .dock 也服务数据来源、评测分组）。 */
 (function () {
   "use strict";
   var KEY = "ws.pane";
@@ -8,38 +9,9 @@
   var cur = "";
   var once = {};
   var always = {};
-  var pill = null;
-  var first = true;
 
   function panes() { return document.querySelectorAll("[data-pane]"); }
   function tabs() { return document.querySelectorAll("[data-ptab]"); }
-
-  function tabOf(name) {
-    var ts = tabs();
-    for (var i = 0; i < ts.length; i++) { if (ts[i].dataset.ptab === name) { return ts[i]; } }
-    return null;
-  }
-
-  /* 胶囊只动 translate 和 scale（不动 left/width 的过渡）：宽度按当前页签量一次，
-     位移交给 CSS 变量插值；移动方向决定拉伸的固定边，到位后动画自己弹回 1。 */
-  function movePill(tab) {
-    if (!pill || !tab) { return; }
-    var x = tab.offsetLeft;
-    var w = tab.offsetWidth;
-    var prev = pill._x == null ? x : pill._x;
-    pill.style.setProperty("--pill-at", x + "px");
-    pill.style.setProperty("--pill-w", w + "px");
-    pill._x = x;
-    var dir = x >= prev ? "left" : "right";
-    pill.style.transformOrigin = dir + " center";
-    if (first) { pill.style.transition = "none"; first = false; }
-    else {
-      pill.classList.remove("is-move");
-      void pill.offsetWidth;
-      pill.classList.add("is-move");
-    }
-    window.setTimeout(function () { pill.style.transition = ""; }, 40);
-  }
 
   function paint(name) {
     var list = panes(), ts, i, on;
@@ -55,7 +27,7 @@
       ts[i].setAttribute("aria-selected", on ? "true" : "false");
       if (on) { ts[i].setAttribute("aria-current", "page"); } else { ts[i].removeAttribute("aria-current"); }
     }
-    movePill(tabOf(name));
+    /* 胶囊由 dock.js 用 MutationObserver 跟着 is-on 走，这里不再自己量宽度 */
   }
 
   function fire(bucket, name) {
@@ -97,7 +69,6 @@
   }
 
   function boot() {
-    pill = document.querySelector(".tabpill");
     show(initial(), { force: true, hash: false });
     var ts = tabs();
     for (var i = 0; i < ts.length; i++) {
@@ -105,11 +76,6 @@
         e.preventDefault();
         show(this.dataset.ptab, { replace: false });
       });
-    }
-    /* 字体加载完、窗口尺寸变化后页签宽度会变，胶囊要重新贴合当前项 */
-    window.addEventListener("resize", function () { movePill(tabOf(cur)); });
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(function () { movePill(tabOf(cur)); });
     }
     window.addEventListener("hashchange", function () {
       var h = String(location.hash || "").replace(/^#/, "").split(/[^a-z]/)[0];

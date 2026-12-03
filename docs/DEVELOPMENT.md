@@ -755,6 +755,16 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 评测页只有一张卡而窗口比内容高 125px，看着空一半；`.pane[data-pane="eval"]` 改成 flex 列 + `flex: 1 1 auto`，画布改成 `position: absolute; inset: 8px` 铺满图区，`drawEvalChartBody` 里的 `var h = 300` 换成 `c.clientHeight || 300`，并把 `clientHeight` 加进重绘签名，否则拉伸后不会重画。
     - 验证光标层要用真实鼠标（`ego_hover`）：`dispatchEvent(new PointerEvent(...))` 之后立刻读 `is-lit` 会读到 false——`glass.js` 把写变量放在 `requestAnimationFrame` 里，要等一帧。
 
+48. **`label[for]` 会替你打开原生 `<select>`，在自绘面板底下露出一块系统灰列表**（2026-12-04，视觉七版）:
+    - 点字段名时浏览器把点击转给关联控件，`<select>` 弹出系统下拉；修法是给 `.native-sel` 加 `visibility: hidden`（不能只用 `opacity: 0`，透明元素仍然可点），再给 `label[for="..."]` 绑 click 手动开自绘面板。
+    - 这层 click 必须 `stopPropagation()`：`app.js` 在 document 上挂了「点别处就关面板」，不拦的话面板刚开就被同一次冒泡关掉，表现为「点字段名完全没反应」。
+    - 开关要记一个模块级 `selOpen` 句柄：打开新面板前先关旧的（`if (selOpen && selOpen !== close) selOpen()`），否则两个 `<select>` 的面板会同时浮在页面上互相叠。
+
+49. **停靠栏胶囊在隐藏分区里量不到宽度**（2026-12-04，`dock.js`）:
+    - `place()` 靠 `offsetLeft/offsetWidth` 定位，但评测页签在别的分区时是 `display: none`，量到 0，切过去胶囊会贴在左上角；用 `ResizeObserver` 盯 dock 本体，再监听 `panes.js` 派发的 `pane:show` 事件补一次。
+    - dock 自己会切 `.is-move` 这类 class，`MutationObserver` 不筛掉 `m.target === pill` 就会自激成死循环；判据写成 `muts.every(m => m.target === p)`。
+    - `.tabpill` 只能过渡 `translate` 与 `scale`：过渡 `width/left` 会被 sloplint 的「不要动画 width/height/top/left」判 FAIL；`--pill-w` 是瞬时跳变的，靠 440ms 的位移动画把宽度变化掩掉。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |
