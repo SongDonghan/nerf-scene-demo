@@ -79,6 +79,8 @@
     var elDrop = box.querySelector(".drop");
     var elFile = box.querySelector(".srcFile");
     var elPrev = box.querySelector(".srcPrev");
+    var elDropB = box.querySelector(".drop b");
+    var elDropSmall = box.querySelector(".drop small");
     var elGo = box.querySelector(".srcGo");
     var elStatus = box.querySelector(".srcStatus");
     var elLog = box.querySelector(".srcLog");
@@ -133,6 +135,9 @@
         elPrev.style.backgroundImage = "url(" + picked.data + ")";
         elPrev.hidden = false;
         elGo.disabled = false;
+        // 选过图以后拖拽区只剩缩略图，标题换成文件名，避免还写着「拖一张图进来」
+        elDropB.textContent = file.name;
+        elDropSmall.textContent = "点这里换一张；生成后可再微调 3DGS";
         status("已选 <b>" + file.name + "</b>，点「生成 3D」");
       };
       fr.readAsDataURL(file);

@@ -810,6 +810,12 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - CSS 也要跟着改：原生 select 被 `.sel .native-sel { display: none }` 干掉后，原来写在 `.srcRow .srcSelect` 上的 flex 尺寸落到一个隐藏元素上，包裹层 `.sel` 必须自己写一份，否则下拉会缩成内容宽。
     - 附带修一个换数据集才露出来的问题：`renderGrid()` 重建网格时没归零 `scrollTop`，上一份数据的滚动位置会留下，自动挑的那几张滚在视野上方，只见「已选 6 张」却看不到任何序号——看着像挑图逻辑坏了。
 
+58. **单图拖进图片后，168px 预览把整个分段顶穿**（2026-12-04，预览盖住「生成 3D」行与日志卡）:
+    - 结构是 `.drop`（`display:grid; place-items:center; min-height:150px`）+ `b` + `small` + `.srcPrev`（168×168）+ 隐藏的 `input`。没选图时两行文字 38px，`.drop` 稳稳 150px；`elPrev.hidden=false` 之后网格变成三行（20 + 18 + 168），内容比盒子高 ~60px，而 `.drop` 是 `.src` 里的 flex 子项（`0 1 auto` + `min-height:150px`），既不长高也不裁剪，`overflow` 又是 visible —— 图片直接漫到操作行和日志上，`再微调 3DGS` 按钮看起来像浮在图片中间。
+    - 修法：选中后用 `:has()` 把拖拽区改成「左缩略图 + 右文案」的横向两行，缩略图 96px（`grid-column:1; grid-row:1 / span 2`），`.drop` 加 `flex:0 0 auto; min-height:0`，整块 126px 装得下，多出来的高度还给历史列表。
+    - 两个连带点：① 只写 `min-height:0` 不够——flex 会把 96px 预览压成 75px（实测 `drop 75 / prev 96`，照样溢出），必须同时 `flex:0 0 auto` 才不参与收缩；② 选中后标题还写着「拖一张图进来」，`take()` 里顺手把 `b`/`small` 换成文件名与「点这里换一张」。
+    - 同时修日志高度：日志原来是可收缩项，被历史列表的 `flex:1 1 auto` 挤到 43px（四行日志每行切一半）。改成 `.srcLog { flex:0 0 auto; max-height:150px }`、`.srcHist { flex:1 1 0%; min-height:90px }`，实测日志 96px 四行完整、历史 138px 自己滚，`.src` 的 `scrollHeight == clientHeight`。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

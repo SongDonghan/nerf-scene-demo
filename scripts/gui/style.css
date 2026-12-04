@@ -1833,6 +1833,31 @@ body::-webkit-scrollbar { display: none; }
   background: var(--surface-2) center / cover no-repeat;
 }
 
+/* 选过图以后，拖拽区改成「左缩略图 + 右文案」的横向两行：
+   原来 168px 的预览是单列网格里的第三行，格子（.drop）却被 flex 压在 min-height:150px，
+   内容比盒子高 60~110px，图片就漫到下面的操作行、日志卡上（overflow 是 visible）。
+   现在缩略图缩到 96px，整体高度 96+padding 仍小于 150px，不会再溢出。 */
+.drop:has(.srcPrev:not([hidden])) {
+  /* 不能让它跟着卡片高度被压扁：flex 默认 0 1 auto + min-height:0 会把 96px 预览压成 75px */
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 14px var(--s4);
+  grid-template-columns: 96px minmax(0, 1fr);
+  justify-items: start;
+  align-content: center;
+  column-gap: 16px;
+  row-gap: 4px;
+  text-align: left;
+}
+
+.drop:has(.srcPrev:not([hidden])) .srcPrev {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 96px;
+  height: 96px;
+  align-self: center;
+}
+
 /* 少图：帧网格 */
 
 .srcGrid {
@@ -2110,10 +2135,17 @@ body::-webkit-scrollbar { display: none; }
 }
 
 .pane[data-pane="new"] .srcHist {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 90px;
+}
+
+/* 日志是生成时唯一的实时线索，不能被历史列表挤成两行（原来只拿到 43px，每行都切一半）。
+   固定 150px 上限、不参与收缩；历史列表 basis 归零，剩下的高度全给它。 */
+.pane[data-pane="new"] .srcLog {
+  flex: 0 0 auto;
+  max-height: 150px;
 }
 
 .pane[data-pane="new"] .srcRuns { flex: 1 1 auto; max-height: none; min-height: 0; }
