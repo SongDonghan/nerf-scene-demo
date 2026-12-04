@@ -26,6 +26,7 @@
 | Brush（3DGS） | **已就绪**：官方 Windows 预编译包，读 nerfstudio / COLMAP 格式；它不写 config.yml，viewer / 环绕视频改由 scripts/brush_splat.py + scripts/brush-render-video.py 直接读 export_*.ply |
 | 训练成本（实测） | splatfacto：7k 迭代 **4 分 06 秒**（640×480 / 30 视角，36 ms/iter），30k **17.3 分钟**（PSNR 28.70 / SSIM 0.917 / LPIPS 0.082）；nerfacto 30k ≈ **21 小时**（8GB 卡，torch MLP）。详见 [DEVELOPMENT 3.2.8](docs/DEVELOPMENT.md) |
 | 训练控制台 | **三版重做**（2026-12-02）：零依赖 `http.server` + 手写深色工作台（顶部条 + 单列主区、珠光流动背景、15% 白玻璃卡片、平滑过渡折线、自绘下拉、自定义滚动条、Vercel 风格 toast、悬停微交互），把「慢慢变清晰」做成可回看的时间轴（见下方 §5 截图） |
+| UI 开发规范 | 见 [docs/GUI.md](docs/GUI.md)：令牌、布局、停靠栏胶囊 / 光斑倾斜 / 按钮放大三件交互层、控件与文案规则、自检清单与坑对照表。**改 `scripts/gui/` 前先读这份** |
 | 评测区（GUI 内） | 已完成：五个页签（跨视角 / 频谱 / 几何 / 点云 / 对比）+ 与评测平级的独立「实时」区块，页签直接读 `results/*.json` 与 `results/renders/`，「实时」随训练 checkpoint 现算，都不占训练显存（见下方 §5 两张图） |
 | 点云查看器（GUI 内） | 已完成：点云页签里可拖拽的 WebGL 点云，预测 / 真值 / 叠合 / 误差四种着色，30 万点 5.7 MB（见下方 §5 第三张图） |
 | 评测图（随仓库） | 已完成：原始 1280px 对照图 197 MB 不入库，仓库带 16 张 800px JPEG + `index.json`（`results/renders/*/repr/`），clone 下来就能对着方位角看断崖 |

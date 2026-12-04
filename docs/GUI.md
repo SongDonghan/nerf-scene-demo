@@ -1,0 +1,174 @@
+# 控制台 UI 开发规范
+
+> 适用对象：任何要改 `scripts/gui/` 的人或 agent。
+> 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
+> 现状版本：`index.html` 引用 `style.css?v=88`、`app.js?v=65`、`source.js?v=11`、`panes.js?v=3`、`dock.js?v=3`、`glass.js?v=2`。改任何前端文件都要同步升版号，见 §3。
+
+---
+
+## 1. 三条不能破的原则
+
+1. **一个页面只有一个 h1**（顶栏 `品牌标记 + 训练工作台`），分区标题一律 `<h2 class="h2">` 或 `.label`。页头再出现第二个大标题会立刻挤掉首屏内容。
+2. **颜色、字号、圆角、时长只走令牌**（§4）。文件里不允许出现裸 `#hex`（品牌 SVG 描边除外）、不允许 `transition: all`、不允许用 `color-mix()` 拼不透明度（见坑 54）。
+3. **每个可交互元素都要有 `:focus-visible` 与键盘路径**；动画一律在 `@media (prefers-reduced-motion: reduce)` 里退化成静态。
+
+---
+
+## 2. 文件分工
+
+| 文件 | 职责 | 不要往里塞 |
+|---|---|---|
+| `index.html` | 骨架：顶栏（brand h1 / 四页签 dock / 数据集·GPU·状态）、常驻运行条、四个 `.pane`、评测页 | 内联样式、业务逻辑 |
+| `style.css` | 全部样式。:root 令牌 → 基础组件 → 分页覆盖 → **文件末尾按「视觉N版」追加的覆盖段** | 新的颜色字面量 |
+| `panes.js` | 分区切换（`is-on` / `hidden` / hash / localStorage）、`pane:show`、`pane:once` 钩子 | 量胶囊宽度（已交给 dock.js） |
+| `dock.js` | 三处停靠栏（导航 / 数据来源 / 评测分组）共用的玻璃底 + 胶囊 + 悬停放大 | 任何页面业务 |
+| `glass.js` | 卡片光标光斑、边框提亮、≤3.2° 倾斜 | 与业务状态耦合的东西 |
+| `app.js` | 训练状态轮询、预览、日志、评测渲染、`enhanceSelect`、`openFFInRoam` | 分区切换（panes.js 的活） |
+| `source.js` | 新建三段（已有数据集 / 单图 / 少图）的 HTML 与逻辑，懒挂载 | 全局工具函数 |
+| `splat-view.js` `pointcloud.js` | WebGL2 高斯查看器 / WebGL1 点云查看器 | DOM 布局 |
+| `pc.html` `splat.html` `pick.html` `ff.html` | 独立页（点云、高斯、旧入口兼容） | 共用的样式（一律引 style.css） |
+
+加载顺序固定：`panes.js` → `dock.js` → `glass.js` → `app.js` → `source.js`（后两者依赖前面的 DOM 与全局钩子）。
+
+---
+
+## 3. 改完必须做的三件事
+
+1. **升 `index.html` 里的 `?v=`**：`style.css?v=NN` / `app.js?v=NN` … 只改 CSS 就只升 CSS 那一个。浏览器缓存 `no-store` 也救不了同 URL 的旧 DOM，不升版号会看到旧样式。
+2. **用 `?r=<随便一个数>` 打开页面**：`http://127.0.0.1:8501/?r=97`。
+3. **后端加路由**（只在新增前端文件时）：`scripts/ns-gui.py` 的 `do_GET` 是逐条 `if u.path == "/xxx.js"` 白名单，不是静态目录。新增 `foo.js` 必须同时加一条路由，否则 404 **静默失效**（坑 44）。`send_file` 默认 `Cache-Control: no-store`。
+
+服务启动：
+
+```powershell
+cd D:\Document\Github\nerf-scene-demo
+.venv\Scripts\python.exe scripts\ns-gui.py --port 8501 --no-browser
+```
+
+---
+
+## 4. 令牌
+
+- **基础令牌**在 `style.css:4` 的 `:root`（`--bg-*` `--surface` `--ink` `--muted` `--line` `--accent` `--r` `--s1..--s5` `--dur-*` `--ease-*` `--veil-*`）。
+- **深色玻璃层**在文件末尾的「视觉六版」段（`style.css:2203` 起）：`--lg-bg` `--lg-line` `--panel-solid` `--r-glass` `--pill-at` `--pill-w` `--dur-pill` `--ease-pill` `--spot-*` `--tilt-*` `--btn-grow` `--btn-shrink`。
+- 间距只用 `--s1..--s5`（4/8/16/24/32），圆角只用 `--r` / `--r-sub` / `--r-card` / `--r-glass`。写死 `13px` 这种数就是下一次「间距不一致」的来源。
+- 字号阶梯：11（微）/ 12 / 12.5 / 13（正文控件）/ 13.5（卡片标签）/ 15–16（分区标题）/ 大数字（`.pct` 用 `--display`）。不要再引入 14、17、18。
+- 不透明度面板必须用 `--panel-solid` 实色打底，**不要靠 `color-mix` 把半透明叠到 99%**（坑 54，视觉上仍透字）。
+
+---
+
+## 5. 布局
+
+- 顶栏 `topbar`：左 brand（h1）+ 中 dock 四页签 + 右 chips；`gap` 与内边距走令牌。
+- 主区 `main` 单列，四个 `.pane` 互斥显示（`hidden` + `is-on`）。**没有侧栏、没有导轨**。
+- 每个分区的第一层只放 `.card`。卡片默认 `display:flex; flex-direction:column`，让「列表/画布」吃满剩余高度，而不是靠 `min-height` 猜。
+- **不要留大块空白**。三条检查法：
+  1. 卡片在分区里要铺满可用高度（`flex:1 1 auto` + 内部子块 `flex:1 1 0`）；
+  2. 日志、画布这类「越长越好」的块用 `flex:1 1 0`，**不要用 `auto`**（`auto` 会让它按内容撑到天上，坑 60）；
+  3. 表单只有一屏字段时不要为了撑满而留空——让卡片按内容收高、在分区里居中。
+- 单列两行的网格（评测 `bare` 模式）必须写全 `grid-template-rows: auto minmax(0, 1fr)`；只写一行会让第一行被反算成剩余高度，而画布 `min-height` 溢出压住列表（坑 56）。
+- 有固定高度上限的滚动区（历史列表、日志）要同时定 `min-height`（够看见 2–3 行）与 `max-height`；缩略图墙这类「一屏整行」的用 JS 算整行高度（坑 55）。
+
+---
+
+## 6. 三件交互层
+
+### 6.1 停靠栏与胶囊（`dock.js`）
+
+- 结构：`<nav class="dock"><span class="tabpill" aria-hidden="true"></span><a …></a>…</nav>`，选中项加 `.is-on` 和 `aria-selected="true"`。
+- 胶囊位置/宽度由 JS 写 `--pill-at` / `--pill-w`（像素），位移交给 CSS 的 `translate` 过渡；移动途中加 `.is-move` 做一次 `pillFlow` 拉伸（1 → 1.06 → .993 → 1），到位回弹。
+- 悬停放大：按指针到各项中心距离 `1 + 0.08·e^(-d²/62²)`（`SPREAD=62`、`GROW=0.08`），当前项的放大量同时喂给胶囊，所以胶囊跟手一起呼吸。
+- **胶囊一律绝对定位在 dock 的 padding box 上**：`.tabpill` 的 `top/bottom` 与 dock 的 `padding` 对应，否则会和栏边框贴成「双层胶囊」（坑 52）。三处 dock 都要跟着改。
+- 不要为了「好看」给 dock 加内阴影/外发光；深色卡面上那圈外阴影看起来像折射。
+
+### 6.2 卡片光斑与倾斜（`glass.js`）
+
+- 事件委托在 `document` 上，rAF 里按卡片 rect 写 `--spot-x` / `--spot-y` / `--spot-a` / `--tilt-x` / `--tilt-y` 并加 `.is-lit`；移出时 `reset()` 归零。`MAX_TILT = 3.2`（度）。
+- **倾角不要超过 4°**，只给小卡（`.figtile`）与大卡片的光斑；**倾斜只能在 `.is-lit` 上加 `transform`**——常驻 `transform` 会给卡片内的 `position:fixed` 浮层建包含块，下拉面板会跑到错误位置。
+- 边框提亮用 `::before` + `mask-composite: exclude` 裁 1px 环，不要用 `box-shadow` 拼整串阴影令牌（坑 45）。
+- `prefers-reduced-motion` 或 `pointer: coarse` 时整体跳过，不做任何光斑/倾斜。
+
+### 6.3 按钮
+
+- 变量：`--grow`（hover 1.055）/ `--press`（active .955），`transform: scale(calc(var(--grow) * var(--press)))`——按下是「在放大尺寸上按压」，不是回到 1。
+- 过渡用 `--ease-spring` 320ms。**旧规则特异性会压掉新规则**（坑 46）：改按钮缩放要同时检查 `.btn:hover:not(:disabled)` 这类旧选择器，必要时在末尾覆盖段里用同等或更高特异性重写。
+- 按钮高度统一 40px（`.btn.solid` 主按钮 240×40 或 200×40），圆角 999（胶囊）；禁用态只降透明度、不改尺寸。
+
+---
+
+## 7. 控件
+
+- **原生 `<select>` 一律 `display:none`**，由 `app.js` 的 `enhanceSelect()` 包成 `.sel / .selbtn / .selpanel` 自绘面板（面板底部用 `--panel-solid` 实色）。`visibility:hidden` 会露出系统灰列表，不行（坑 51）。
+- 懒挂载出来的 `select` 不会被启动时那次批量增强覆盖，必须在挂载函数里手动调 `window.enhanceSelect(el)`，并给原生 `select` 加 `id`、给 `label` 加 `for`（坑 57）。
+- 输入框/下拉统一高 38px、内边距 `0 12px`、圆角 10、边框 `1px solid var(--line)`、底色 `var(--field-bg)`、字号 13；数字框定宽 160。
+- 表单布局：两列 `grid-template-columns: repeat(2, minmax(0, 1fr))` + `gap: 12px 18px`；字段名在控件上方（`label` 单独一行）；主按钮与次按钮同一行，主按钮固定宽、次按钮右对齐、最小宽 110。
+- **文案**：不要在控件旁堆「选数据来源 → 起任务」这类小字说明；状态提示只留一句、能随状态变化的那句。禁止 `eyebrow` / 全大写小标签 / 中黑点串（`·` 夹在句子中间）/ 箭头贴在链接文字后面。
+
+---
+
+## 8. 可访问性与退化
+
+- `html, body { overflow-x: clip }`（`style.css:104`），任何横向溢出都不该出现；新块先在 1256×774 量一遍。
+- `:focus-visible` 默认 `outline: 2px solid var(--ink); outline-offset: 2px`；深色区用 `var(--accent)`。
+- 分区切换同时改 `hidden`、`is-on`、`aria-selected`、`aria-current`；纯装饰元素加 `aria-hidden="true"`。
+- 动画全部有 `prefers-reduced-motion` 退化；`glass.js`/`dock.js` 里还要处理 `pointer: coarse`。
+
+---
+
+## 9. 自检清单（提交前跑一遍）
+
+```bash
+# 1) 规范 lint：两个文件一起传，FF html 单独跑（混跑会误报）
+node C:/Users/SongDonghan/.dsh/skills/hallmark/scripts/sloplint.mjs scripts/gui/index.html scripts/gui/style.css
+node C:/Users/SongDonghan/.dsh/skills/hallmark/scripts/sloplint.mjs scripts/gui/ff.html
+# 2) 语法
+node --check scripts/gui/app.js && node --check scripts/gui/source.js && node --check scripts/gui/dock.js && node --check scripts/gui/glass.js && node --check scripts/gui/panes.js
+# 3) 后端
+.venv/Scripts/python.exe -m py_compile scripts/ns-gui.py
+```
+
+目视（浏览器 1256×774，`?r=N`）：
+
+1. 四个分区各截一张，检查：分区铺满、无横向溢出、卡片底边不出屏、无半截图；
+2. 切页签看胶囊移动是否拉长回弹、位置是否与选中项等宽等高；
+3. 悬停卡片看光斑与 2–3° 倾斜、移出是否复原；悬停按钮看放大、按下看「在放大上压」；
+4. 下拉面板是否实色、是否盖住应盖住的层；tab 键走一遍焦点环。
+
+量测（浏览器控制台）：
+
+```js
+getComputedStyle(document.querySelector(".card")).borderRadius
+document.querySelector('.dock [aria-selected="true"]').getBoundingClientRect()
+document.querySelector(".tabpill").getBoundingClientRect()   // 两者应等宽等高、位置差 == dock padding
+document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) // 全 none
+```
+
+切页签必须 `dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true}))`；`a.click()` 对部分元素无效。少图/单图分段是懒挂载的，要先点「新建」再点分段。
+
+---
+
+## 10. 提交
+
+- 版本号升过、docs 更新过、sloplint 0 FAIL，再提交。
+- 本机 git 传输不可用（schannel `SEC_E_NO_CREDENTIALS` / openssl `Connection was reset`），推送走 `.tmp/fixpush2.py`：从本地 HEAD 取 tree → 逐 blob 上传 → 建 tree/commit → 移动 ref → 本地对齐。**`PUSH_PARENT` 必须传远端当前 tip**，否则 422 Parent SHA does not exist；161 个 blob 约 4 分钟，必须后台跑。
+- git 传输恢复后这段可以删掉，改用普通 `git push`。
+
+---
+
+## 11. 坑对照表
+
+| 症状 | 根因 | 坑号 |
+|---|---|---|
+| 新加的 js/css 404，控制台无报错 | `ns-gui.py` 白名单未加路由 | 44 |
+| 整条 `box-shadow` 失效 | 在 box-shadow 里拼 `--lg-shadow` 这类整串阴影令牌 | 45 |
+| 新按钮缩放不生效 | 旧 `.btn:hover:not(:disabled)` 特异性更高 | 46 |
+| 去掉页头 h1 后版面错位 | runstrip 压卡片 / 历史列表撑高 / 评测画布没吃满 | 47 |
+| 下拉露出系统灰列表 | 用 `visibility:hidden` 藏原生 select | 51 |
+| 胶囊和栏边框像双层 | 胶囊没落在 padding box 内 | 52 |
+| 悬停放大的按钮被裁 | 容器 `overflow` + 无内边距 | 53 |
+| 面板仍透出底下的字 | 用 `color-mix` 叠不透明度 | 54 |
+| 缩略图墙底部总被切一半 | 高度没按整行算、列表有 `min-height` | 55 |
+| 评测列表压住 x 轴标签 | 单列网格只写了一行 `grid-template-rows` | 56 |
+| 懒挂载的 select 仍是原生 | 批量增强只跑了一次 | 57 |
+| 单图选图后图片压住操作行 | `.drop` 没长高也没裁剪 | 58 |
+| 日志卡撑到天上 / 下半截空 | flex 用了 `auto` 而不是 `0` | 60 |
