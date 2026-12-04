@@ -2138,7 +2138,10 @@ body::-webkit-scrollbar { display: none; }
   flex: 1 1 0%;
   display: flex;
   flex-direction: column;
-  min-height: 90px;
+  /* 90px 只够露出一行半：生成时日志占掉 150px，历史就贴在卡片底边上被切。
+     给到 200px（三行 + 表头），分段整体自己滚，滚到哪儿都能看清「生成过的」。 */
+  min-height: 200px;
+  padding-bottom: 2px;
 }
 
 /* 日志是生成时唯一的实时线索，不能被历史列表挤成两行（原来只拿到 43px，每行都切一半）。

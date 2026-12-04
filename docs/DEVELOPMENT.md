@@ -827,6 +827,14 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 正确写法是 `.row .log { display:flex; flex-direction:column; min-height:0 }` + `.row .log pre { flex:1 1 0; min-height:0; height:auto; max-height:none; overflow:auto }`——把基准明确写成 0，高度只由卡片决定，日志自己滚。实测 card 456 == preview 456、pre 415，`document.documentElement.scrollHeight` 回到 774。
     - 同一批还改了单图面板：分段整体 `overflow-y:auto`（`scrollbar-width:thin` + 8px webkit 滚动条），生成中也能滚到下面的「生成过的」；`.src-single` 只滚纵向，横向 `hidden`，否则 96px 缩略图那一行会带出一条横向滚动条。
 
+61. **单图前馈把「整张方图」当物体，重建出一块黑盒子**（2026-12-04，用户反馈「同样一把椅子，我跑出来是个方盒」）:
+    - 根因是**背景没被抠掉，而且没有任何提示**：TripoSR 按「主体居中 + 灰底 0.5」训练，`load_image()` 只有在 rembg 可用、或原图自带 alpha 通道时才裁剪主体；本机 `.venv-ff` 没装 rembg，异常被 `try/except` 吞掉只打一行「抠背景不可用，按原图继续」，于是整张 256×256 截图（黑底 + 椅子）被当前景喂进去，marching cubes 把画面边框一起闭合成实体，得到的是一块薄板。
+    - 数字对照（同一张 `000.png`，黑底椅子）：改前网格 **67374 顶点 / 134744 面、面积 5.20**，点云看起来是个空心方盒；改后 **19606 顶点 / 39208 面、面积 1.22**，能看出靠背、坐面、两条腿。
+    - 修法：新增 `bg_cutout(rgb)`——取四条边框的中位色当背景，边框偏差 > 0.12（渐变/实景）就认输；否则按「与背景色的最大通道差 > 0.12」取前景，`scipy.ndimage.label` 只留最大连通块（去掉背景噪点、桌上小物）、`binary_closing` + `binary_fill_holes` + 膨胀 1px，再用 PIL 高斯 1.2 羽化；前景占比 < 2% 或 > 92% 也认输（多半没物体或整张都是物体）。`load_image()` 在没有 alpha 时走这条路，合成灰底后照旧裁到前景 bbox 再 resize 到 `fg_ratio`。
+    - 日志要留证据：抠完打一行 `原图没有透明通道，按边框颜色（[0.04 0.04 0.05]）抠背景，前景占 19.5%`。这类静默降级不写日志的话，用户只看到一个盒子，根本没法判断是模型不行还是预处理没做。
+    - 端到端验证：`POST /api/ff_start {name:"000.png",data:<base64>}` → 26.2 s 出 `<时间戳>_ff`，`/splat?ff=` 里是椅子不是盒子（日志里那三行抠图/网格/完成都要在）。
+    - 顺带修 `/pc` 的取景：查看器相机距离是 `radius*2.6`、垂直视场 0.8 rad，正好卡在包围球边缘，椅子会顶满画布切掉四条腿；`pc.html` 传 `radius*1.45` 留边距（数据本身不动，只影响取景）。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

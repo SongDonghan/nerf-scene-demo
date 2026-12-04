@@ -117,6 +117,47 @@ def install_mc_shim() -> str:
     return "shim"
 
 
+def bg_cutout(rgb: np.ndarray):
+    """原图没有透明通道时，用边框颜色当背景色抠一张遮罩出来。
+
+    截图 / 商品图的背景往往是一整块纯色（白底、黑底、灰底），TripoSR 却按
+    「主体居中 + 背景灰色」训练；整张方图直接喂进去，它会把画面边框也当成物体，
+    重建出一块薄板（这就是「椅子变成一个黑盒子」的来历）。边框颜色方差很小的时候，
+    就按颜色距离取主体、只留最大连通块、填洞、羽化，再走和 alpha 一样的灰底合成。
+    """
+    h, w = rgb.shape[:2]
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    bg = np.median(border, axis=0)
+    spread = float(np.abs(border - bg).mean())
+    if spread > 0.12:
+        print(f"[ff-init] 背景不匀（边框偏差 {spread:.3f}），跳过自动抠图，按原图继续")
+        return None
+    mask = np.abs(rgb - bg).max(axis=2) > 0.12
+    try:
+        from scipy import ndimage
+
+        lab, n = ndimage.label(mask)
+        if n > 1:
+            sizes = np.bincount(lab.ravel())
+            sizes[0] = 0
+            mask = lab == int(np.argmax(sizes))
+        mask = ndimage.binary_closing(mask, iterations=2)
+        mask = ndimage.binary_fill_holes(mask)
+        mask = ndimage.binary_dilation(mask, iterations=1)
+    except Exception as e:  # scipy 不在就退化成原始颜色掩膜
+        print(f"[ff-init] 连通域清理不可用（{type(e).__name__}: {e}），用原始掩膜")
+    frac = float(mask.mean())
+    if frac < 0.02 or frac > 0.92:
+        print(f"[ff-init] 自动抠图前景占 {frac:.1%}，不像一个物体，跳过")
+        return None
+    from PIL import Image as _Image, ImageFilter
+
+    soft = _Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+    alpha = np.asarray(soft).astype(np.float32)[..., None] / 255.0
+    print(f"[ff-init] 原图没有透明通道，按边框颜色（{np.round(bg, 2)}）抠背景，前景占 {frac:.1%}")
+    return alpha
+
+
 def load_image(path: Path, remove_bg: bool, fg_ratio: float):
     """读图并按 TripoSR 的约定整理：抠背景（可选）→ 主体缩放到画面 fg_ratio → 灰底 0.5。"""
     from PIL import Image
@@ -131,13 +172,14 @@ def load_image(path: Path, remove_bg: bool, fg_ratio: float):
             print(f"[ff-init] 抠背景不可用（{type(e).__name__}: {e}），按原图继续")
     arr = np.array(img).astype(np.float32) / 255.0
     rgb = arr[..., :3]
-    if arr.shape[-1] == 4 and arr[..., 3].min() < 0.999:
-        alpha = arr[..., 3:4]
+    alpha = arr[..., 3:4] if arr.shape[-1] == 4 and arr[..., 3].min() < 0.999 else None
+    if alpha is None and remove_bg:
+        alpha = bg_cutout(rgb)  # 没有 alpha：用边框颜色当背景自己抠
+    if alpha is not None:
         rgb = rgb * alpha + 0.5 * (1.0 - alpha)  # 灰底 0.5，跟 TripoSR 训练一致
 
-    # resize_foreground：裁到不透明区域再等比缩放到 fg_ratio，居中补 0.5
-    if arr.shape[-1] == 4 and arr[..., 3].min() < 0.999:
-        ys, xs = np.where(arr[..., 3] > 0.5)
+        # resize_foreground：裁到不透明区域再等比缩放到 fg_ratio，居中补 0.5
+        ys, xs = np.where(alpha[..., 0] > 0.5)
         if len(xs) > 0:
             x0, x1 = xs.min(), xs.max() + 1
             y0, y1 = ys.min(), ys.max() + 1

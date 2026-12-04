@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="单图生成的稀疏点云：拖动旋转、滚轮缩放。">
 <title>点云 · nerf-scene-demo</title>
-<link rel="stylesheet" href="/style.css?v=87">
+<link rel="stylesheet" href="/style.css?v=88">
 <style>
   /* Hallmark · 点云薄壳页：只补横向不溢出、焦点可见与画布尺寸，颜色全走 :root 令牌 */
   html, body { overflow-x: clip; }
@@ -64,8 +64,8 @@
     </div>
     <canvas id="pcCanvas" tabindex="0" aria-label="点云画布：拖动旋转，滚轮缩放，双击复位"></canvas>
     <div class="pcfoot">
-      <span class="num" id="pcCount">—</span>
-      <span>拖动旋转 · 滚轮缩放 · 双击复位</span>
+      <span class="num" id="pcCount">0 点</span>
+      <span class="pchint">拖动旋转，滚轮缩放，双击复位</span>
     </div>
   </section>
 </div>
@@ -97,9 +97,12 @@
         }
         elRoam.hidden = false;
         elCount.textContent = Number(d.count || 0).toLocaleString("en-US") + " 点";
+        elCount.hidden = false;
         return window.PC.loadFrom({
           center: d.center,
-          radius: d.radius,
+          // 查看器的相机距离是 radius*2.6、垂直视场 0.8 rad，正好卡在物体边缘；
+          // 乘 1.45 留出边距，否则椅子会是顶满画布、四条腿被切掉的特写。
+          radius: (d.radius || 1) * 1.45,
           maxErr: d.maxErr,
           trim: 0,
           pred: { url: d.url, bytes: d.bytes }
