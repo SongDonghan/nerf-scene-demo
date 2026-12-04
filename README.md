@@ -17,6 +17,7 @@
 | 研究管线（比较与应用） | 已定稿，见 [docs/RESEARCH.md](docs/RESEARCH.md)（技术选型与排除理由、统一评测协议、实验矩阵 E1–E7、脚本清单、判据、交付物） |
 | 创新点 A/B（已实测） | 见 [docs/INNOVATION.md](docs/INNOVATION.md)：**A 频谱感知评测**已跑通（unseen 只剩 0.022 cycles/px ≈ 45 像素尺度的结构可靠）；**B 主动采集规划器**已完整闭环，但在旋转对称合成场景上三策略无显著差异（诚实结论，见文档 §5.2） |
 | 几何真值评测（步骤 1–2） | 已完成，见 [docs/NEXT.md](docs/NEXT.md) §3：生成器输出 depth/normal/albedo，splatfacto 30k 深度 abs_rel 0.50、点云完整度中位 0.11 m / 精度中位 1.72 m |
+| 下一步开发任务 | 见 [docs/TASKS-3D.md](docs/TASKS-3D.md)：照片 → 去背景主体网格 → 绑骨 → 可导出的 GLB，含 M1–M3 验收判据、T0–T12 任务表、三个决策门与执行顺序 |
 | 展示层创新方案 | 已定稿，见 [docs/PRESENTATION.md](docs/PRESENTATION.md)：六条方案各自标了「挂 GUI 哪里」，P0 = 浏览器实时漫游 + 训练生长时间轴 |
 | 环境自检（八项） | **8/8 通过**：GPU / MSVC cl / nvcc 12.8 / torch CUDA / tinycudann / ns-train / COLMAP / ffmpeg |
 | nerfstudio 原生链 | **可训练**：nerfacc CUDA 扩展已编译并 GPU 验证、gsplat 可 import、tiny-cuda-nn 自建 wheel 且 GPU 前向反向通过、`ns-train --help` 正常 |
