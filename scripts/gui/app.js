@@ -1882,6 +1882,28 @@ setInterval(pollSplat, 5000);
   }
   window.enhanceSelect = enhanceSelect;   /* 懒挂载的分段（少图）要在自己 DOM 造好后手动补一次 */
   Array.prototype.forEach.call(document.querySelectorAll("select"), enhanceSelect);
+  /* 松手回弹：按下由 CSS :active 收到 .94，松开后给一次 --bounce 动画，
+     让按钮弹过 1 再落定。连点同一个按钮时先摘类再强制重排，动画才会重播 */
+  var BOUNCE_SEL = ".btn, .dock > a, .dock > .tab";
+  function bounce(el) {
+    if (!el || REDUCE || el.disabled) return;
+    el.classList.remove("is-bounce");
+    void el.offsetWidth;
+    el.classList.add("is-bounce");
+  }
+  document.addEventListener("pointerup", function (e) {
+    var el = e.target && e.target.closest ? e.target.closest(BOUNCE_SEL) : null;
+    if (el) bounce(el);
+  }, true);
+  document.addEventListener("keyup", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var el = e.target && e.target.closest ? e.target.closest(BOUNCE_SEL) : null;
+    if (el) bounce(el);
+  }, true);
+  document.addEventListener("animationend", function (e) {
+    if (e.animationName === "btnBounce") e.target.classList.remove("is-bounce");
+  });
+
   window.__selSync = function () {
     Array.prototype.forEach.call(document.querySelectorAll("select"), function (s) {
       if (s._sel) s.dispatchEvent(new Event("change"));

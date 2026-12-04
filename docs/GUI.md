@@ -2,7 +2,8 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`index.html` 引用 `style.css?v=88`、`app.js?v=65`、`source.js?v=11`、`panes.js?v=3`、`dock.js?v=3`、`glass.js?v=2`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`index.html` 引用 `style.css?v=89`、`app.js?v=66`、`source.js?v=12`、`panes.js?v=3`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`。改任何前端文件都要同步升版号，见 §3。
+> 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
 
@@ -88,11 +89,27 @@ cd D:\Document\Github\nerf-scene-demo
 - 边框提亮用 `::before` + `mask-composite: exclude` 裁 1px 环，不要用 `box-shadow` 拼整串阴影令牌（坑 45）。
 - `prefers-reduced-motion` 或 `pointer: coarse` 时整体跳过，不做任何光斑/倾斜。
 
-### 6.3 按钮
+### 6.3 按钮：按住收缩 + 松手回弹
 
-- 变量：`--grow`（hover 1.055）/ `--press`（active .955），`transform: scale(calc(var(--grow) * var(--press)))`——按下是「在放大尺寸上按压」，不是回到 1。
-- 过渡用 `--ease-spring` 320ms。**旧规则特异性会压掉新规则**（坑 46）：改按钮缩放要同时检查 `.btn:hover:not(:disabled)` 这类旧选择器，必要时在末尾覆盖段里用同等或更高特异性重写。
+- 三个变量相乘：`--grow`（hover 1.055）、`--press`（active `.94`）、`--bounce`（松手动画），
+  `transform: scale(calc(var(--grow) * var(--press) * var(--bounce)))`——按下是「在放大尺寸上按压」，不是回到 1。
+- `--bounce` 必须用 `@property { syntax: "<number>"; inherits: false; initial-value: 1 }` 注册，才能被 `@keyframes` 插值（未注册的自定义属性在动画里是逐帧跳变）。
+- 松手回弹：`app.js` 在 `pointerup` / `keyup(Enter|Space)` 时给按钮加 `.is-bounce`，`animation: btnBounce var(--dur-rebound) var(--ease-out)`
+  （0% 1 → 26% 1.03 → 54% .994 → 78% 1.005 → 100% 1），`animationend` 摘类。
+  连点同一个按钮要先 `classList.remove` + `void el.offsetWidth` 强制重排，否则动画不会重播。
+- **不要用内联 `style.transform` 做回弹**：会覆盖掉 hover / active 的缩放；只动自定义属性。
+- 所有过渡用令牌（`--dur-rebound` 420ms / `--ease-rebound` / `--dur-press` 90ms），**旧规则特异性会压掉新规则**（坑 46）：
+  改按钮缩放要同时检查 `.btn:hover:not(:disabled)` 这类旧选择器，必要时 `replace_all` 一起改，或在末尾覆盖段用同等特异性重写。
 - 按钮高度统一 40px（`.btn.solid` 主按钮 240×40 或 200×40），圆角 999（胶囊）；禁用态只降透明度、不改尺寸。
+- 同一套「按下 .94 / 松开回弹」也用在 `.dock > a`、`.dock > .tab`（乘 `--dock-s`）、`.srcThumb`、`.selopt`、`.iconbtn`（幅度 .97）。
+
+### 6.4 间距节奏
+
+- 卡片内边距统一 `20px 24px`（`.pane.is-on > .card`），不再按分区各写一套（原来 run 是 24 均匀、roam/eval 是 20/20/16、new 是 18/20/16）。
+- 纵向节奏一律 16px：段与段之间只留 `margin-bottom: var(--s3)`，下一段 `margin-top: 0`（新建页 `.evalhead` 16 + `.seg` 16 叠成 32 就是这么来的）。
+- 表单两列 `gap: 16px 24px`；按钮行 `margin-top: 24px`；列表头 `margin-bottom: 8px`；缩略图墙 `.drop` 内 `gap: 8px; padding: 24px`。
+- 头部几何（topbar padding 10/18、gap 14、brand gap 9、dock padding 5/6、seg gap 3）是刻意调过的，不要在「对齐 4px 栅格」时顺手改掉。
+- 新增时长令牌：`--dur-tint` 240ms（颜色/边框）、`--dur-shift` 320ms（阴影）、`--dur-card` 520ms（卡片位移/进度条）、`--dur-pane` 400ms（分区入场）、`--dur-rebound` 420ms（回弹）。不要在文件里再写裸毫秒。
 
 ---
 
@@ -172,3 +189,7 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 | 懒挂载的 select 仍是原生 | 批量增强只跑了一次 | 57 |
 | 单图选图后图片压住操作行 | `.drop` 没长高也没裁剪 | 58 |
 | 日志卡撑到天上 / 下半截空 | flex 用了 `auto` 而不是 `0` | 60 |
+| 松手后按钮不弹 / 只有第一下有效 | `--bounce` 没注册成 `<number>`，或没强制重排 | 61 |
+| 回弹把 hover 放大顶掉 | 用内联 `style.transform` 写回弹 | 62 |
+| 量 `:active` 缩放永远读到 1 | 按钮处于 disabled，伪类不生效 | 63 |
+| 两段之间空 32px | 上一段 `margin-bottom` 与下一段 `margin-top` 叠加 | 64 |

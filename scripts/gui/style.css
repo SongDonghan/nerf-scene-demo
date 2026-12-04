@@ -482,7 +482,7 @@ body {
   background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
-  transition: transform 600ms var(--ease-spring);
+  transition: transform var(--dur-card) var(--ease-spring);
 }
 
 .ticks { position: absolute; inset: 0; }
@@ -622,7 +622,7 @@ body {
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 240ms var(--ease-out);
+  transition: opacity var(--dur-tint) var(--ease-out);
 }
 .shot.on { opacity: 1; }
 .stage.fit .shot { object-fit: contain; }
@@ -632,7 +632,7 @@ body {
   inset: 0;
   background: var(--stage);
   opacity: 1;
-  transition: opacity 240ms var(--ease-out);
+  transition: opacity var(--dur-tint) var(--ease-out);
 }
 .blank.off { opacity: 0; pointer-events: none; }
 
@@ -954,7 +954,7 @@ select option:disabled { color: var(--faint); }
   aspect-ratio: 4 / 3;
 }
 .evalshot.wide { aspect-ratio: 8 / 3; }
-.evalshot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 240ms var(--ease-out); }
+.evalshot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--dur-tint) var(--ease-out); }
 .evalshot img.on { opacity: 1; }
 /* 图 / 点云画布 / 空态都叠在同一块舞台里，切模式时只换显隐 */
 .evalshot canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
@@ -2221,7 +2221,7 @@ body::-webkit-scrollbar { display: none; }
   --card-sheen: color-mix(in oklab, var(--white) 7%, transparent);
   --rim-lit: color-mix(in oklab, var(--white) 52%, transparent);
   --btn-grow: 1.055;
-  --btn-shrink: .955;
+  --btn-shrink: .94;
   --lg-shadow-lift: 0 22px 48px rgba(2, 3, 16, .5);
 }
 
@@ -2288,7 +2288,7 @@ body::-webkit-scrollbar { display: none; }
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  animation: paneIn 400ms var(--ease-out) both;
+  animation: paneIn var(--dur-pane) var(--ease-out) both;
 }
 
 @keyframes paneIn {
@@ -2308,7 +2308,7 @@ body::-webkit-scrollbar { display: none; }
   -webkit-backdrop-filter: blur(18px) saturate(165%);
   backdrop-filter: blur(18px) saturate(165%);
   box-shadow: inset 0 1px 0 var(--veil-70), var(--card-shadow);
-  transition: transform 520ms var(--ease-out), border-color 260ms var(--ease-out), box-shadow 320ms var(--ease-out);
+  transition: transform var(--dur-card) var(--ease-out), border-color var(--dur-tint) var(--ease-out), box-shadow var(--dur-shift) var(--ease-out);
 }
 
 /* 边框提亮与阴影只跟光标走（is-spot），倾斜单独一层（is-lit）：大卡占满一屏，
@@ -2337,7 +2337,7 @@ body::-webkit-scrollbar { display: none; }
   -webkit-mask-composite: xor;
   mask: linear-gradient(var(--mask-ink) 0 0) content-box, linear-gradient(var(--mask-ink) 0 0);
   mask-composite: exclude;
-  transition: opacity 260ms var(--ease-out);
+  transition: opacity var(--dur-tint) var(--ease-out);
 }
 
 /* 按钮：悬停原位放大，按下从放大后的尺寸压缩回去 */
@@ -2361,7 +2361,7 @@ body::-webkit-scrollbar { display: none; }
    特异性比 .btn 高，会盖掉上面的 --grow/--press；这里用同样的特异性把它们收回来 */
 .btn:hover:not(:disabled),
 .btn:active:not(:disabled) {
-  transform: scale(calc(var(--grow) * var(--press)));
+  transform: scale(calc(var(--grow) * var(--press) * var(--bounce)));
 }
 
 .btn:active:not(:disabled) {
@@ -2504,7 +2504,7 @@ body::-webkit-scrollbar { display: none; }
   transform: scale(var(--dock-s, 1));
   transform-origin: center center;
   transition:
-    transform 260ms var(--ease-spring),
+    transform var(--dur-rebound) var(--ease-rebound),
     color var(--dur-fast) var(--ease-out);
 }
 
@@ -2529,12 +2529,12 @@ body::-webkit-scrollbar { display: none; }
   scale: var(--pill-s, 1);
   transition:
     translate var(--dur-pill) var(--ease-pill),
-    scale 260ms var(--ease-spring);
+    scale var(--dur-rebound) var(--ease-spring);
 }
 
 /* 下拉面板：和卡片、停靠栏同一套玻璃材质（原来是实色 var(--panel-bg)） */
 .selpanel:not([hidden]) {
-  animation: panelIn 200ms var(--ease-out) both;
+  animation: panelIn var(--dur-base) var(--ease-out) both;
   transform-origin: top center;
 }
 
@@ -2564,7 +2564,7 @@ body::-webkit-scrollbar { display: none; }
 
 .evalfigs > div {
   position: relative;
-  transition: transform 520ms var(--ease-out), box-shadow 320ms var(--ease-out);
+  transition: transform var(--dur-card) var(--ease-out), box-shadow var(--dur-shift) var(--ease-out);
 }
 .figtile.is-spot {
   background-image: radial-gradient(220px 150px at var(--spot-x) var(--spot-y), var(--card-lit), transparent 70%);
@@ -2601,6 +2601,170 @@ body::-webkit-scrollbar { display: none; }
 @media (max-width: 1099px) {
   .pane[data-pane="eval"] .evalbody { grid-template-rows: auto minmax(0, 1fr); }
   .pane[data-pane="eval"] .evalchart { height: 260px; min-height: 0; }
+}
+
+/* ============================================================ 视觉十三版 2026-12-05
+   节奏与回弹：
+   1) 四张卡片的内边距原来是 24 / 20-20-16 / 18-20-16 三套，标题离卡片边忽远忽近，统一到 20/24；
+   2) 分区纵向节奏固定成「标题 16 → 块间 16 → 组内 12 → 行内 8」，新建页原来 seg 上边还叠了 16，标题到分段成了 32；
+   3) 按钮按下 90ms 收进去（.94），松开 420ms 弹簧弹回（超调 1.0→1.055 区间再落定），
+      只动 transform；颜色仍走 --dur-fast，按下不会跟着闪。 */
+
+:root {
+  --s-1-5: 6px;
+  --s-2-5: 12px;
+  --s-3-5: 20px;
+  --dur-tint: 240ms;
+  --dur-shift: 320ms;
+  --dur-card: 520ms;
+  --dur-pane: 400ms;
+  --dur-rebound: 420ms;
+  --ease-press: cubic-bezier(.2, .7, .3, 1);
+  --ease-rebound: cubic-bezier(.24, 1.72, .36, 1);
+}
+
+/* ---------- 1. 卡片内边距与纵向节奏 ---------- */
+
+.pane.is-on > .card { padding: var(--s-3-5) var(--s4); }
+
+.pane .evalhead { margin-bottom: var(--s3); }
+
+/* seg 自带 16px 上边距，和 evalhead 的 16 叠成 32；这里只留标题那 16 */
+.pane[data-pane="new"] .seg { margin-top: 0; }
+.pane[data-pane="new"] .srcLead { margin-bottom: var(--s3); }
+.pane[data-pane="new"] .srcRow + .srcRow { margin-top: var(--s-2-5); }
+.pane[data-pane="new"] .srcHist { margin-top: var(--s3); padding-top: var(--s-2-5); }
+.pane[data-pane="new"] .srcHistHead { margin-bottom: var(--s2); }
+.pane[data-pane="new"] .drop { gap: var(--s2); padding: var(--s4); }
+
+/* 数据分段的表单：两列间距从 14/20 收到 8px 栅格上，行距 16、列距 24 */
+.segbody[data-segbody="data"] .form { gap: var(--s3) var(--s4); }
+.segbody[data-segbody="data"] .actions { margin-top: var(--s4); }
+.barmeta { margin-bottom: var(--s3); }
+
+/* ---------- 2. 按钮回弹 ---------- */
+
+/* 位移用弹簧（松开时带超调），颜色用 --dur-fast；不要再写 transition: all */
+@property --bounce {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+.btn {
+  --grow: 1;
+  --press: 1;
+  --bounce: 1;
+  transform-origin: center center;
+  transform: scale(calc(var(--grow) * var(--press) * var(--bounce)));
+  transition:
+    transform var(--dur-rebound) var(--ease-rebound),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { --grow: var(--btn-grow); }
+}
+
+/* 坑 46：旧的 .btn:hover / .btn:active 特异性更高，这里用同等特异性收回 */
+.btn:hover:not(:disabled),
+.btn:active:not(:disabled) {
+  transform: scale(calc(var(--grow) * var(--press) * var(--bounce)));
+}
+
+/* 按下：90ms 收到 .94，且只让 transform 变快，颜色不跟着跳 */
+.btn:active:not(:disabled) {
+  --press: var(--btn-shrink);
+  transition-duration:
+    var(--dur-press),
+    var(--dur-fast),
+    var(--dur-fast),
+    var(--dur-fast),
+    var(--dur-base);
+}
+
+/* 停靠栏页签、分段页签、小胶囊按同一套节奏：按下快、松开弹 */
+.dock > a,
+.dock > .tab {
+  --bounce: 1;
+  transform: scale(calc(var(--dock-s, 1) * var(--bounce)));
+  transition:
+    transform var(--dur-rebound) var(--ease-rebound),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.dock > a:active,
+.dock > .tab:active {
+  transform: scale(calc(var(--dock-s, 1) * .94 * var(--bounce)));
+  transition-duration: var(--dur-press), var(--dur-fast);
+}
+
+.tab {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-rebound) var(--ease-rebound);
+}
+
+.tab:active { transform: scale(.94); }
+
+/* 缩略图、下拉项、图标按钮：同样的「按下缩小、松开回弹」，幅度更小 */
+.srcThumb,
+.selopt,
+.iconbtn {
+  transition:
+    transform var(--dur-rebound) var(--ease-rebound),
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+
+.srcThumb:active,
+.selopt:active,
+.iconbtn:active {
+  transform: scale(.97);
+  transition-duration: var(--dur-press), var(--dur-fast), var(--dur-fast);
+}
+
+/* 松手回弹：只动注册过的 --bounce，transform 由它相乘出来，
+   悬停放大（--grow）与按下收缩（--press）都不会被覆盖 */
+@keyframes btnBounce {
+  0%   { --bounce: 1; }
+  26%  { --bounce: 1.03; }
+  54%  { --bounce: .994; }
+  78%  { --bounce: 1.005; }
+  100% { --bounce: 1; }
+}
+
+.btn.is-bounce,
+.dock > a.is-bounce,
+.dock > .tab.is-bounce {
+  animation: btnBounce var(--dur-rebound) var(--ease-out) both;
+}
+
+/* ---------- 3. 动效退化 ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btn:active:not(:disabled),
+  .dock > a,
+  .dock > .tab,
+  .dock > .tab:active,
+  .tab,
+  .tab:active,
+  .srcThumb,
+  .selopt,
+  .iconbtn {
+    transform: none;
+    transition: none;
+  }
+  .btn.is-bounce,
+  .dock > a.is-bounce,
+  .dock > .tab.is-bounce {
+    animation: none;
+  }
 }
 
 

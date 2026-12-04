@@ -1573,4 +1573,37 @@ Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-ret
 3. 浏览器里：`http://127.0.0.1:8501/char`，三个动作按钮都能切，`#chrMeta` 显示
    「舞蹈 · 4.50s · 30fps」这类时长，1256×774 下 `scrollHeight == innerHeight`（整页不滚）。
 
+---
+
+## 17. GUI 间距与按钮回弹（2026-12-05 实测）
+
+### 17.1 改了什么
+
+- 卡片内边距统一 `20px 24px`；纵向节奏全部收到 16px；表单两列 `16px 24px`；按钮行 `margin-top: 24px`。
+- 按钮从「hover 放大 / active 缩到 .955 / 无回弹」改成三变量相乘：
+  `transform: scale(calc(var(--grow) * var(--press) * var(--bounce)))`，active `--press: .94`，
+  松手后 `.is-bounce` 播 420ms `btnBounce`（1 → 1.03 → .994 → 1.005 → 1）。
+- 新增时长令牌 `--dur-tint` 240 / `--dur-shift` 320 / `--dur-card` 520 / `--dur-pane` 400 / `--dur-rebound` 420，
+  文件里不再出现裸毫秒；`--ease-press` / `--ease-rebound` 分别管按下与松手。
+- 同一套按下-回弹也用在 `.dock > a`、`.dock > .tab`（乘 `--dock-s`）与 `.srcThumb` / `.selopt` / `.iconbtn`（幅度 .97），
+  `prefers-reduced-motion` 下全部退化。
+
+### 17.2 坑（编号接第 16 节）
+
+- **68** 自定义属性要参与 `@keyframes` 插值，必须先用 `@property` 注册类型：
+  `@property --bounce { syntax: "<number>"; inherits: false; initial-value: 1 }`。
+  不注册的话动画里它是逐帧跳变，看起来像「闪一下」而不是回弹。
+- **69** 回弹**不要写内联 `el.style.transform`**：行内样式优先级最高，会把 `.btn:hover` 的 `--grow` 放大一起顶掉，
+  鼠标停在按钮上时按钮会突然缩回 1。只改自定义属性，让 CSS 里的 `transform` 去乘。
+- **70** 连点同一个按钮时，重复加同一个 class 不会重启动画；要先 `classList.remove("is-bounce")`、
+  `void el.offsetWidth` 强制重排、再 `add`。
+- **71** 验证按下缩放不要拿 disabled 按钮：`.btn.solid.srcGo` 在没选图时是 disabled，`:active` 规则不生效，
+  CDP 强制伪类读到的 transform 是 1。换常驻按钮（`.btn.srcClear`）才量到 .955 → .94。
+- **72** CDP 的 `DOM.querySelector` 返回的 nodeId **不能跨调用**复用——每次 `ego_cdp` 都是新的 CDP 会话，
+  会报 `Could not find node with given id`。要在同一个 `ego_script` 会话里 query + 操作 + 采样。
+- **73** 相邻两段各自写 `margin-bottom: 16px` / `margin-top: 16px` 会叠成 32（新建页 `.evalhead` + `.seg` 就是），
+  段间距只由上一段的 `margin-bottom` 决定，下一段 `margin-top: 0`。
+- **74** 量间距时 `getComputedStyle` 会返大量 UA 默认值（`input` margin 2px、`option` padding 2px），
+  审计脚本要先排除 `input/option/select/textarea` 再判断是否离线令牌。
+
 
