@@ -29,6 +29,13 @@
     return n;
   }
 
+  /* 历史行与完成提示里的动作统一成按钮：蓝字链接在两个分段里样式对不上表格控件 */
+  function actBtn(text) {
+    var b = el("button", "btn srcAct", text);
+    b.type = "button";
+    return b;
+  }
+
   function stamp() {
     var d = new Date();
     function p(n) { return (n < 10 ? "0" : "") + n; }
@@ -185,15 +192,25 @@
         meta.appendChild(document.createTextNode(bits.join(" · ")));
         row.appendChild(meta);
         if (r.done) {
-          var a = el("a", "srcLink", "漫游查看 →");
-          a.href = "/splat?ff=" + encodeURIComponent(r.id);
-          // 工作台里就地切到漫游页；薄壳页 /ff 仍按原链接跳走
-          a.addEventListener("click", function (ev) {
-            if (!window.openFFInRoam) { return; }
-            ev.preventDefault();
-            window.openFFInRoam(r.id);
+          var acts = el("div", "srcActs");
+          var bRoam = actBtn("漫游");
+          bRoam.title = "在「漫游」页签打开这个场景";
+          // 工作台里就地切到漫游页；薄壳页 /ff 没有 openFFInRoam，退回整页跳转
+          bRoam.addEventListener("click", function () {
+            if (window.openFFInRoam) { window.openFFInRoam(r.id); return; }
+            location.href = "/splat?ff=" + encodeURIComponent(r.id);
           });
-          row.appendChild(a);
+          acts.appendChild(bRoam);
+          if (r.pc) {
+            // 点云是独立薄壳页（WebGL 画布要独占一块地方），新标签打开，工作台这边不丢进度
+            var aPc = el("a", "btn srcAct", "点云");
+            aPc.href = "/pc?ff=" + encodeURIComponent(r.id);
+            aPc.target = "_blank";
+            aPc.rel = "noopener";
+            aPc.title = "新标签页看这个场景的稀疏点云";
+            acts.appendChild(aPc);
+          }
+          row.appendChild(acts);
         }
         elRuns.appendChild(row);
       });
@@ -216,16 +233,17 @@
           busy = false;
           elGo.disabled = !picked;
           if (job.state === "done") {
-            status('生成完成：<a href="/splat?ff=' + encodeURIComponent(job.set || "") + '">在漫游里打开 →</a>');
-            var lnk = document.querySelector(".srcStatus a");
-            if (lnk && window.openFFInRoam && job.set) {
-              // 同一个 set 也先塞进漫游页，点页签就直接能走，不用再等加载
-              window.openFFInRoam(job.set);
-              lnk.addEventListener("click", function (ev) {
-                ev.preventDefault();
-                window.openFFInRoam(job.set);
-              });
-            }
+            var doneSet = job.set || "";
+            status("生成完成");
+            var bCom = actBtn("在漫游里打开");
+            bCom.addEventListener("click", function () {
+              if (window.openFFInRoam) { window.openFFInRoam(doneSet); return; }
+              if (doneSet) { location.href = "/splat?ff=" + encodeURIComponent(doneSet); }
+            });
+            elStatus.appendChild(document.createTextNode(" "));
+            elStatus.appendChild(bCom);
+            // 同一个 set 也先塞进漫游页，点页签就直接能走，不用再等加载
+            if (window.openFFInRoam && doneSet) { window.openFFInRoam(doneSet); }
             elRefine.dataset.set = job.set || "";
             elRefine.hidden = false;
             elRefine.disabled = false;
@@ -490,11 +508,15 @@
           status("训练结束（" + state + "）");
           elDone.hidden = false;
           elDone.innerHTML = "";
-          var a = el("a", "srcLink", "在漫游里打开 →");
-          a.href = "/splat?run=" + encodeURIComponent(runName);
-          elDone.appendChild(a);
+          var bRun = actBtn("在漫游里打开");
+          bRun.title = "从第一个训练相机机位进去";
+          bRun.addEventListener("click", function () {
+            if (window.openFFInRoam) { window.openFFInRoam(runName); return; }
+            location.href = "/splat?run=" + encodeURIComponent(runName);
+          });
+          elDone.appendChild(bRun);
           elDone.appendChild(el("span", "srcHint",
-            "  从第一个训练相机机位进去；只有 " + picked.length + " 张图，换方位看会有薄片。"));
+            "从第一个训练相机机位进去；只有 " + picked.length + " 张图，换方位看会有薄片。"));
           if (opts.onDone) { setTimeout(function () { opts.onDone("run", runName); }, 0); }
           return;
         }

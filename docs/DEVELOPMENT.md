@@ -816,6 +816,17 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
     - 两个连带点：① 只写 `min-height:0` 不够——flex 会把 96px 预览压成 75px（实测 `drop 75 / prev 96`，照样溢出），必须同时 `flex:0 0 auto` 才不参与收缩；② 选中后标题还写着「拖一张图进来」，`take()` 里顺手把 `b`/`small` 换成文件名与「点这里换一张」。
     - 同时修日志高度：日志原来是可收缩项，被历史列表的 `flex:1 1 auto` 挤到 43px（四行日志每行切一半）。改成 `.srcLog { flex:0 0 auto; max-height:150px }`、`.srcHist { flex:1 1 0%; min-height:90px }`，实测日志 96px 四行完整、历史 138px 自己滚，`.src` 的 `scrollHeight == clientHeight`。
 
+59. **稀疏点云不能直接丢给查看器：16 字节的 PLY 属性和 20 字节的 STRIDE 对不上**（2026-12-04，给单图历史加「点云」按钮）:
+    - `scripts/ff-init.py` 早就写了 `outputs/_ff/<set>/sparse_pc.ply`（20 万点，binary_little_endian，属性 `x/y/z float32 + red/green/blue/alpha uchar` = 每点 16 字节），但 `scripts/gui/pointcloud.js` 读的是固定 `STRIDE = 20`（xyz 12 + rgb 3 + pad 1 + err 2 + pad 2），直接把 PLY 的 buffer 塞进去会整体错位。所以后端加了一趟转换：`ns-gui.py` 的 `ff_pc_bin()` 按 PLY header 现拼 dtype，写出 20 字节/点的 `pc.bin` 与 `pc.json`（`{set,count,center,radius,maxErr:1.0,bytes,url}`，center 取 bbox 中心、radius 取最大距离），第二次访问直接复用缓存。没做这步就会看到「点云有 20 万个点但全是雪花」。
+    - 路由要自己加，而且 `do_GET` 是逐条 `if u.path ==` 的白名单（坑 44）：`/pc` 送新页面、`/api/ff_pc?set=` 返回 spec（没有 `sparse_pc.ply` 的老场景回 `{"error":"这个场景没有稀疏点云（sparse_pc.ply）"}`）、`/ff_pc.bin?set=` 送二进制，三处都要加 `SAFE_NAME` 校验（拼路径的地方一律先校验再 `send_file`）。
+    - 点云没有塞进漫游页的四视图里：那个 `#liveCtl` 的「点云」是 live run 的预测/真值叠合，`PC` 与 `LPC` 是两个独立 viewer，共用一个 canvas id 会互相抢 WebGL context。做成独立薄壳页 `scripts/gui/pc.html`（`PC.loadFrom({center,radius,maxErr,trim:0,pred:{...}})` → `PC.setMode("pred"); PC.show(true)`）最省事，历史行只在 `r.pc` 为真时渲染「点云」按钮。
+    - 顺带把两处「→」文字链换成按钮：历史行原来是 `<a class="srcLink">漫游查看 →</a>`，现在是 `.srcActs` 里两个 30px 胶囊（「漫游」用 `openFFInRoam`，无该函数时整页跳）；生成完成状态行也不再拼 HTML 链接，改成 `actBtn()` 造一个 `.btn.srcAct`（`.srcStatus` 同时 `display:inline-flex; flex-wrap:wrap`，否则按钮会掉到第二行）。
+
+60. **「日志没充满卡片」和「日志把卡片撑到 5225px」是同一个 flex-basis 的两面**（2026-12-04，运行页）:
+    - `.row` 是 `grid-template-rows: auto` 的两列网格，预览列撑到 456px，日志列 `.log` 只有 `align-self:stretch` 没有高度来源，于是 `<pre>` 停在 168px、卡片下半截空着。先写 `.log pre { flex:1 1 auto }` 会翻车：`auto` 基准 = 整份日志的内容高度（一次训练几十万字符），卡片被撑到 5225px，页面整体跟着长出滚动条。
+    - 正确写法是 `.row .log { display:flex; flex-direction:column; min-height:0 }` + `.row .log pre { flex:1 1 0; min-height:0; height:auto; max-height:none; overflow:auto }`——把基准明确写成 0，高度只由卡片决定，日志自己滚。实测 card 456 == preview 456、pre 415，`document.documentElement.scrollHeight` 回到 774。
+    - 同一批还改了单图面板：分段整体 `overflow-y:auto`（`scrollbar-width:thin` + 8px webkit 滚动条），生成中也能滚到下面的「生成过的」；`.src-single` 只滚纵向，横向 `hidden`，否则 96px 缩略图那一行会带出一条横向滚动条。
+
 **实测记录（2026-11-28）**
 
 | 项目 | 结果 |

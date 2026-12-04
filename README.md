@@ -264,7 +264,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ![只给 3 张图也还能走进去：人像与课桌仍在，薄片拖影比 6 张明显更多](docs/images/gui-splat-3view-2026-12-03.png)
 
 - **工作台拆成四个分区**（2026-12-03）：顶栏不再是一排锚点，而是 `运行 / 漫游 / 评测 / 新建` 四个页签（`scripts/gui/panes.js` 只管显隐与 URL，`#run`/`#roam`/`#eval`/`#new` 可以直接收藏，刷新回到上次停留的分区）。
-  - **运行**：左边大预览、右边日志，两侧并排——画面糊了立刻能对日志；上面那条细进度条是常驻的，切到漫游/评测也看得见进度、PSNR 和剩余时间。
+  - **运行**：左边大预览、右边日志，两侧并排——画面糊了立刻能对日志；日志卡片和左列预览等高（`flex:1 1 0`，不是 `auto`，否则一次训练的几十万字符会把卡片撑到天上去，见坑 60），长日志在卡内自己滚。上面那条细进度条是常驻的，切到漫游/评测也看得见进度、PSNR 和剩余时间。
   - **漫游**：WebGL2 高斯泼溅整块独占一屏，导出步数滑杆、漫游/轨道、速度胶囊都在原处；第一次切进来才初始化，隐藏状态下不跑渲染循环（隐藏容器里画布是 0×0）。
   - **评测**：跨视角 / 频谱 / 几何 / 点云 / 对比，原来那一套原样搬进来。
   - **新建**：数据来源分成「已有数据集 / 单图 / 少图」三段——完整训练、TripoSR 前馈、从现有数据集里挑几张重训，从此不用跳页；只有切到那一段才挂载对应的表单、缩略图和日志。旧地址 `/ff`、`/pick` 保留成薄壳页，书签和旧文档链接都不会断。
@@ -273,11 +273,11 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 
 ![新建分区：数据来源三段式，已有数据集 / 单图 / 少图](docs/images/gui-workbench-new-2026-12-03.png)
 
-- **GUI 里一条龙：挑图 → 训练 → 走进去**（2026-12-03）：顶栏「新建 → 少图」（旧地址 `/pick` 仍可用），选好数据集后缩略图网格铺开所有帧（`/api/dataset_frames` 读位姿，`/ds_thumb` 按宽 260 现生成 JPEG 并缓存到 `.tmp/thumbs/`）；点图选中/取消，序号就是取景顺序，也可以「自动挑 3/6/12」按等角度铺开；缩略图墙按整行铺到视口底（滚动条隐掉、滚动按行吸附），滚到哪一屏都不会只露出半张图。点「开始训练」会先调 `scripts/views-subset.py --index` 造出 `data/subsets/<集名>_pickNN` 子集，再用和首页同一个 `do_start` 起 splatfacto（选 ≤3 张时自动开 `all_frames`），进度条 / PSNR / 子集名实时刷，训完直接给 `/splat?run=` 的「在漫游里打开 →」。实测 person2 挑 6 张：3000 步、100 s、20 万高斯，训完点进去人物与课桌可辨（少图留出视角本来就少，PSNR 别当质量指标）。三个坑见 DEVELOPMENT 坑 40。
+- **GUI 里一条龙：挑图 → 训练 → 走进去**（2026-12-03）：顶栏「新建 → 少图」（旧地址 `/pick` 仍可用），选好数据集后缩略图网格铺开所有帧（`/api/dataset_frames` 读位姿，`/ds_thumb` 按宽 260 现生成 JPEG 并缓存到 `.tmp/thumbs/`）；点图选中/取消，序号就是取景顺序，也可以「自动挑 3/6/12」按等角度铺开；缩略图墙按整行铺到视口底（滚动条隐掉、滚动按行吸附），滚到哪一屏都不会只露出半张图。点「开始训练」会先调 `scripts/views-subset.py --index` 造出 `data/subsets/<集名>_pickNN` 子集，再用和首页同一个 `do_start` 起 splatfacto（选 ≤3 张时自动开 `all_frames`），进度条 / PSNR / 子集名实时刷，训完状态行直接给一个「在漫游里打开」按钮（链路同 `/splat?run=`）。实测 person2 挑 6 张：3000 步、100 s、20 万高斯，训完点进去人物与课桌可辨（少图留出视角本来就少，PSNR 别当质量指标）。三个坑见 DEVELOPMENT 坑 40。
 
 ![少图采集页：缩略图网格里挑帧，序号就是取景顺序，右边直接起训练](docs/images/gui-pick-2026-12-03.png)
 
-- **一张图直接出一个能走进去的 3D**（2026-12-03）：顶栏「新建 → 单图」（旧地址 `/ff` 仍可用），拖一张物体照片 → 约 26 s 出一个可漫游的高斯场景，**完全不训练**。链路是 `scripts/ff-init.py` 调 TripoSR（源码 `vendor/triposr/`（随仓库走，200 KB），权重 `models/triposr/model.ckpt`（1.68 GB，不入库））单图前向 → triplane 密度场用 marching cubes 提出带顶点色的网格（192³ 采样，23,556 顶点 / 47,112 面）→ 按面积均匀采样 20 万点、每点压成薄片各向异性高斯（面内半径 1.6×点间距保证不露缝、法线方向 0.22×）→ 复用 `brush_splat.pack_splats` 写同一份 `splat.bin`（32 字节/点、`fmt:3`）。所以 `/splat?ff=<set>` 与训练出来的高斯走的是**同一个 WebGL2 查看器**：漫游、轨道、速度胶囊全都在，产物落 `outputs/_ff/<时间戳>_ff/`（`input.png`、`mesh.ply`、`sparse_pc.ply`、`splat/`、`ff.json`），历史列表直接回看。选中图片后拖拽区收成「96px 缩略图 + 文件名」的窄条，生成时的日志固定 150px、不再被历史列表压成两行（坑 58）。
+- **一张图直接出一个能走进去的 3D**（2026-12-03）：顶栏「新建 → 单图」（旧地址 `/ff` 仍可用），拖一张物体照片 → 约 26 s 出一个可漫游的高斯场景，**完全不训练**。链路是 `scripts/ff-init.py` 调 TripoSR（源码 `vendor/triposr/`（随仓库走，200 KB），权重 `models/triposr/model.ckpt`（1.68 GB，不入库））单图前向 → triplane 密度场用 marching cubes 提出带顶点色的网格（192³ 采样，23,556 顶点 / 47,112 面）→ 按面积均匀采样 20 万点、每点压成薄片各向异性高斯（面内半径 1.6×点间距保证不露缝、法线方向 0.22×）→ 复用 `brush_splat.pack_splats` 写同一份 `splat.bin`（32 字节/点、`fmt:3`）。所以 `/splat?ff=<set>` 与训练出来的高斯走的是**同一个 WebGL2 查看器**：漫游、轨道、速度胶囊全都在，产物落 `outputs/_ff/<时间戳>_ff/`（`input.png`、`mesh.ply`、`sparse_pc.ply`、`splat/`、`ff.json`），历史列表直接回看。选中图片后拖拽区收成「96px 缩略图 + 文件名」的窄条，生成时的日志固定 150px、不再被历史列表压成两行（坑 58）；分段本身可滚，生成中也能翻到下面的「生成过的」。每条历史行右边是两个按钮：「漫游」就地打开同一个查看器，「点云」另开 `/pc?ff=<set>` 看这次前馈的 `sparse_pc.ply`——20 万点，`ns-gui.py` 首次访问时按查看器的 20 字节 STRIDE 转成 `pc.bin` 缓存（坑 59）。
 - 三条必须知道的坑（细节见 DEVELOPMENT 坑 38）：① 本机 RTX 5060 是 sm_120，官方 `torch 2.4.1+cu121` 装得上但一跑就 `CUDA capability sm_120 is not compatible`，所以 TripoSR 走**混合环境**——主 `.venv` 的 torch 2.11+cu128 提供推理运行时，`.venv-ff/Lib/site-packages` 只放 TripoSR 的纯 python 依赖（GUI 用 `PYTHONPATH` 挂上去）；② `torchmcubes` 要 MSVC 编译，直接不装，改成注入一个用 `skimage.measure.marching_cubes` 实现的同名 shim；③ TripoSR 规范空间的「上」是 **+X**（实测椅子包围盒 X 最长），导出前绕 Z 转 90° 把 +X 对齐 +Y、取景半径给到包围球 3 倍，否则椅子躺着而且糊在镜头上。
 
 ![单图生成页：拖一张图，约 26 秒出一个能漫游的高斯场景，下面是历史列表](docs/images/gui-ff-2026-12-03.png)
@@ -285,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ![前馈出的椅子：同一套 WebGL2 查看器，W/A/S/D 能走进去看](docs/images/gui-ff-splat-2026-12-03.png)
 
 ![同一个链路跑汉堡：盘子和夹层都在（面片越薄，逆光处越透）](docs/images/gui-ff-splat-burger-2026-12-03.png)
-  生成完不再跳页：结果直接摆进工作台的**漫游**页（`window.openFFInRoam(set)` 让 `pollSplat` 改问 `/api/ff_steps`、`/api/ff.bin`，画布沿用同一个查看器），历史列表里的「漫游查看 →」也改成同页切换。换 run 时这段自动失效，不会把漫游页粘在旧物体上。
+  生成完不再跳页：结果直接摆进工作台的**漫游**页（`window.openFFInRoam(set)` 让 `pollSplat` 改问 `/api/ff_steps`、`/api/ff.bin`，画布沿用同一个查看器），历史行右边的「漫游」按钮也走同一个函数（旁边那个「点云」是另一条链路，见上）。换 run 时这段自动失效，不会把漫游页粘在旧物体上。
 
   ![单图生成完就地进漫游：汉堡在漫游页里，W/A/S/D 直接走进去](docs/images/gui-ff-roam-2026-12-03.png)
 

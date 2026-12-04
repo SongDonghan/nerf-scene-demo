@@ -2371,6 +2371,58 @@ body::-webkit-scrollbar { display: none; }
   .tab:hover { transform: translateY(-1px) scale(1.03); }
 }
 
+/* ------------------------------------------- 生成历史动作按钮 / 面板滚动（十版 2026-12-04） */
+
+/* 历史行右侧原来是「漫游查看 →」蓝字链接，和表单里的玻璃按钮不像一套。
+   统一成小号胶囊按钮：漫游就地切页签，点云开新标签看稀疏点云。 */
+.srcActs { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.btn.srcAct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* 完成提示里按钮与说明同一行；窄屏自动换行，不挤成两截 */
+.srcDone { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.srcRow .srcStatus { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* 单图分段：拖图区 + 生成行 + 日志 + 「生成过的」会一起超过卡片高度。
+   原来面板 overflow:hidden，生成中底部历史直接被切掉；改成面板自己滚。 */
+.pane[data-pane="new"] .src-single {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.pane[data-pane="new"] .src-single::-webkit-scrollbar { width: 8px; }
+.pane[data-pane="new"] .src-single::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+.pane[data-pane="new"] .src-single::-webkit-scrollbar-track { background: transparent; }
+
+/* 训练日志：卡片跟着预览长高，日志区也长满整张卡（原来 pre 封顶 260px，
+   下面空一大块）。basis 必须归零：写 auto 时整份日志会当基准，卡片被撑到几千像素高 */
+.row .log {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.row .log pre {
+  flex: 1 1 0;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tabpill,
   .tabpill.is-move,

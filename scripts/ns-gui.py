@@ -580,6 +580,7 @@ def ff_runs() -> list:
         if imgs:
             item["image"] = "/ff_image?set=%s&f=%s" % (d.name, imgs[0].name)
         item["done"] = (d / "ff.json").exists()
+        item["pc"] = (d / "sparse_pc.ply").exists()
         try:
             meta = json.loads((d / "splat" / "meta.json").read_text(encoding="utf-8"))
             item.update(count=meta.get("count"), bytes=meta.get("bytes"), radius=meta.get("radius"))
@@ -594,6 +595,75 @@ def ff_runs() -> list:
                 pass
         out.append(item)
     return out
+
+
+# --------------------------------------------------------- 单图点云
+# sparse_pc.ply 是 trimesh 写的 binary_little_endian（x,y,z float32 + rgba uchar）。
+# 点云查看器要 20 字节/点（xyz | rgb | pad | err u16 | pad2），这里按需转一次并缓存。
+PLY_TYPES = {"char": "i1", "uchar": "u1", "short": "<i2", "ushort": "<u2",
+             "int": "<i4", "uint": "<u4", "float": "<f4", "double": "<f8"}
+
+
+def ff_pc_bin(name: str) -> dict | None:
+    """把单图生成的 sparse_pc.ply 转成点云查看器要的 20 字节/点，缓存到 set 目录。
+
+    返回 {set,count,center,radius,maxErr,bytes,url}；没有点云时返回 None。
+    """
+    d = FF_DIR / name
+    ply = d / "sparse_pc.ply"
+    if not ply.exists():
+        return None
+    out = d / "pc.bin"
+    side = d / "pc.json"
+    if out.exists() and side.exists() and out.stat().st_mtime >= ply.stat().st_mtime:
+        try:
+            return json.loads(side.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    try:
+        import numpy as np
+        raw = ply.read_bytes()
+        end = raw.find(b"end_header")
+        nl = raw.find(b"\n", end) if end >= 0 else -1
+        if end < 0 or nl < 0:
+            return None
+        header = raw[:nl].decode("ascii", "replace")
+        body = raw[nl + 1:]
+        count = 0
+        props = []
+        fmt = "binary_little_endian"
+        for line in header.splitlines():
+            t = line.split()
+            if not t:
+                continue
+            if t[0] == "format" and len(t) > 1:
+                fmt = t[1]
+            elif t[0] == "element" and len(t) > 2 and t[1] == "vertex":
+                count = int(t[2])
+            elif t[0] == "property" and len(t) > 2:
+                props.append((t[2], PLY_TYPES.get(t[1], "u1")))
+        if fmt != "binary_little_endian" or not count or not props:
+            return None
+        dt = np.dtype([(n, t) for n, t in props])
+        arr = np.frombuffer(body, dtype=dt, count=count)
+        pos = np.stack([arr["x"], arr["y"], arr["z"]], 1).astype(np.float32)
+        rgb = np.stack([arr["red"], arr["green"], arr["blue"]], 1).astype(np.uint8)
+        rec = np.zeros(count, dtype=np.dtype([("p", "<f4", (3,)), ("c", "u1", (3,)),
+                                             ("pad1", "u1"), ("e", "<u2"), ("pad2", "u1", (2,))]))
+        rec["p"] = pos
+        rec["c"] = rgb
+        out.write_bytes(rec.tobytes())
+        center = ((pos.min(0) + pos.max(0)) / 2.0).astype(float).tolist()
+        radius = float(np.linalg.norm(pos - np.array(center, dtype=np.float32), axis=1).max()) or 1.0
+        info = {"set": name, "count": int(count),
+                "center": [round(v, 4) for v in center], "radius": round(radius, 4),
+                "maxErr": 1.0, "bytes": out.stat().st_size,
+                "url": "/ff_pc.bin?set=" + quote(name)}
+        side.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        return info
+    except Exception as exc:
+        print("[pointcloud] %s 转换失败：%s" % (name, exc))
+        return None
 
 
 def ff_job_state() -> dict:
@@ -928,6 +998,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "ff.html")
         if u.path == "/pick":
             return self.send_file(GUI_DIR / "pick.html")
+        if u.path == "/pc":
+            # 单图生成结果的稀疏点云（sparse_pc.ply 转成的 20 字节/点 bin）
+            return self.send_file(GUI_DIR / "pc.html")
         if u.path == "/source.js":
             # 单图与少图两个面板共用这一份（/ff、/pick 薄壳页与工作台「新建」页都引它）
             return self.send_file(GUI_DIR / "source.js")
@@ -984,6 +1057,21 @@ class Handler(BaseHTTPRequestHandler):
             if not SAFE_NAME.match(name):
                 return self.send_error(400)
             return self.send_file(FF_DIR / name / "splat" / "splat.bin", cache="no-store")
+        if u.path == "/api/ff_pc":
+            name = (q.get("set") or [""])[0]
+            if not SAFE_NAME.match(name):
+                return self.send_json({"error": "set 参数不合法"})
+            info = ff_pc_bin(name)
+            if not info:
+                return self.send_json({"error": "这个场景没有稀疏点云（sparse_pc.ply）"})
+            return self.send_json(info)
+        if u.path == "/ff_pc.bin":
+            name = (q.get("set") or [""])[0]
+            if not SAFE_NAME.match(name):
+                return self.send_error(400)
+            if not ff_pc_bin(name):
+                return self.send_error(404)
+            return self.send_file(FF_DIR / name / "pc.bin", cache="no-store")
         if u.path == "/ff_image":
             name = (q.get("set") or [""])[0]
             fname = (q.get("f") or [""])[0].replace("\\", "/")
