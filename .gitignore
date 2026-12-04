@@ -9,6 +9,7 @@ __pycache__/
 
 # 本地工具链（按需下载，体积大，不入库）
 tools/
+.tools/
 
 # 前馈模型权重（1.7 GB，从 ModelScope 下，不入库）
 models/

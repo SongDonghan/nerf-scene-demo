@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Anny 骨架 + Mixamo 动作：重定向后的 GLB 在浏览器里直接播。">
+<title>人物动作预览 · nerf-scene-demo</title>
+<link rel="stylesheet" href="/style.css?v=88">
+<style>
+  /* Hallmark · 人物动作预览页：一屏放完，样式沿用 style.css 的令牌，只补本页满屏布局与焦点可见 */
+  html, body { overflow-x: clip; }
+  /* 这一页要占满一屏：外框 flex 撑高，舞台吃剩下来的高度，卡片不越过视口 */
+  body { display: flex; flex-direction: column; height: 100vh; }
+  .shellwrap { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .card { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .chr { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s3); flex: 1 1 auto; min-height: 0; }
+  .chrStage { position: relative; min-height: 300px; border: 1px solid var(--line); border-radius: var(--r-sub); overflow: hidden; background: var(--surface-2); }
+  .chrStage canvas { display: block; width: 100%; height: 100%; }
+  .chrHud { position: absolute; left: var(--s3); bottom: var(--s3); display: flex; gap: 8px; align-items: center; pointer-events: none; }
+  .chrHint { position: absolute; right: var(--s3); top: var(--s3); font-size: 12px; color: var(--faint); }
+  .chrBar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+  .chrClips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chrField { display: flex; flex-direction: column; gap: var(--s1); }
+  .chrField > label { font-size: 12px; color: var(--faint); }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
+</script>
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+<div class="shellwrap">
+  <header class="shellhead">
+    <div>
+      <h1>人物动作预览</h1>
+      <p class="shellsub">Anny 骨架（104 骨）扛 Mixamo 的动作：重定向在 Blender 里烘成 GLB，这里直接播。</p>
+    </div>
+    <a href="/#new">← 回到工作台</a>
+  </header>
+  <section class="card" aria-label="动作播放">
+    <div class="chr">
+      <div class="chrStage" id="chrStage">
+        <div class="chrHint">拖拽旋转 · 滚轮缩放</div>
+        <div class="chrHud"><span class="chip" id="chrClipName">舞蹈</span><span class="chip" id="chrMeta">--</span></div>
+      </div>
+      <div class="chrBar">
+        <div class="chrClips" id="chrClips" role="group" aria-label="动作">
+          <button class="btn solid" data-clip="dance_hiphop" aria-pressed="true">舞蹈</button>
+          <button class="btn" data-clip="walk" aria-pressed="false">走路</button>
+          <button class="btn" data-clip="idle_fight" aria-pressed="false">待机</button>
+        </div>
+        <div class="chrField">
+          <label for="chrSpeed">速度</label>
+          <input id="chrSpeed" class="srcNum" type="number" value="1" min="0.2" max="2" step="0.1">
+        </div>
+        <div class="chrField">
+          <label for="chrPlay">播放</label>
+          <button class="btn solid" id="chrPlay" aria-pressed="true">暂停</button>
+        </div>
+        <div class="chrField">
+          <label for="chrGrid">地面网格</label>
+          <button class="btn" id="chrGrid" aria-pressed="true">隐藏</button>
+        </div>
+        <div class="chrField">
+          <label for="chrSkel">骨架</label>
+          <button class="btn" id="chrSkel" aria-pressed="false">显示</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<script type="module" src="/char.js?v=5"></script>
+</body>
+</html>

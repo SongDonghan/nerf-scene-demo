@@ -1,0 +1,223 @@
+// 人物动作播放页：加载 data/anny/*.glb（Anny 骨架 + Mixamo 重定向动作），用 three.js 直接播。
+// 没有构建步骤：importmap 把 "three" 指到 /vendor/three/three.module.js（见 char.html）。
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const CLIPS = {
+  dance_hiphop: { label: "舞蹈", url: "/anny/dance_hiphop.glb" },
+  walk: { label: "走路", url: "/anny/walk.glb" },
+  idle_fight: { label: "待机", url: "/anny/idle_fight.glb" },
+};
+
+const stage = document.getElementById("chrStage");
+const elClipName = document.getElementById("chrClipName");
+const elMeta = document.getElementById("chrMeta");
+const elClips = document.getElementById("chrClips");
+const elSpeed = document.getElementById("chrSpeed");
+const elPlay = document.getElementById("chrPlay");
+const elGrid = document.getElementById("chrGrid");
+const elSkel = document.getElementById("chrSkel");
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.insertBefore(renderer.domElement, stage.firstChild);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
+camera.position.set(1.55, 1.35, 1.95);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.92, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 0.8;
+controls.maxDistance = 6;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x20222e, 1.6));
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const key = new THREE.DirectionalLight(0xfff3e0, 2.4);
+key.position.set(2.4, 3.6, 2.2);
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+key.shadow.camera.near = 0.5;
+key.shadow.camera.far = 12;
+key.shadow.camera.left = -1.6;
+key.shadow.camera.right = 1.6;
+key.shadow.camera.top = 2.4;
+key.shadow.camera.bottom = -0.4;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fb6ff, 1.2);
+rim.position.set(-2.6, 2.0, -2.4);
+scene.add(rim);
+
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(3.2, 64),
+  new THREE.ShadowMaterial({ opacity: 0.34 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(4.4, 22, 0x3a3f55, 0x262a3a);
+grid.material.transparent = true;
+grid.material.opacity = 0.55;
+scene.add(grid);
+
+let skeletonHelper = null;
+let model = null;
+let mixer = null;
+let action = null;
+let current = "dance_hiphop";
+let playing = true;
+const cache = new Map();
+
+// 按模型包围盒把相机摆到能装下整个人：竖着算距离，再留 15% 余量
+function frameModel() {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const height = Math.max(size.y, 0.5);
+  const vFov = (camera.fov * Math.PI) / 180;
+  const dist = (height / 2 / Math.tan(vFov / 2)) * 1.35;
+  const target = new THREE.Vector3(center.x, box.min.y + height * 0.52, center.z);
+  controls.target.copy(target);
+  camera.position.set(target.x + dist * 0.42, target.y + height * 0.1, target.z + dist * 0.9);
+  controls.minDistance = dist * 0.35;
+  controls.maxDistance = dist * 3.2;
+  controls.update();
+}
+
+function setMeta() {
+  if (!action) return;
+  const clip = action.getClip();
+  elMeta.textContent = (CLIPS[current] ? CLIPS[current].label : clip.name) +
+    " · " + clip.duration.toFixed(2) + "s · " + Math.round(clip.tracks.length ? 30 : 30) + "fps";
+}
+
+function playClip(name) {
+  current = name;
+  elClipName.textContent = CLIPS[name].label;
+  for (const b of elClips.querySelectorAll("[data-clip]")) {
+    const on = b.dataset.clip === name;
+    b.classList.toggle("solid", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+}
+
+async function load(name) {
+  const info = CLIPS[name];
+  playClip(name);
+  elMeta.textContent = "加载中…";
+  if (!cache.has(name)) {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(info.url);
+    cache.set(name, gltf);
+  }
+  const gltf = cache.get(name);
+  if (model) {
+    scene.remove(model);
+    if (skeletonHelper) {
+      scene.remove(skeletonHelper);
+      skeletonHelper = null;
+    }
+    model.traverse((o) => {
+      if (o.isSkinnedMesh) o.material.dispose();
+    });
+  }
+  model = gltf.scene;
+  model.traverse((o) => {
+    if (o.isMesh || o.isSkinnedMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+    }
+  });
+  scene.add(model);
+  skeletonHelper = new THREE.SkeletonHelper(model);
+  skeletonHelper.visible = elSkel.getAttribute("aria-pressed") === "true";
+  skeletonHelper.material.linewidth = 1;
+  scene.add(skeletonHelper);
+
+  // 模型在 Blender 里脚底是 z=0 偏下，落到 y=0 才不会插进地面
+  const restBox = new THREE.Box3().setFromObject(model);
+  model.position.y -= restBox.min.y;
+  frameModel();
+  mixer = new THREE.AnimationMixer(model);
+  const clip = gltf.animations[0];
+  action = mixer.clipAction(clip);
+  action.reset();
+  action.setLoop(THREE.LoopRepeat, Infinity);
+  action.timeScale = Number(elSpeed.value) || 1;
+  action.play();
+  setMeta();
+}
+
+elClips.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-clip]");
+  if (!btn) return;
+  const name = btn.dataset.clip;
+  if (name === current) return;
+  load(name).catch((err) => {
+    elMeta.textContent = "加载失败：" + err.message;
+  });
+});
+
+elSpeed.addEventListener("input", () => {
+  const v = Math.max(0.2, Math.min(2, Number(elSpeed.value) || 1));
+  if (action) action.timeScale = v;
+});
+
+elPlay.addEventListener("click", () => {
+  if (!action) return;
+  playing = !playing;
+  action.paused = !playing;
+  elPlay.textContent = playing ? "暂停" : "播放";
+  elPlay.classList.toggle("solid", playing);
+  elPlay.setAttribute("aria-pressed", String(playing));
+});
+
+elGrid.addEventListener("click", () => {
+  grid.visible = !grid.visible;
+  elGrid.textContent = grid.visible ? "隐藏" : "显示";
+  elGrid.setAttribute("aria-pressed", String(grid.visible));
+});
+
+elSkel.addEventListener("click", () => {
+  if (!skeletonHelper) return;
+  skeletonHelper.visible = !skeletonHelper.visible;
+  elSkel.textContent = skeletonHelper.visible ? "隐藏" : "显示";
+  elSkel.setAttribute("aria-pressed", String(skeletonHelper.visible));
+});
+
+function resize() {
+  const w = stage.clientWidth;
+  const h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+
+const clock = new THREE.Clock();
+function tick() {
+  const dt = clock.getDelta();
+  if (mixer) mixer.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+resize();
+load("dance_hiphop").catch((err) => {
+  elMeta.textContent = "加载失败：" + err.message;
+});
+tick();

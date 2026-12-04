@@ -1015,6 +1015,31 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "panes.js")
         if u.path == "/splat-view.js":
             return self.send_file(GUI_DIR / "splat-view.js")
+        if u.path == "/char":
+            # 人物动作预览页（Anny 骨架 + Mixamo 重定向后的 GLB）
+            return self.send_file(GUI_DIR / "char.html")
+        if u.path == "/char.js":
+            return self.send_file(GUI_DIR / "char.js")
+        if u.path.startswith("/vendor/three/"):
+            rel = unquote(u.path[len("/vendor/three/"):]).replace("\\", "/")
+            base = (GUI_DIR / "vendor" / "three").resolve()
+            f = (base / rel).resolve()
+            try:
+                f.relative_to(base)
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="public, max-age=86400")
+        if u.path.startswith("/anny/"):
+            name = unquote(u.path[len("/anny/"):]).replace("\\", "/")
+            base = (ROOT / "data" / "anny").resolve()
+            if not SAFE_NAME.match(name) or ".." in name:
+                return self.send_error(400)
+            f = (base / name).resolve()
+            try:
+                f.relative_to(base)
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="public, max-age=300")
         if u.path == "/api/splat":
             run = (q.get("run") or [""])[0]
             if not SAFE_NAME.match(run):

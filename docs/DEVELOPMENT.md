@@ -1408,3 +1408,169 @@ nerfacto 默认的 `ParallelDataManager` 靠 `multiprocess.Queue` 在进程间�
 - Instant Neural Graphics Primitives (Instant-NGP)：https://arxiv.org/abs/2201.05989
 - 3D Gaussian Splatting for Real-Time Radiance Field Rendering：https://arxiv.org/abs/2308.04079
 - Nerfstudio: A Modular Framework for Neural Radiance Field Development：https://arxiv.org/abs/2302.04264
+
+---
+
+## 15. 人体系环境（Anny / Blender / MPFB2，2026-12-04 实测）
+
+这一节只讲「让 S0–S5 能跑」的那几件东西怎么装、装在哪、怎么验证。场景侧的环境（torch / gsplat / COLMAP）见 §3，不重复。
+
+### 15.1 装了什么
+
+| 组件 | 版本 | 位置 | 说明 |
+|---|---|---|---|
+| anny | 0.6.2 | `.venv`（uv 安装） | 参数化人体，104 骨 + 自带蒙皮权重；随包带 MakeHuman 资产（107 MB），不需要另外下载 |
+| warp-lang | 1.19.0 | `.venv` | anny 的加速后端，CUDA 可用（sm_120 JIT 通过了） |
+| Blender | 5.2.0 LTS | `C:\Program Files\Blender Foundation\Blender 5.2` | 已预装。负责 MPFB2 手捏、FBX→GLB、glTF 导出 |
+| MPFB2（扩展 id = `mpfb`） | 2.0.18 | `.tools/blender-user`（BLENDER_USER_RESOURCES） | 通过 Blender 扩展平台装；扩展 id 是 **mpfb** 不是 mpfb2 |
+| ffmpeg | 9.0.2 | PATH | 出片用 |
+| trimesh / open3d / cv2 / scipy / skimage | 已装 | `.venv` | 网格检查与几何处理 |
+
+没装、也暂时不需要：`smplx`（走 Mixamo 就不需要 SMPL-H）、`mediapipe` / `rembg`（v0.6 venv 里 numpy 是 2.2.6，装 CV 系依赖有冲突风险；真要照片关键点时另开 `.venv-cv`）。
+
+### 15.2 三个必须设的环境变量
+
+`scripts/anny-env.ps1` 一次设好：
+
+```powershell
+. ./scripts/anny-env.ps1
+```
+
+| 变量 | 值 | 为什么必须设 |
+|---|---|---|
+| `ANNY_CACHE_DIR` | `.tools/anny-cache` | anny 首次实例化要解析 MakeHuman 资产（本机实测 786 MB、约 2 分钟），缓存别放用户目录 |
+| `WARP_CACHE_PATH` | `.tools/warp-cache` | warp 默认写 `%LOCALAPPDATA%\NVIDIA\warp`，本机会被拒绝（`WinError 5`）直接崩 |
+| `BLENDER_USER_RESOURCES` | `.tools/blender-user` | 让 Blender 的扩展装在工作区里，不碰 AppData，也避免每次换机器重装 |
+
+### 15.3 装命令（复现用）
+
+```bash
+# anny（uv 的默认缓存目录在 AppData，本机也会被拒绝，所以显式给 UV_CACHE_DIR）
+UV_CACHE_DIR=$PWD/.tmp/uv-cache uv pip install --python .venv/Scripts/python.exe anny
+
+# MPFB2：先让 Blender 认领扩展仓库（不加 --online-mode 会报 "Online access required"）
+BLENDER_USER_RESOURCES=$PWD/.tools/blender-user "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --online-mode --command extension sync
+# 直接 install mpfb 会卡在解压缓存（WinError 32），稳妥做法是下载 zip 再 install-file
+# 下载地址从 https://extensions.blender.org/api/v1/extensions/?page=1 里按 id=mpfb 取 archive_url
+BLENDER_USER_RESOURCES=$PWD/.tools/blender-user "…/blender.exe" --command extension install-file -r user_default --enable mpfb.zip
+```
+
+### 15.4 自检（三条，全过才算环境 OK）
+
+1. **人体能建出来**：`Anny(rig="anny")` → `bone_count == 104`、`template_vertices` 13,718、`faces` 27,420、`vertex_bone_weights` 每顶点 9 个影响且和为 1；导出 PLY 水密、包围盒 0.99 × 0.42 × 1.67 m（1.67 m ≈ 成年人身高，说明单位是米）。
+2. **warp 能在 GPU 编译**：自定义 `@wp.kernel` 在 `cuda:0` 上 launch 成功（首次 JIT 约 0.7 s），说明 Toolkit 13.4 + sm_120 没问题。
+3. **MPFB2 能在无头 Blender 里启用**：`bpy.ops.preferences.addon_enable(module="bl_ext.user_default.mpfb")` 不报错。
+
+### 15.5 坑
+
+- warp 的 kernel cache 默认在 AppData，本机沙箱拒绝写入 → 必须设 `WARP_CACHE_PATH`，否则一出 `wp.init()` 就 `PermissionError [WinError 5]`。
+- uv 的默认缓存同样在 AppData → 设 `UV_CACHE_DIR` 到工作区。
+- Blender 扩展 CLI 不加 `--online-mode` 不会联网，`repo_sync` 直接报 "Online access required"。
+- 扩展 id 是 `mpfb`；`extension install mpfb2` 会回 "Package mpfb2 not found"。频道内 `install mpfb` 还可能在解压缓存时 `WinError 32`（缓存 zip 被占用），改用官方 zip + `install-file` 最稳。
+- 被中断的 Blender 进程会留下 `.tools/blender-user/extensions/blender_org/.blender_ext/index.lock`，下次报 "lock exists (lock is held by other session)"，删掉即可。
+
+## 16. 人物动作：Mixamo 动作重定向到 Anny 骨架（2026-12-05 实测）
+
+目标：Anny 负责「人」，Mixamo 负责「动作」。Anny 出的是不带动作的静态人体（A-pose、104 骨、1.666 m），
+Mixamo 出的是带蒙皮的 FBX 动作（65 骨、T-pose），两者骨骼数量与静止姿势都不一样，中间必须做一次重定向，
+再烘成 GLB 才能在浏览器里播。
+
+### 16.1 素材与脚本流水线
+
+```
+data/mixamo/*.fbx                     # 用户从 mixamo.com 下载（FBX Binary / 30fps / Without Skin 用于重定向）
+  dance_hiphop_noskin.fbx  walk_noskin.fbx  idle_fight_noskin.fbx
+  dance_hiphop_skin.fbx    walk_skin.fbx    idle_fight_skin.fbx   # 带 Skin 的留作对照渲染
+        │
+        ├─ scripts/mixamo-inspect.py   # 无头 Blender 读 FBX：骨数、骨名、动作帧范围、fcurve 数
+        ├─ scripts/anny-dump-rig.py    # Anny → data/anny/rig-rest.npz（13,718 顶点 + 104 骨 + 9 影响权重）
+        ├─ scripts/anny-build-rig.py   # npz → Blender 骨架 + 蒙皮网格 → data/anny/anny-rest.glb（无动作）
+        ├─ scripts/mixamo-retarget.py  # FBX 动作 → Anny 骨架 → data/anny/<clip>.glb（含 Action）
+        ├─ scripts/render-glb.py       # 把 GLB 抽帧渲染成 PNG（目视检查，支持 "1-135" 范围）
+        ├─ scripts/render-fbx.py       # 渲染 Mixamo 原始 FBX，做对照
+        └─ scripts/compare-retarget.py # 同一固定相机把 Anny 与 Mixamo 并排渲染（+ .tmp/montage.py 拼图）
+```
+
+注意：`data/` 与 `*.ply` 都在 `.gitignore` 里，**这些 GLB 不入库**，新克隆的仓库要先按本节跑一遍流水线，
+否则 `/char` 只会显示「加载失败」。入库存的只有脚本和播放页。
+
+产出（`data/anny/`）：`anny-rest.glb` 3.97 MB、`dance_hiphop.glb` 4.16 MB（135 帧 / 4.50 s）、
+`walk.glb` 4.07 MB（30 帧 / 1.00 s）、`idle_fight.glb` 4.08 MB（33 帧 / 1.10 s）。
+
+一条命令跑一个动作（Windows / MSYS bash）：
+
+```bash
+export BLENDER_USER_RESOURCES="$PWD/.tools/blender-user"
+"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup \
+  --python scripts/mixamo-retarget.py -- \
+  --npz data/anny/rig-rest.npz \
+  --fbx data/mixamo/dance_hiphop_noskin.fbx \
+  --out data/anny/dance_hiphop.glb
+# 自检：--joints 打印两副骨架的关节位置对照，--render .tmp/gif/x 顺手抽三帧出来看
+```
+
+### 16.2 三种重定向模式，为什么默认 hybrid
+
+重定向的本质是把 Mixamo 骨骼的旋转搬到 Anny 上。麻烦在于**两副骨架的静止姿势不同**：Mixamo 是 T-pose，
+Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-retarget.py` 里实现了三种：
+
+| 模式 | 做法 | 实测表现 |
+|---|---|---|
+| `absolute` | 直接把 Anny 骨骼世界朝向设成 Mixamo 的 | 手臂方向对，但连骨骼 roll 的差异一起搬过去了，头被顶起来、身体发飘 |
+| `delta` | `R_anny = (R_mix_pose · R_mix_rest⁻¹) · R_anny_rest`，只搬旋转增量 | 数学上等价于给蒙皮网格施加同样的旋转，但会把 A-pose 偏移保留下来：手臂始终比动作低 50°，腿张着 |
+| `aim` | 只把骨骼指向（骨头 Y 轴）转到目标方向，扭转取最短旋转 | 四肢方向准确、不会带 roll 偏移；但**头颈俯仰丢失**，因为 Anny 的头骨指向斜前上方，不是竖直 |
+| `hybrid`（默认） | 躯干链条（root / spine05 / spine03 / spine01 / neck01 / head）用 `delta`，四肢 + 手指用 `aim` | 头颈俯仰、胸口扭转和四肢方向同时对，是目前最像的一版 |
+
+对照证据：`scripts/compare-retarget.py` 用同一台固定相机（正交 2.05、20° 偏航）把 Anny 与 Mixamo 渲染成
+上下两排，135 帧里抽 1/34/68/101/135，人体轮廓基本重合；差异只剩脚踝略僵、膝盖弯曲程度偏小，
+来自 Anny 每段腿多一根骨（只映射靠根的那根）。
+
+### 16.3 骨骼映射与烘焙
+
+- 名称映射表 `BONE_MAP` 共 58 根：Hips→root、Spine→spine05、Spine1→spine03、Spine2→spine01、Neck→neck01、
+  Head→head、Shoulder→clavicle.L/R、Arm→upperarm01、ForeArm→lowerarm01、Hand→wrist、
+  UpLeg→upperleg01、Leg→lowerleg01、Foot→foot、ToeBase→toe2-1，外加五根手指（Thumb→finger1-*、
+  Index→metacarpal2/finger2-*、Middle→metacarpal3/finger3-*、Ring→metacarpal4/finger4-*、Pinky→finger5-*）。
+- Anny 每段多出来的中间骨（spine02/04、upperarm02、lowerarm02、neck02/03、upperleg02、lowerleg02…）不参与映射，
+  **按父骨已算出的姿态 × 静止相对旋转跟随**，这样既不被拉直也不互相打架。
+- 逐帧自己算 basis 四元数并 `keyframe_insert("rotation_quaternion")`（不用 Copy Rotation 约束 + bake，
+  约束的世界空间复制会把骨骼 roll 差异一起带进来）。
+- 导出前把 Mixamo 自带的 Action 删掉，并用 `export_animation_mode="ACTIVE_ACTIONS"`；
+  否则 GLB 里会多出第二条同名动画，播放器可能挑错。
+
+### 16.4 浏览器播放页（`/char`）
+
+- `scripts/gui/char.html` + `scripts/gui/char.js`，three.js **0.170.0 已 vendor 到**
+  `scripts/gui/vendor/three/`（three.module.js + jsm/loaders/GLTFLoader.js + jsm/controls/OrbitControls.js +
+  jsm/utils/BufferGeometryUtils.js），页面用 importmap 把 `three` 与 `three/addons/` 指过去，没有构建步骤。
+- 三个动作按钮（舞蹈 / 走路 / 待机）、速度、暂停、地面网格、骨架显示；模型加载后按包围盒自动摆相机，
+  并把脚底落到 y=0（Blender 里脚底在 z≈-0.817，直接搬进来会插进地面）。
+- 新增路由（`scripts/ns-gui.py` 的 do_GET 是逐条白名单）：`/char`、`/char.js`、
+  前缀路由 `/vendor/three/*`（限 GUI_DIR/vendor/three，越界 403）、`/anny/*`（限 data/anny，文件名过 SAFE_NAME）。
+
+### 16.5 坑（编号接第 15 节）
+
+- **61** Mixamo 骨名带 `mixamorig:` 前缀（`mixamorig:LeftArm`），直接按 `LeftArm` 查会
+  `KeyError: 'bpy_prop_collection[key]: key "LeftArm" not found'`；建索引前先 `name.replace("mixamorig:", "")`。
+- **62** 四元数 double cover：校验时 `q` 与 `-q` 是同一旋转，`rotation_difference().angle` 会返回接近 360°；
+  误差口径必须取 `min(theta, 2π - theta)`，否则「全对」看起来像「全错」。
+- **63** Blender 5.2 的 `Action` 已经没有 `.fcurves`（layered action），要遍历
+  `act.layers → strips → channelbags → fcurves` 才数得到曲线，否则 `AttributeError`。
+- **64** glTF 导入默认按 24 fps 读时间轴：30 fps 导出的 135 帧会变成 108 帧。渲染/对照脚本里先把
+  `scene.render.fps = 30` 再导入。
+- **65** 只选中骨架 + 网格导出后，GLB 的 glTF `meshes` 只有 `AnnyBody`；但 Blender 的 glTF **导入器**会在场景里
+  额外生成一个 `Icosphere` 占位对象，渲染取包围盒时会被它撑成 ±1 m，必须按名字排除或只取有实际顶点的网格。
+- **66** `bpy.ops.pose.select_all` / `nla.bake` 这套如果约束没挂上（映射表全 miss），会安静地烘出一个空 Action；
+  自检一定看 `MAPPED n MISSING 0` 这一行。
+- **67** Mixamo 的舞蹈带根位移（实测包围盒 x 从 -0.575 到 0.008），重定向只搬旋转、不搬 Hips 平移，
+  所以浏览器里是**原地跳**；要继续做移动版，需要把 Hips 的平移增量按两副骨架的髋高差缩放后加到 root 上。
+
+### 16.6 验证方式
+
+1. 骨架层面：`--joints` 打印 head/wrist/foot 相对髋的位置，Anny 与 Mixamo 差 0.12–0.20 m 属于体型差异
+   （1.666 m vs 1.702 m、腿长不同），方向必须一致。
+2. 画面上：`scripts/compare-retarget.py` + `.tmp/montage.py` 出并排图，逐帧看轮廓。
+3. 浏览器里：`http://127.0.0.1:8501/char`，三个动作按钮都能切，`#chrMeta` 显示
+   「舞蹈 · 4.50s · 30fps」这类时长，1256×774 下 `scrollHeight == innerHeight`（整页不滚）。
+
+
