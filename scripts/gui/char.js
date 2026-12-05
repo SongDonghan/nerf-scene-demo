@@ -5,10 +5,15 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const CLIPS = {
-  dance_hiphop: { label: "舞蹈", url: "/anny/dance_hiphop.glb" },
-  walk: { label: "走路", url: "/anny/walk.glb" },
-  idle_fight: { label: "待机", url: "/anny/idle_fight.glb" },
+  dance_hiphop: { label: "舞蹈" },
+  walk: { label: "走路" },
+  idle_fight: { label: "待机" },
 };
+
+// 人物工作台默认放 data/anny 根目录那套（person2）。新建页会带 ?person=<名字> 过来，
+// 那套产物在 data/anny/<名字>/ 下，且只有 fit 与 fit_tex 两档（没有裸模），所以锁死贴图版。
+const PERSON = new URLSearchParams(location.search).get("person") || "person2";
+const PERSON_DIR = PERSON === "person2" ? "" : PERSON + "/";
 
 const stage = document.getElementById("chrStage");
 const elClipName = document.getElementById("chrClipName");
@@ -79,7 +84,7 @@ let model = null;
 let mixer = null;
 let action = null;
 let current = "dance_hiphop";
-let body = "std";
+let body = PERSON === "person2" ? "std" : "tex";
 let playing = true;
 const cache = new Map();
 
@@ -122,7 +127,7 @@ function playClip(name) {
 // 文件名规则 *_fit.glb，两条都带着同一套 104 骨，切过去动作不中断。
 function urlFor(name) {
   const suffix = body === "fit" ? "_fit" : body === "tex" ? "_fit_tex" : "";
-  return "/anny/" + name + suffix + ".glb";
+  return "/anny/" + PERSON_DIR + name + suffix + ".glb";
 }
 
 async function load(name) {
@@ -210,6 +215,31 @@ elBody.addEventListener("click", (ev) => {
     elMeta.textContent = "加载失败：" + err.message;
   });
 });
+
+// 骨架 / 重定向 / 评测三页的数字都取 person2 那一份（rig-rest.npz、iou-person2.json、
+// face-score.json），换个人看这些页就是错的数据，干脆先藏掉。
+if (PERSON !== "person2") {
+  for (const tab of document.querySelectorAll("[data-ptab]")) {
+    if (tab.dataset.ptab !== "clips" && tab.dataset.ptab !== "new") tab.hidden = true;
+  }
+  if (location.hash === "#rig" || location.hash === "#retarget" || location.hash === "#eval") {
+    location.hash = "clips";
+  }
+}
+
+// 别人物的产物只有 fit / fit_tex 两档：把标准体型的按钮禁掉，并把高亮落到「贴图」上，
+// 否则点过去就是一个 404。
+if (PERSON !== "person2") {
+  for (const b of elBody.querySelectorAll("[data-body]")) {
+    const on = b.dataset.body === "tex";
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-selected", String(on));
+    if (!on) {
+      b.disabled = true;
+      b.title = "这套产物只有本人 + 贴图版";
+    }
+  }
+}
 
 elSpeed.addEventListener("input", () => {
   const v = Math.max(0.2, Math.min(2, Number(elSpeed.value) || 1));

@@ -377,7 +377,135 @@ var elFaceMark = document.getElementById("faceMark");
       .catch(function () { if (elState) elState.textContent = "未连接"; });
   }
 
+  /* ---- 新建页：列 data/ns 下的数据集，点「生成」跑 scripts/person-build.py ---- */
+  var elNewBody = document.getElementById("newBody");
+  var elNewLog = document.getElementById("newLog");
+  var elNewWho = document.getElementById("newWho");
+  var elNewMeta = document.getElementById("newMeta");
+  var newTimer = null;
+  var newBusy = "";
+
+  function cell(text, cls) {
+    var td = document.createElement("td");
+    td.textContent = text;
+    if (cls) td.className = cls;
+    return td;
+  }
+
+  function mark(on) { return on ? "✓" : "—"; }
+
+  function paintNew(d) {
+    if (!elNewBody) return;
+    var rows = d.datasets || [];
+    elNewBody.innerHTML = "";
+    if (!rows.length) {
+      var empty = document.createElement("tr");
+      var td = cell("data/ns 下没有数据集", "rtEmpty");
+      td.colSpan = 8;
+      empty.appendChild(td);
+      elNewBody.appendChild(empty);
+      if (elNewMeta) elNewMeta.textContent = "data/ns · 空";
+      return;
+    }
+    if (elNewMeta) elNewMeta.textContent = "data/ns · " + rows.length + " 个数据集";
+    rows.forEach(function (r) {
+      var tr = document.createElement("tr");
+      tr.className = "newRow";
+      var tdName = cell(r.name);
+      tdName.className = "mono";
+      tr.appendChild(tdName);
+      tr.appendChild(cell(n(r.images), "num"));
+      tr.appendChild(cell(mark(r.transforms), r.transforms ? "is-yes" : "is-no"));
+      tr.appendChild(cell(mark(r.masks), r.masks ? "is-yes" : "is-no"));
+      tr.appendChild(cell(mark(r.keypoints), r.keypoints ? "is-yes" : "is-no"));
+      tr.appendChild(cell(mark(r.joints3d), r.joints3d ? "is-yes" : "is-no"));
+      tr.appendChild(cell((r.glbs || []).length ? (r.glbs.length + " 个") : "—",
+        (r.glbs || []).length ? "num is-yes" : "num is-no"));
+
+      var tdOp = document.createElement("td");
+      var go = document.createElement("button");
+      go.className = "btn quiet";
+      go.type = "button";
+      go.textContent = newBusy === r.name ? "跑着…" : ((r.glbs || []).length ? "重跑" : "生成");
+      go.disabled = !!newBusy || !r.transforms;
+      if (!r.transforms) go.title = "缺 transforms.json，三角化要 COLMAP 相机";
+      go.addEventListener("click", function () { startBuild(r.name); });
+      tdOp.appendChild(go);
+      if ((r.glbs || []).length) {
+        var open = document.createElement("a");
+        open.className = "btn solid quiet";
+        // 带上 #clips：panes.js 会记住上次停在哪一页，不指定的话可能落在「新建」上。
+        open.href = "/char?person=" + encodeURIComponent(r.name) + "#clips";
+        open.textContent = "打开";
+        open.style.marginLeft = "6px";
+        open.style.textDecoration = "none";
+        tdOp.appendChild(open);
+      }
+      tr.appendChild(tdOp);
+      elNewBody.appendChild(tr);
+    });
+  }
+
+  function loadNew() {
+    fetch("/api/char/datasets", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(paintNew)
+      .catch(function () {
+        if (elNewBody) elNewBody.innerHTML = '<tr><td colspan="8" class="rtEmpty">读取失败</td></tr>';
+      });
+  }
+
+  function paintBuild(name, st) {
+    if (elNewWho) elNewWho.textContent = name;
+    if (elNewLog) {
+      elNewLog.textContent = st.log && st.log.trim() ? st.log : "（还没有输出）";
+      elNewLog.scrollTop = elNewLog.scrollHeight;
+    }
+    if (!st.running) {
+      newBusy = "";
+      if (newTimer) { clearInterval(newTimer); newTimer = null; }
+      if (elNewLog && st.exit != null) {
+        elNewLog.textContent += "\n\n[退出码 " + st.exit + "]";
+      }
+      loadNew();
+    }
+  }
+
+  function pollBuild(name) {
+    fetch("/api/char/build?name=" + encodeURIComponent(name), { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (st) { if (st && st.ok !== false) paintBuild(name, st); })
+      .catch(function () {});
+  }
+
+  function startBuild(name) {
+    if (newBusy) return;
+    newBusy = name;
+    if (elNewLog) elNewLog.textContent = "启动 " + name + " …";
+    fetch("/api/char/build", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res.ok) {
+          newBusy = "";
+          if (elNewLog) elNewLog.textContent = "启动失败：" + (res.error || "未知原因");
+          return;
+        }
+        loadNew();
+        pollBuild(name);
+        if (newTimer) clearInterval(newTimer);
+        newTimer = setInterval(function () { pollBuild(name); }, 1500);
+      })
+      .catch(function () {
+        newBusy = "";
+        if (elNewLog) elNewLog.textContent = "启动失败：连不上后端";
+      });
+  }
+
   load();
-  pollState();
+  loadNew();
   setInterval(pollState, 15000);
 })();

@@ -902,6 +902,91 @@ def char_eval() -> dict:
     return out
 
 
+
+CHAR_BUILD: dict = {}
+
+
+def char_datasets() -> dict:
+    """新建页：data/ns 下每个目录做到哪一步、data/anny 下已建成的人。"""
+    ns = ROOT / "data" / "ns"
+    reg = {}
+    regp = ROOT / "data" / "anny" / "people.json"
+    if regp.is_file():
+        try:
+            reg = json.loads(regp.read_text(encoding="utf-8"))
+        except Exception:
+            reg = {}
+    rows = []
+    if ns.is_dir():
+        for d in sorted((p for p in ns.iterdir() if p.is_dir()), key=lambda p: p.name):
+            imgs = d / "images"
+            n_img = len([p for p in imgs.glob("*")]) if imgs.is_dir() else 0
+            out = ROOT / "data" / "anny" / d.name
+            glbs = sorted(p.name for p in out.glob("*.glb")) if out.is_dir() else []
+            rows.append({
+                "name": d.name,
+                "images": n_img,
+                "transforms": (d / "transforms.json").is_file(),
+                "masks": (d / "masks" / "index.json").is_file(),
+                "keypoints": (d / "keypoints.json").is_file(),
+                "joints3d": (d / "joints3d.json").is_file(),
+                "built": reg.get(d.name),
+                "glbs": glbs,
+            })
+    # 人物数据集排在前面：data/ns 里还躺着 360_* 这类场景数据集，它们也有人像图数量但没人，
+    # 点「生成」会白跑一遍分割。已经有 mask/关节/3D 或建过的人先出。
+    def rank(r):
+        hit = 1 if (r["masks"] or r["keypoints"] or r["joints3d"] or r["built"] or r["glbs"]) else 0
+        return (-hit, r["name"])
+    rows.sort(key=rank)
+    return {"ok": True, "datasets": rows, "people": reg}
+
+
+def char_build_start(name: str) -> dict:
+    """跑 person-build.py：一条命令出全套 GLB。同一个人同时只允许一条。"""
+    name = (name or "").strip()
+    if not SAFE_NAME.match(name) or ".." in name:
+        return {"ok": False, "error": "名字不合法"}
+    if not (ROOT / "data" / "ns" / name / "images").is_dir():
+        return {"ok": False, "error": "找不到 data/ns/" + name + "/images"}
+    if not (ROOT / "data" / "ns" / name / "transforms.json").is_file():
+        return {"ok": False, "error": "缺 transforms.json，三角化要 COLMAP 相机"}
+    cur = CHAR_BUILD.get(name)
+    if cur and cur["proc"].poll() is None:
+        return {"ok": False, "error": "这个人的流水线还在跑"}
+    log = ROOT / "data" / "anny" / ("build-" + name + ".log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(log, "w", encoding="utf-8")
+    cmd = [sys.executable, str(ROOT / "scripts" / "person-build.py"), "--name", name]
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=fh, stderr=subprocess.STDOUT)
+    CHAR_BUILD[name] = {"proc": proc, "log": log, "at": time.time(), "fh": fh}
+    return {"ok": True, "name": name}
+
+
+def char_build_state(name: str) -> dict:
+    name = (name or "").strip()
+    if not SAFE_NAME.match(name) or ".." in name:
+        return {"ok": False, "error": "名字不合法"}
+    cur = CHAR_BUILD.get(name)
+    running = bool(cur and cur["proc"].poll() is None)
+    code = None
+    if cur and cur["proc"].poll() is not None:
+        code = cur["proc"].returncode
+    log = ROOT / "data" / "anny" / ("build-" + name + ".log")
+    text = ""
+    if log.is_file():
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")[-8000:]
+        except Exception:
+            text = ""
+    out = ROOT / "data" / "anny" / name
+    glbs = []
+    if out.is_dir():
+        for p in sorted(out.glob("*.glb")):
+            glbs.append({"name": p.name, "bytes": p.stat().st_size,
+                         "url": "/anny/" + name + "/" + p.name})
+    return {"ok": True, "running": running, "exit": code, "log": text, "glbs": glbs}
+
 CHAR_CACHE = {"at": 0.0, "data": None}
 
 
@@ -1256,7 +1341,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/anny/"):
             name = unquote(u.path[len("/anny/"):]).replace("\\", "/")
             base = (ROOT / "data" / "anny").resolve()
-            if not SAFE_NAME.match(name) or ".." in name:
+            # 新建页把人放在 data/anny/<名字>/ 下，所以要允许多一层子目录；
+            # 逐段校验，别让 ../ 混进来。
+            if ".." in name or not all(SAFE_NAME.match(seg) for seg in name.split("/") if seg):
                 return self.send_error(400)
             f = (base / name).resolve()
             try:
@@ -1366,6 +1453,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(f, cache="public, max-age=86400")
         if u.path == "/api/char/info":
             return self.send_json(char_info())
+        if u.path == "/api/char/datasets":
+            return self.send_json(char_datasets())
+        if u.path == "/api/char/build":
+            return self.send_json(char_build_state((q.get("name") or [""])[0]))
         if u.path == "/api/state":
             return self.send_json(self.state_payload())
         if u.path == "/api/log":
@@ -1463,6 +1554,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.pick_start(body))
         if u.path == "/api/viewer_stop":
             return self.send_json(self.do_viewer_stop())
+        if u.path == "/api/char/build":
+            return self.send_json(char_build_start(str(body.get("name") or "")))
         self.send_error(404)
 
     def pick_start(self, body: dict) -> dict:

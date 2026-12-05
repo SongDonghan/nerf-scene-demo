@@ -3465,3 +3465,30 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
   color: var(--faint);
   white-space: nowrap;
 }
+
+
+/* 新建页：日志框。构建要跑几分钟，输出得能一直往下滚，所以固定高度 + 等宽字。 */
+.newLog {
+  max-height: 260px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--line);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.newTable td.is-yes { color: var(--ink); }
+
+.newTable td.is-no { color: var(--faint); }
+
+
+/* 新建页：数据集有十几个，表格自己滚，日志钉在下面，不用先滚完整张表。 */
+#pane-new .rtWrap {
+  max-height: 320px;
+  overflow: auto;
+}

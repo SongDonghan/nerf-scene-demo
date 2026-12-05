@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=103">
+<link rel="stylesheet" href="/style.css?v=105">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -25,6 +25,7 @@
       <a href="#rig" data-ptab="rig" role="tab" aria-selected="false">骨架</a>
       <a href="#retarget" data-ptab="retarget" role="tab" aria-selected="false">重定向</a>
       <a href="#eval" data-ptab="eval" role="tab" aria-selected="false">评测</a>
+      <a href="#new" data-ptab="new" role="tab" aria-selected="false">新建</a>
     </nav>
     <div class="topright">
       <a class="homeBack" href="/">← 开始页</a>
@@ -177,13 +178,45 @@
       </section>
     </div>
 
+    <div class="pane" data-pane="new" id="pane-new">
+      <section class="card" aria-label="新建人物">
+        <div class="evalhead">
+          <h2>新建人物</h2>
+          <span class="evalmeta num" id="newMeta">data/ns</span>
+        </div>
+        <p class="chrNote">从 <span class="mono">data/ns/&lt;数据集&gt;</span> 一条命令出全套 GLB：人像分割 →
+          17 点关节 → 多视角三角化 → 体型拟合 → 骨架与蒙皮 → 头部贴图 → 三个动作重定向。
+          产物落在 <span class="mono">data/anny/&lt;名字&gt;/</span>，已经存在的步骤自动跳过，中途挂了重跑只补缺的。
+          列表里 <span class="mono">360_*</span> 是场景数据集，没有人物，点生成只会白跑一遍分割；有人物数据的排在前面。</p>
+
+        <div class="rtWrap">
+          <table class="rtTable newTable">
+            <thead><tr>
+              <th scope="col">数据集</th>
+              <th scope="col" class="num">图</th>
+              <th scope="col">相机</th>
+              <th scope="col">mask</th>
+              <th scope="col">关节</th>
+              <th scope="col">3D</th>
+              <th scope="col" class="num">产物</th>
+              <th scope="col">操作</th>
+            </tr></thead>
+            <tbody id="newBody"><tr><td colspan="8" class="rtEmpty">读盘中…</td></tr></tbody>
+          </table>
+        </div>
+
+        <h3 class="chrSub">构建日志（<span class="mono" id="newWho">--</span>）</h3>
+        <pre class="newLog mono" id="newLog">选一个数据集，点「生成」。</pre>
+      </section>
+    </div>
+
   </main>
 </div>
 
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=6"></script>
-<script type="module" src="/char.js?v=12"></script>
+<script src="/char-info.js?v=7"></script>
+<script type="module" src="/char.js?v=14"></script>
 </body>
 </html>

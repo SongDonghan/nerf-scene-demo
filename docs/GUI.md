@@ -425,3 +425,30 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 ### 18.4 横条的写法
 
 `.faceMeter` 是 `position:relative` 的 10 px 圆角条，`.faceFill` 按余弦铺宽、`.faceMark` 是 `border-left:1px dashed` 的判据线（`left: 36.3%`），标签 `<em>` 绝对定位在线上方。和 IoU 柱状图一个思路：一眼看出差距，不用读四个小数。
+
+## 19. 新建页：选数据集，一条命令出全套 GLB
+
+顶栏第五个页签「新建」。表格列 `data/ns` 下每个数据集做到哪一步（图数 / 相机 / mask / 关节 / 3D / 产物个数），
+行尾两个按钮：
+
+- **生成 / 重跑** → `POST /api/char/build {name}`，后端起 `scripts/person-build.py --name <名字>`，
+  日志写 `data/anny/build-<名字>.log`；前端每 1.5 s 轮询 `GET /api/char/build?name=`，把日志尾巴铺到页脚的 `pre.newLog` 里，跑完补一行 `[退出码 0]` 并刷新表格。
+- **打开**（只有产物存在才出现）→ `/char?person=<名字>#clips`。
+
+排序不是按字母：已经有 mask / 关节 / 3D / 建过的人排前面。`data/ns` 里还躺着 `360_*`、`db_*`、`tanks_*` 这些场景数据集，
+一路排下来十几行，人物数据集得先看见，旁边一行小字说明这些场景集点生成只会白跑一遍分割。
+
+### 19.1 换一个人看
+
+`char.js` 认 `?person=`：默认（不传或 `person2`）还是 `/anny/dance_hiphop.glb` 那套；
+别的人走 `/anny/<名字>/<clip>_fit_tex.glb`。新建出来的产物只有本人版和贴图版，所以
+
+- 体型段锁在「贴图」，标准 / 本人两个按钮 `disabled`（点了就是 404）；
+- 骨架 / 重定向 / 评测三页先 `hidden`——它们的数据（`rig-rest.npz`、`iou-person2.json`、`face-score.json`）只有 person2 那一份，
+  换个人看就是错的数字，宁可不给；
+- 打开链接必须带 `#clips`：`panes.js` 会把上次停的页签记进 localStorage，不带的话点「打开」可能落在「新建」上。
+
+### 19.2 两个排版细节
+
+- 数据集有十几行，`#pane-new .rtWrap` 给了 `max-height: 320px` 自己滚，日志钉在下面，不用先滚完整张表才看得见进度。
+- 日志框 `.newLog` 高 260 px、`white-space: pre-wrap`、`word-break: break-all`（Blender 的路径很长），跑的时候自动滚到底。

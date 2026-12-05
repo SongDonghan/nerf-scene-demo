@@ -1,0 +1,180 @@
+#!/usr/bin/env python
+"""一条命令把一个人从照片拍到能跳舞的 GLB：A5 的入口。
+
+输入 data/ns/<name>/（images/ + transforms.json），输出 data/anny/<name>/。
+每一步都先看产物在不在，在就跳过（--force 全量重跑），所以中途挂了重跑只补缺的。
+
+步骤：
+  1 masks         person-mask.py        （rembg 人像分割）
+  2 keypoints     person-keypoints.py   （mediapipe 17 个 COCO 关节）
+  3 joints3d      person-triangulate.py （多视角三角化 + 米制化）
+  4 fit           anny-fit.py           （骨段长拟合 Anny phenotype）
+  5 rig           anny-dump-rig.py      （体型 + 骨架 + 蒙皮 → npz）
+  6 face          person-face-tex.py    （照片投影 → 头部 UV + 图集）
+  7 glb           Blender：anny-build-rig.py / mixamo-retarget.py
+
+用法：
+  .venv/Scripts/python.exe scripts/person-build.py --name person2
+  .venv/Scripts/python.exe scripts/person-build.py --name zhangsan --clips walk,idle_fight
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# 打进日志时按 utf-8 写：默认控制台是 GBK，GUI 那边按 utf-8 读会整片乱码。
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+ENV = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+PY = sys.executable
+BLENDER = os.environ.get("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe")
+
+
+def say(msg: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def run(cmd, step):
+    """跑一条外部命令，失败就带着命令回显抛出去。"""
+    say(f"{step}: " + " ".join(str(c) for c in cmd[:3]) + " ...")
+    t0 = time.time()
+    p = subprocess.run([str(c) for c in cmd], cwd=str(ROOT), env=ENV, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if p.returncode != 0:
+        tail = (p.stderr or p.stdout or "").strip().splitlines()[-6:]
+        raise SystemExit(f"{step} 失败（exit {p.returncode}）：\n" + "\n".join(tail))
+    say(f"{step}: 完成，{time.time() - t0:.1f}s")
+    return p
+
+
+def need(path: Path, force: bool) -> bool:
+    return force or not path.exists()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", required=True, help="数据集名，data/ns/<name>/")
+    ap.add_argument("--data", default="", help="覆盖数据集路径")
+    ap.add_argument("--out", default="", help="覆盖输出目录，默认 data/anny/<name>/")
+    ap.add_argument("--clips", default="dance_hiphop,walk,idle_fight", help="要重定向的动作片段")
+    ap.add_argument("--frame", default="0001.jpg", help="贴图用哪一帧")
+    ap.add_argument("--no-tex", action="store_true", help="只出无贴图的 GLB")
+    ap.add_argument("--skip-masks", action="store_true", help="数据里已经有 masks/，别重跑分割")
+    ap.add_argument("--force", action="store_true", help="所有步骤重跑，不看已有产物")
+    args = ap.parse_args()
+
+    name = args.name
+    data = Path(args.data) if args.data else ROOT / "data" / "ns" / name
+    out = Path(args.out) if args.out else ROOT / "data" / "anny" / name
+    out.mkdir(parents=True, exist_ok=True)
+    if not (data / "images").is_dir():
+        raise SystemExit(f"找不到 {data}/images")
+    if not (data / "transforms.json").is_file():
+        raise SystemExit(f"找不到 {data}/transforms.json（三角化要用 COLMAP 相机）")
+
+    say(f"人物 {name}：{data.relative_to(ROOT)} -> {out.relative_to(ROOT)}")
+    py = lambda s: str(ROOT / "scripts" / s)
+
+    # 1 masks
+    if args.skip_masks or (data / "masks" / "index.json").is_file():
+        say("masks: 已有，跳过")
+    else:
+        run([PY, py("person-mask.py"), "--data", data], "masks")
+
+    # 2 keypoints
+    if need(data / "keypoints.json", args.force):
+        run([PY, py("person-keypoints.py"), "--data", data], "keypoints")
+    else:
+        say("keypoints: 已有，跳过")
+
+    # 3 joints3d
+    if need(data / "joints3d.json", args.force):
+        run([PY, py("person-triangulate.py"), "--data", data], "joints3d")
+    else:
+        say("joints3d: 已有，跳过")
+
+    # 4 phenotype
+    fit = out / "fit.json"
+    if need(fit, args.force):
+        run([PY, py("anny-fit.py"), "--joints", data / "joints3d.json", "--out", fit], "fit")
+    else:
+        say("fit: 已有，跳过")
+
+    # 5 rig npz
+    rig = out / "rig.npz"
+    if need(rig, args.force):
+        run([PY, py("anny-dump-rig.py"), "--fit", fit, "--out", rig], "rig")
+    else:
+        say("rig: 已有，跳过")
+
+    # 6 face uv + atlas
+    uv = out / "face-uv.npz"
+    atlas = out / "face-atlas.png"
+    if args.no_tex:
+        say("face: --no-tex，跳过")
+    elif need(uv, args.force) or need(atlas, args.force):
+        run([PY, py("person-face-tex.py"), "--data", data, "--rig", rig, "--frame", args.frame,
+             "--out", uv, "--atlas", atlas, "--preview", out / "preview.glb"], "face")
+    else:
+        say("face: 已有，跳过")
+
+    # 7 GLB
+    blends = [[BLENDER, "-b", "--factory-startup", "--python", py("anny-build-rig.py"), "--"]]
+    clips = [c.strip() for c in args.clips.split(",") if c.strip()]
+    jobs = []
+    for body, suffix in (("std", ""), ("fit", "_fit"), ("tex", "_fit_tex")):
+        if body == "tex" and args.no_tex:
+            continue
+        jobs.append((f"anny-fit{suffix}.glb", None, body))
+        for clip in clips:
+            jobs.append((f"{clip}{suffix}.glb", clip, body))
+    for fname, clip, body in jobs:
+        target = out / fname
+        if not need(target, args.force):
+            continue
+        if clip is None:
+            cmd = list(blends[0]) + ["--npz", rig, "--out", target]
+        else:
+            fbx = ROOT / "data" / "mixamo" / f"{clip}_noskin.fbx"
+            if not fbx.is_file():
+                say(f"glb {fname}: 缺 {fbx.name}，跳过")
+                continue
+            cmd = [BLENDER, "-b", "--factory-startup", "--python", py("mixamo-retarget.py"), "--",
+                   "--npz", rig, "--fbx", fbx, "--out", target]
+        if body != "std":
+            cmd += ["--uv", uv, "--tex", atlas]
+        run(cmd, f"glb {fname}")
+
+    # 登记，页面靠它找文件
+    people = ROOT / "data" / "anny" / "people.json"
+    reg = {}
+    if people.is_file():
+        try:
+            reg = json.loads(people.read_text(encoding="utf-8"))
+        except Exception:
+            reg = {}
+    reg[name] = {
+        "dir": out.relative_to(ROOT).as_posix(),
+        "clips": clips,
+        "tex": not args.no_tex,
+        "built": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    people.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+    say("登记到 data/anny/people.json")
+    say("完成：" + ", ".join(p.name for p in sorted(out.glob("*.glb"))))
+
+
+if __name__ == "__main__":
+    main()

@@ -1893,3 +1893,55 @@ A3 的口径立住了（脚本 + JSON + GUI 卡 + 校准），当前贴图头判
 - **114** `face-score.json` 的 `face_px` 是 `[x, y, w, h]`，后端直接 `int()` 会抛 `int() argument must be ... not 'list'`；要取 `box[2]` 当脸宽（`ns-gui.py` 的 `box_w()`）。
 - **115** Windows 控制台是 GBK，`json.load(open(path))` 读带中文的 JSON 会 `UnicodeDecodeError`，一律 `io.open(..., encoding='utf-8')`。
 - **116** 8501 端口被旧进程占着时，新起的 `ns-gui.py` 不报错也不接管；改完后端要先按进程名清掉 nerf-scene-demo 的 python，再起。
+
+## 27. A5 新建人物入口：一条命令从数据集到 GLB（2026-12-05 实测）
+
+`scripts/person-build.py` 把原来的七条手工命令串起来：
+
+| 步 | 脚本 | 产物 |
+| --- | --- | --- |
+| 1 | person-mask.py | `data/ns/<名字>/masks/index.json` |
+| 2 | person-keypoints.py | `data/ns/<名字>/keypoints.json` |
+| 3 | person-triangulate.py | `data/ns/<名字>/joints3d.json` |
+| 4 | anny-fit.py | `data/anny/<名字>/fit.json` |
+| 5 | anny-dump-rig.py | `data/anny/<名字>/rig.npz` |
+| 6 | person-face-tex.py | `face-uv.npz` + `face-atlas.png` |
+| 7 | Blender：anny-build-rig.py / mixamo-retarget.py | `anny-fit.glb`、`<clip>.glb`、`<clip>_fit.glb`、`<clip>_fit_tex.glb` |
+
+每步先看产物在不在，在就 `say("已有，跳过")`，所以中途挂了重跑只补缺的；`--force` 全量重跑。
+跑完把 `{dir, clips, tex, built}` 登记到 `data/anny/people.json`，新建页表格读这份。
+
+person2 首次全跑：fit 9.2 s、rig 6.8 s、face 6.3 s，之后 13 个 GLB 每个 3.7–5.5 s（总计约 1.5 分钟）。
+产物都在时再跑一遍是秒回（全部跳过）。
+
+### 坑 117：clip 那步必须走 mixamo-retarget.py
+
+一开始把 clip 也交给 `anny-build-rig.py`，多传了 `--fbx`，Blender 直接：
+
+```
+blender.exe: error: unrecognized arguments: --fbx .../dance_hiphop_noskin.fbx
+```
+
+`anny-build-rig.py` 只吃 `--npz/--out/--uv/--tex`（它建静止骨架）；带动画的 clip 是 `mixamo-retarget.py`。
+
+### 坑 118：日志在浏览器里整片乱码
+
+子进程的 stdout 是 GBK（Windows 控制台默认），后端按 UTF-8 读再塞进 JSON，页面上就是 `����`。
+两处一起改：`person-build.py` 开头 `sys.stdout.reconfigure(encoding="utf-8")`，`subprocess.run` 传
+`ENV = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")`。Blender 那几行的中文也一起好了。
+
+### 坑 119：`/anny/` 路由只认一层文件名
+
+新建产物在 `data/anny/<名字>/*.glb`，原来的路由用 `SAFE_NAME` 整串匹配，带斜杠直接 400（页面上是
+`responded with 400: Bad Request`）。改成按 `/` 切段逐段校验，仍然先 `relative_to(base)` 兜底。
+
+### 坑 120：点「打开」落在「新建」页
+
+`panes.js` 用 localStorage 记住上次停的页签，刚点完「生成」的人一定停在「新建」，于是跳过去还是新建。
+链接固定写 `/char?person=<名字>#clips`，hash 优先于记忆。
+
+### 换人之后哪些页不能看
+
+后端 `/api/char/info` 还是全局一份（person2 的 rig、iou、face-score），所以非 person2 的页面把
+骨架 / 重定向 / 评测三页 `hidden`，体型只留「贴图」。要真按人物切，得让这几个接口吃 `?person=`，
+留给后面。
