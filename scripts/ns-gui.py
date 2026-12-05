@@ -809,6 +809,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         data = path.read_bytes()
         ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if path.suffix.lower() in (".ttf", ".otf", ".woff2"):
+            ctype = {".ttf": "font/ttf", ".otf": "font/otf", ".woff2": "font/woff2"}[path.suffix.lower()]
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -1026,6 +1028,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "char.html")
         if u.path == "/char.js":
             return self.send_file(GUI_DIR / "char.js")
+        if u.path.startswith("/fonts/"):
+            name = unquote(u.path[len("/fonts/"):]).replace("\\", "/")
+            base = (GUI_DIR / "fonts").resolve()
+            if not SAFE_NAME.match(name) or ".." in name:
+                return self.send_error(400)
+            f = (base / name).resolve()
+            try:
+                f.relative_to(base)
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="public, max-age=86400")
+
         if u.path.startswith("/vendor/three/"):
             rel = unquote(u.path[len("/vendor/three/"):]).replace("\\", "/")
             base = (GUI_DIR / "vendor" / "three").resolve()

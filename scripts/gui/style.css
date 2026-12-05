@@ -2965,3 +2965,85 @@ body::-webkit-scrollbar { display: none; }
   .modArrow { transition: none; }
   .modcard:hover .modArrow { transform: none; }
 }
+
+/* ==========================================================
+   视觉十五版 · 开始页字体、字号与共享元素转场（2026-12-05）
+   左栏只留一句话和会打字的名字：标题字换成 SleetMono 等宽，
+   字号由左栏宽度反算（20 个字符最长），窗口怎么缩都不换行也不溢出。
+   跨页跳转走 View Transitions：两张卡各自 morph 到目标页的容器上。
+   ========================================================== */
+
+@font-face {
+  font-family: "SleetMono";
+  src: url("/fonts/SleetMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 1.3 : .7 —— 左栏让出宽度，名字才能真正放大 */
+.homeGrid { grid-template-columns: minmax(0, 1.24fr) minmax(0, .76fr); gap: clamp(28px, 4.5vw, 64px); }
+
+.homeLeft { container-type: inline-size; }
+
+/* 12.6 = 最长词 20 字符 × 每字符 0.63em 的保守估宽；min() 兜住超宽屏 */
+.homeType {
+  font-family: "SleetMono", var(--display);
+  font-size: min(66px, calc(100cqw / 12.6));
+  font-weight: 400;
+  line-height: 1.16;
+  letter-spacing: -.02em;
+}
+
+.homeCaret { width: 3.5px; margin-left: 8px; }
+
+/* 页面标题只给读屏用：视觉上的标题是那行动态名字 */
+.homeSr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 右边两张卡跟着放大：padding 与标题字号都上调一档，和大标题配得上 */
+.modcard { gap: var(--s3); padding: var(--s4) var(--s-3-5); }
+.modTop h2 { font-size: 25px; }
+.modArrow { display: inline-flex; align-items: center; font-size: 17px; }
+
+.homeSub {
+  max-width: 30em;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+/* ---- 共享元素转场 ---- */
+@view-transition { navigation: auto; }
+
+.modcard[href="/char"] { view-transition-name: mod-char; }
+.modcard[href="/ws"] { view-transition-name: mod-scene; }
+.app { view-transition-name: mod-scene; }
+.chrStage { view-transition-name: mod-char; }
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-out);
+}
+
+/* 卡片长大的那一段走弹簧曲线，比整页淡入稍慢一点，才看得出是同一个东西 */
+::view-transition-group(mod-char),
+::view-transition-group(mod-scene) {
+  animation-duration: 460ms;
+  animation-timing-function: var(--ease-spring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+}
+

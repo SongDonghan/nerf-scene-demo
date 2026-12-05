@@ -1638,3 +1638,21 @@ Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-ret
 - **76** 中文副标题别用 `ch` 量宽：`ch` 是数字 `0` 的宽度，中文单字更窄，`max-width:40ch` 实测只到 ~320px 就开始换行，看着像故意挤成一坨。用 `em`（`32em`）。
 - **77** 入口卡标签写成 `骨架 · 动作 · 表情` 会被 sloplint 判 4 条 F63（middle-dot meta string），改成顿号 `骨架、动作、表情` 即可。中文排版里 `·` 只留给 byline 一处。
 - **78** 开始页三行如果各自写宽度/居中，左边缘会错开几像素。统一用同一个 `width` 表达式 + `margin:0 auto`，一次改全都对齐。
+
+## 19. 开始页字体、字号与跨页共享元素转场（2026-12-05 实测）
+
+### 19.1 改了什么
+
+- 标题字换成 SleetMono（用户提供，`C:\Users\SongDonghan\Downloads\SleetMono\SleetMono-Regular.ttf`，21,096 B，OFL 系许可），随仓库放在 `scripts/gui/fonts/`，`@font-face` 写在 style.css 末尾。
+- 左栏从此只留「会打字的名字 + 一句说明」，去掉页头小字标签与卡片下的标签串；`.homeSr` 视觉隐藏的 h1 留给读屏。
+- 字号改成由左栏宽度反算：`.homeLeft{container-type:inline-size}`，`.homeType{font-size:min(66px, calc(100cqw / 12.6))}`。1256×774 下算出 54.86px，最长词实宽 668px、栏宽 691px；窗口缩到哪一档都保持同一比例，不会换行也不会溢出。
+- 打字节奏改成「慢进快出」：104 → 62ms 二次缓出 + ±9ms 抖动；停 1.5–1.9s + 18ms/字符；删回 38 → 26ms；删空停 480ms。
+- 跨文档 View Transitions：`@view-transition{navigation:auto}` + 具名 morph（人物卡↔`.chrStage`、场景卡↔`.app`）。根淡入淡出 300ms，morph 460ms `--ease-spring`，`prefers-reduced-motion` 下全关。
+
+### 19.2 坑（编号接第 18 节）
+
+- **79** 新增字体文件同样要过 `ns-gui.py` 的白名单：`/fonts/` 前缀的目录路由照 `/vendor/three/` 那个写法（`SAFE_NAME` 校验 + `relative_to` 防穿越）。少了这条，`@font-face` 会静默 404，页面照样能开但字是回退字体。
+- **80** `.ttf` 在这台机的 Python 3.10 `mimetypes` 里猜不出类型，`send_file` 会回 `application/octet-stream`。Chromium 仍能加载，但属于「靠浏览器宽容」；已在 `send_file` 里给 `.ttf/.otf/.woff2` 显式补 `font/*`。
+- **81** 等宽字体才能用「宽度 ÷ 字符数」反算字号。比例字（Inter Tight）每个字母宽窄不同，最长词只能靠实测，换一个词就溢出。
+- **82** 跨文档转场的 `::view-transition-*` 样式来自**目标页**的 CSS。想放慢看效果，override 必须写进 `style.css`；写在跳转前的页面 `<style>` 里对这次转场完全无效（实测 6s override 写错地方，抓到的帧已经是终态）。
+- **83** 用 `ego_script` 里 `page.evaluate(click)` + `setTimeout` 抓转场中间帧会失败（`ok:false`，导航销毁了 JS 上下文）。改成 `ego_click` 触发导航、再用两次工具调用之间的时间差截图；或者把动画时长临时调到 6s，留给下一轮调用。

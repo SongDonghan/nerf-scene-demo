@@ -214,8 +214,17 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - 两条路线都**必须能回到开始页**：`/ws` 顶栏右侧 `.homeBack`（「← 开始页」），`/char` 页头同样是「← 开始页」指向 `/`。开始页不是一次性 splash，用户随时可以回。
 - 开始页按「左侧文案 + 右侧两张卡」两栏；`.homeTop` / `.homeGrid` / `.homeFoot` 三行用同一个 `width:min(1120px,100% - 2*clamp(24px,5vw,72px))` + `margin:0 auto`，**左边缘才会对齐在一条线上**（实测都在 x=68）。
 - `.home-body{padding:0}` 不能省：`body` 在 `style.css:108` 有 `padding:24px`，不覆盖会让 `min-height:100dvh` 溢出 48px（坑 65）。
-- 打字机动效只在 `home.js` 一处（`.homeType`）：逐字母打出 42–74ms、整词停 1.25–1.85s、逐字母删回 22–34ms、删空停 320ms 换词；光标 `.homeCaret` 跟在最后一个字母后面，打字时加 `.is-typing` 停闪。`font-size:clamp(30px,3.7vw,50px)` + `white-space:nowrap` + `min-height:1.24em`，换词时行高不跳。
+- 标题字是 **SleetMono**（`/fonts/SleetMono-Regular.ttf`，21 KB，随仓库走，`@font-face` 在 style.css 末尾）。等宽字体宽度可预测，字号就能用容器宽度反算：`.homeLeft{container-type:inline-size}` + `.homeType{font-size:min(66px, calc(100cqw / 12.6))}`，12.6 = 最长词 20 字符 × 每字符约 0.63em 的保守估宽。窗口怎么缩都不换行、不溢出（1256 宽下实测 54.9px，词宽 668 / 栏宽 691）。
+- 打字机动效只在 `home.js` 一处：逐字母打出 104 → 62ms（二次缓出，起手略犹豫、越打越顺，另加 ±9ms 抖动）、整词停 1.5–1.9s + 每字符 18ms、逐字母删回 38 → 26ms、删空停 480ms 换词。光标 `.homeCaret` 跟在最后一个字母后面，打字时加 `.is-typing` 停闪；`white-space:nowrap` + `min-height:1.24em`，换词时行高与右栏都不跳。
 - `prefers-reduced-motion: reduce` 下只显示第一个词、光标 `hidden`，不做逐字母动画。
-- 右侧卡片只用现成的卡片材质与按钮级反馈（`translateY(-2px) scale(1.012)`，按下 `.985`），不另做一套动效。
+- 右侧卡片只用现成的卡片材质与按钮级反馈（`translateY(-2px) scale(1.012)`，按下 `.985`），不另做一套动效。卡里只有一个大标题加一枚 SVG 箭头（不能写成 `→` 文本，会被 sloplint F63 判「箭头粘在标签上」）。
+- 排版只留三样东西：大写化后的技术名、一句说明、两张卡。页头的小字标签、卡片下的标签串都去掉了；页面标题用 `.homeSr` 视觉隐藏，留给读屏。
+
+### 12.1 共享元素转场
+
+- 全局 `@view-transition { navigation: auto }`（style.css 末尾），三页共用同一份样式，跨文档转场自动生效。
+- 具名 morph：`.modcard[href="/char"]` 与目标页 `.chrStage` 共用 `view-transition-name: mod-char`；`.modcard[href="/ws"]` 与工作台 `.app` 共用 `mod-scene`。点卡进页时是那张卡长大成目标容器，回来时反向缩回。
+- 时长：根节点淡入淡出 300ms `--ease-out`，卡片 morph 460ms `--ease-spring`（比淡入慢一点才看得出是同一个东西）。`prefers-reduced-motion: reduce` 下全部 `animation: none`。
+- 转场伪元素的动画样式由**目标页**的 CSS 决定：调试时想放慢，必须把 override 写进 style.css，写在旧页面的 `<style>` 里对跨文档转场无效（坑 82）。
 - 副标题宽度用 `max-width:32em`，**不要用 `ch`**：中文单字比 `0` 窄，`40ch` 实测只到 ~320px 就提前换行（坑 66）。
 - 底部状态行复用 `/api/state`：数据集条数、GPU 名 + 显存占用、就绪 / 训练中；15s 轮询，失败显示「未连接」。它只是状态，不放「现在能干什么」这类说明。

@@ -1,8 +1,9 @@
 /* 开始页：左边一个循环的打字机，底下一条从 /api/state 来的状态。
-   右侧两张卡不进 JS——它们就是链接，走路由 CSS 的按钮动效管。 */
+   节奏是「慢进快出」：起手略犹豫，越打越顺；停够了再从尾部收回去。
+   右侧两张卡不进 JS——它们就是链接，动效由 CSS 与视图转场负责。 */
 (function () {
   var REDUCE = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var WORDS = ["3D Gaussian Splatting", "TripoSR", "gsplat", "Anny", "Mixamo", "marching cubes"];
+  var WORDS = ["3D Gaussian Splatting", "TripoSR", "Gsplat", "Anny", "Mixamo", "Marching Cubes"];
 
   var elWord = document.getElementById("typeWord");
   var elCaret = document.getElementById("typeCaret");
@@ -10,45 +11,56 @@
   var elGpu = document.getElementById("gpuText");
   var elState = document.getElementById("homeState");
 
-  /* ---- 打字机：逐字母出、整词停、从尾部逐字母删，删空换下一个词 ---- */
   function rand(a, b) { return a + Math.random() * (b - a); }
   function blinkOff() { if (elCaret) elCaret.classList.add("is-typing"); }
   function blinkOn() { if (elCaret) elCaret.classList.remove("is-typing"); }
 
+  /* 打字：t 从 0 到 1，延迟从 104ms 收到 62ms（二次缓出），再加 ±9ms 的呼吸 */
+  function typeDelay(t) {
+    var ease = t * t;
+    return (104 - 42 * ease) + rand(-9, 9);
+  }
+
+  /* 删除：从头到尾微微加速，收尾不拖沓 */
+  function eraseDelay(t) {
+    return (38 - 12 * t) + rand(-4, 4);
+  }
+
   function runTyper() {
     if (!elWord) return;
-    var idx = 0;
+    var idx = 1;
     var text = "";
+    var word = WORDS[0];
+    elWord.textContent = "";
 
     function tickType() {
-      var word = WORDS[idx];
       blinkOff();
       text = word.slice(0, text.length + 1);
       elWord.textContent = text;
-      if (text.length < word.length) {
-        setTimeout(tickType, rand(42, 74));
+      var n = word.length;
+      if (text.length < n) {
+        setTimeout(tickType, typeDelay(text.length / n));
       } else {
         blinkOn();
-        setTimeout(tickErase, rand(1250, 1850));
+        setTimeout(tickErase, rand(1500, 1900) + n * 18);
       }
     }
 
     function tickErase() {
-      var word = WORDS[idx];
       blinkOff();
       text = text.slice(0, -1);
       elWord.textContent = text;
       if (text.length > 0) {
-        setTimeout(tickErase, rand(22, 34));
+        setTimeout(tickErase, eraseDelay(1 - text.length / word.length));
       } else {
-        idx = (idx + 1) % WORDS.length;
         blinkOn();
-        setTimeout(tickType, 320);
+        word = WORDS[idx];
+        idx = (idx + 1) % WORDS.length;
+        setTimeout(tickType, 480);
       }
     }
 
-    elWord.textContent = "";
-    setTimeout(tickType, 420);
+    setTimeout(tickType, 520);
   }
 
   if (REDUCE) {
@@ -74,9 +86,7 @@
     fetch("/api/state", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(paint)
-      .catch(function () {
-        if (elState) elState.textContent = "未连接";
-      });
+      .catch(function () { if (elState) elState.textContent = "未连接"; });
   }
 
   poll();
