@@ -1817,6 +1817,44 @@ M2（「像本人」）原来的验收是段长相对误差 5.2%，但段长对�
 - **104** 壳的开关不能写成 `if args.thickness`：不传 `--thickness` 时它是空串，默认厚度就漏戴壳，全量跑出来和上一版数字一模一样。改成先算出 `thickness` 再置 `args.apply_shell = any(v > 0 ...)`。
 - **105** Windows 上 `json.load(open(...))` 默认 GBK，读带中文的 `iou-person2.json` 直接 `UnicodeDecodeError`；一律 `io.open(..., encoding='utf-8')`。
 - **106** 120 帧里 76 帧 mask 触画面边缘，而 `align_to_mask` 按 mask bbox 高度归一 → 触边帧系统性错标度。脚本把帧名记进 `truncated`，指标拆成「全帧均值」与「干净帧均值」，GUI 把触边帧的柱子和缩略图压暗。
+## 25. A2 脸部贴图：照片 → 头部 UV → 带贴图的 GLB（2026-12-05 实测）
+
+第 22–24 节把体型和姿态解出来了，但所有 GLB 都是灰模：`rig-fit.npz` 只有骨架/顶点/权重，没有 UV，`anny-build-rig.py` 是用 `mesh.from_pydata` 现建的面。这一节把头部的照片纹理补上。
+
+### 25.1 `scripts/person-face-tex.py` 做什么
+
+1. **取一帧**（默认 `0001.jpg`，正脸）：17 个 COCO 关键点反投影成 3D 关节，`pose_mesh` 摆网格，`align_to_mask` 对齐剪影；贴图要贴皮肤，默认不套壳。
+2. **投影出像素**：`proj_matrix` + `project` 把每个顶点打到该帧照片上，得到采样坐标。
+3. **判头部顶点**：主导骨组前缀在 `('head','eye.','jaw','ear')` 内，且法线与视线点积 `> 0.15`（背面不投）。13718 个顶点选中 2301 个；连脖子算进去是 2376，而照片里脖子落在羽绒服衣领上，投过去会在胸口贴出一块深色。
+4. **打图集**：照片 ×1.35 提亮、按 mask 把背景换成肤色，缩到 768 宽（高 1368），左侧留 48 px 纯肤色条。非头部顶点 UV 全指向 (0.0294, 0.5)，一张图既贴脸又给身体上色，不用第二套材质。
+5. **落盘**：`data/anny/face-uv.npz`（uv / head / faces / vertices / scale）、`data/anny/face-atlas.png`、`data/anny/face-preview.glb`（静止姿势，单独核验用）。
+
+`--tex-width` 调图集宽度，`--frame` 换帧。
+
+### 25.2 接进 Blender 导出链
+
+`scripts/anny-build-rig.py` 与 `scripts/mixamo-retarget.py` 各加 `apply_uv_texture(body, uv_npz, tex_png)` 与 `--uv` / `--tex`，材质用 Principled BSDF ← ShaderNodeTexImage（Roughness 0.85、Metallic 0）：
+
+```
+"/c/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python scripts/mixamo-retarget.py -- --npz data/anny/rig-fit.npz --fbx data/mixamo/dance_hiphop_noskin.fbx --out data/anny/dance_hiphop_fit_tex.glb --uv data/anny/face-uv.npz --tex data/anny/face-atlas.png
+```
+
+产物：`anny-fit-tex.glb`、`dance_hiphop_fit_tex.glb`、`walk_fit_tex.glb`、`idle_fight_fit_tex.glb`，各 5.0–5.3 MB。
+
+### 25.3 坑（编号接第 24 节）
+
+- **107** trimesh 导出 glTF 时 `baseColorFactor` 默认 102 灰，贴图整体被压暗。必须显式 `PBRMaterial(baseColorTexture=..., metallicFactor=0.0, roughnessFactor=0.85, baseColorFactor=[255,255,255,255])`。
+- **108** 几何体没带 `NORMAL` 时 three 按无光照渲成黑块。导出前 `tm.vertex_normals = trimesh.Trimesh(verts, faces).vertex_normals`。
+- **109** Blender 的 UV 层按 **loop**（面角）索引，npz 的 uv 按 **顶点** 索引；直接 `layer.data[i].uv = uv[i]` 会让每个面角随机取样，满身斑点。必须 `for loop in mesh.loops: layer.data[loop.index].uv = (uv[loop.vertex_index,0], uv[loop.vertex_index,1])`。
+- **110** glTF/trimesh 的 v 轴与图像 y 轴反向，要写 `1 - y/h`；写成 `y/h` 会把脸贴到大腿上。
+- **111** 网格在 COLMAP 任意单位、任意朝向里。用「髋中点 → 头中点」求 up、`rot_between(up,[0,1,0])` 掰正，再乘 `joints3d['scale']`（0.22434168）变米制，最后抬脚底到 y=0。**顺序必须是 `(vpa @ R.T @ Ry.T) * scale`**，把 `Ry.T` 和 `R.T` 换位会把人放倒。
+- **112** 人脸朝的方向是相机光轴的反面：`yaw = pi - atan2(fwd[0], fwd[2])`，其中 `fwd = -c2w[:3,2]`。
+- **113** 贴图模型在 GUI 里满身细密点阵，看着像 UV 错，其实是自遮挡阴影：8 万个分裂顶点 + `receiveShadow = true`，PCF 软阴影在皮肤上撒点；关灯后仍在（`shadowMap` 还开着）。模型只投影不收影即可（见 `docs/GUI.md` §17.1）。
+
+### 25.4 验收口径
+
+- 单独核验走 `scripts/gui/face-view.html`：`python -m http.server 8502 --bind 127.0.0.1 --directory .` 后开 `http://127.0.0.1:8502/scripts/gui/face-view.html?file=/data/anny/face-preview.glb`，页面暴露 `window.__render()` / `window.__focus('head')` / `window.__png()`。ego 直接截 WebGL 会 CDP 超时，用 `__png()` 拿 dataURL 再落盘。
+- GUI 里的验收点是「三大动作 × 贴图体型都能加载、身上没有点阵、正脸能看到眼镜与五官」。
 
 
 

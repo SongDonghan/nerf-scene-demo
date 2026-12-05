@@ -17,7 +17,32 @@ def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--npz", default="data/anny/rig-rest.npz")
     ap.add_argument("--out", default="data/anny/anny-rest.glb")
+    ap.add_argument("--uv", default="", help="face-uv.npz：逐顶点 UV（与 npz 顶点同序）")
+    ap.add_argument("--tex", default="", help="贴图 png（face-atlas.png）")
     return ap.parse_args(argv)
+
+
+def apply_uv_texture(body, uv_npz, tex_png):
+    """把逐顶点 UV 写进网格并挂一张贴图：导出 GLB 后才有脸。"""
+    data = np.load(uv_npz, allow_pickle=True)
+    uv = data["uv"].astype(np.float64)
+    mesh = body.data
+    layer = mesh.uv_layers.new(name="UVMap")
+    # uv 是按顶点存的，UV 层是按 loop（面角）存的，必须过一层 vertex_index
+    for loop in mesh.loops:
+        layer.data[loop.index].uv = (float(uv[loop.vertex_index, 0]), float(uv[loop.vertex_index, 1]))
+    mat = bpy.data.materials.new("AnnySkin")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.abspath(tex_png))
+    tex.interpolation = "Linear"
+    nt.links.new(bsdf.inputs["Base Color"], tex.outputs["Color"])
+    bsdf.inputs["Roughness"].default_value = 0.85
+    bsdf.inputs["Metallic"].default_value = 0.0
+    mesh.materials.append(mat)
+    print("UV_LAYER", len(uv), "TEXTURE", tex_png)
 
 
 def build(npz_path):
@@ -85,6 +110,8 @@ def build(npz_path):
 def main():
     args = parse_args()
     arm_obj, body, labels, unweighted, verts = build(args.npz)
+    if args.uv and args.tex:
+        apply_uv_texture(body, args.uv, args.tex)
     print("BONES", len(labels), "VERTS", len(verts), "UNWEIGHTED", unweighted)
     print("ARMATURE_HEIGHT", round(float(verts[:, 2].max() - verts[:, 2].min()), 4))
     out = os.path.abspath(args.out)

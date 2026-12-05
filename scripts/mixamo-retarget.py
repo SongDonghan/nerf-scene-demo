@@ -75,6 +75,8 @@ def parse_args():
     ap.add_argument("--no-fingers", action="store_true")
     ap.add_argument("--render", default="", help="渲染前缀，例如 .tmp/gif/anny-baked")
     ap.add_argument("--joints", action="store_true", help="打印两副骨架的关节位置对照")
+    ap.add_argument("--uv", default="", help="face-uv.npz：逐顶点 UV")
+    ap.add_argument("--tex", default="", help="贴图 png")
     ap.add_argument("--mode", default="hybrid", choices=["hybrid", "aim", "absolute", "delta"],
                     help="aim=只对齐骨头指向（A-pose 与 T-pose 混用最稳，默认）；"
                          "absolute=直接对齐世界朝向（两副骨架骨骼轴向一致时才准）；"
@@ -177,6 +179,26 @@ def build_anny(npz_path):
     return arm_obj, body, labels, parents
 
 
+def apply_uv_texture(body, uv_npz, tex_png):
+    """逐顶点 UV + 贴图，重定向导出的 GLB 才有脸。"""
+    data = np.load(uv_npz, allow_pickle=True)
+    uv = data["uv"].astype(np.float64)
+    layer = body.data.uv_layers.new(name="UVMap")
+    # uv 按顶点存、UV 层按 loop 存，必须过 vertex_index
+    for loop in body.data.loops:
+        layer.data[loop.index].uv = (float(uv[loop.vertex_index, 0]), float(uv[loop.vertex_index, 1]))
+    mat = bpy.data.materials.new("AnnySkin")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.abspath(tex_png))
+    nt.links.new(bsdf.inputs["Base Color"], tex.outputs["Color"])
+    bsdf.inputs["Roughness"].default_value = 0.85
+    bsdf.inputs["Metallic"].default_value = 0.0
+    body.data.materials.append(mat)
+
+
 def main():
     args = parse_args()
     if not args.no_fingers:
@@ -188,6 +210,8 @@ def main():
     scene.render.fps_base = 1.0
 
     arm_obj, body, labels, parents = build_anny(args.npz)
+    if args.uv and args.tex:
+        apply_uv_texture(body, args.uv, args.tex)
 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.fbx(filepath=args.fbx)

@@ -370,5 +370,22 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - **壳的厚度是扫出来的，不是拍的**：躯干 20 / 手臂 40 / 腿 20 / 头 50 mm。8 帧干净样本上不套壳 0.7341、套壳 0.7798；躯干再厚会掉（`align` 按 mask 高度归一，壳一厚整体被等比压瘦，躯干反而填不满）。
 - **不传 `--thickness` 时走 `DEFAULT_THICKNESS`**，靠 `args.apply_shell` 判断戴不戴壳；只有 `--no-thickness` 是零厚度。曾经把判断写成 `if args.thickness`，结果默认值那次跑出来壳没生效、数字和上一版一模一样。
 - **柱状图的纵向映射**是 `IOU_LO=0.55` / `IOU_HI=0.86`（早先 0.40/0.90 时所有柱子挤在顶部、看不出差异），`is-hi` / `is-mid` / `is-lo` 的分档阈值仍是 0.78 / 0.62。
+## 17. 体型第三版：贴图（照片贴脸）
+
+- 动作页体型胶囊从两格变三格：`标准` / `本人` / `贴图`（`data-body="std|fit|tex"`）。`char.js` 的 `urlFor` 按体型拼后缀：`std` 空、`fit` → `_fit`、`tex` → `_fit_tex`；缓存键仍带 `@` + 体型，来回切不重复下载。
+- 贴图版顶栏 meta 追加「· 照片贴脸」，骨架页的「按本人量测」块不变。
+- `/anny/` 前缀路由早就在 `ns-gui.py` 里放行，新增 GLB 不用改后端。
+- 文件对照：`/anny/dance_hiphop_fit_tex.glb`、`walk_fit_tex.glb`、`idle_fight_fit_tex.glb`（各 5 MB 上下；`data/` 在 .gitignore 里，克隆后要自己跑一遍导出）。
+
+### 17.1 渲染上必须改的一处
+
+贴图模型身上会出现一片细密点阵。**不是贴图错，是自遮挡阴影**：模型 8 万个分裂顶点，`o.receiveShadow = true` 让身体吃自己的深度图，PCF 软阴影就在皮肤上撒点子；把灯关掉（`key.castShadow=false`）点子仍在，因为 `shadowMap.enabled` 与 `receiveShadow` 都还开着。
+
+修法：模型只投影、不收影 —— `o.castShadow = true` 但 `o.receiveShadow = false`，地面 `floor` 照旧收影；另补 `key.shadow.bias = -0.0006` / `normalBias = 0.02` 兜底。改完 `tex6.png`、`tex7-walk.png` 两帧都干净。
+
+### 17.2 已知局限
+
+- 只有**正面头部**有照片，后脑、脖颈、身体全是图集左侧那条 48 px 肤色条；转到背面是光头皮 + 肤色，不是头发。
+- 头顶有一圈照片投影接缝（头部顶点按「法线朝相机」筛出来，筛选边界与照片边缘不重合）。
 
 

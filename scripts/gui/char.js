@@ -47,6 +47,9 @@ const key = new THREE.DirectionalLight(0xfff3e0, 2.4);
 key.position.set(2.4, 3.6, 2.2);
 key.castShadow = true;
 key.shadow.mapSize.set(1024, 1024);
+// 贴图模型有 8 万个分裂顶点，默认偏置会在身上撒一片 shadow acne 点子
+key.shadow.bias = -0.0006;
+key.shadow.normalBias = 0.02;
 key.shadow.camera.near = 0.5;
 key.shadow.camera.far = 12;
 key.shadow.camera.left = -1.6;
@@ -118,14 +121,15 @@ function playClip(name) {
 // 体型两版：标准（Anny 默认胖瘦）与本人（fit-person2.json 解出来的 phenotype）。
 // 文件名规则 *_fit.glb，两条都带着同一套 104 骨，切过去动作不中断。
 function urlFor(name) {
-  return "/anny/" + name + (body === "fit" ? "_fit" : "") + ".glb";
+  const suffix = body === "fit" ? "_fit" : body === "tex" ? "_fit_tex" : "";
+  return "/anny/" + name + suffix + ".glb";
 }
 
 async function load(name) {
   const info = CLIPS[name];
   playClip(name);
   elMeta.textContent = "加载中…";
-  const key = name + (body === "fit" ? "@fit" : "@std");
+  const key = name + "@" + body;
   if (!cache.has(key)) {
     const loader = new GLTFLoader();
     const gltf = await loader.loadAsync(urlFor(name));
@@ -146,7 +150,8 @@ async function load(name) {
   model.traverse((o) => {
     if (o.isMesh || o.isSkinnedMesh) {
       o.castShadow = true;
-      o.receiveShadow = true;
+      // 身体不吃自己的影子：8 万个分裂顶点会让深度图自遮挡，在皮肤上撒一片点子
+      o.receiveShadow = false;
       o.frustumCulled = false;
     }
   });
@@ -160,7 +165,7 @@ async function load(name) {
   const elHead = document.getElementById("chrHeadMeta");
   if (elHead) {
     elHead.textContent = "Anny 骨架 · " + (boneCount ? boneCount + " 骨" : "104 骨") +
-      (body === "fit" ? " · 按本人量测" : "") + " · 30 fps";
+      (body === "fit" ? " · 按本人量测" : body === "tex" ? " · 按本人量测 · 照片贴脸" : "") + " · 30 fps";
   }
 
   skeletonHelper = new THREE.SkeletonHelper(model);

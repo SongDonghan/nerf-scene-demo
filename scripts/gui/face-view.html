@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>face preview</title>
+<style>html,body{margin:0;height:100%;background:#111318}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"/scripts/gui/vendor/three/three.module.js","three/addons/":"/scripts/gui/vendor/three/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111318);
+const cam = new THREE.PerspectiveCamera(32, innerWidth/innerHeight, 0.01, 100);
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.6); key.position.set(0.6, 1.2, 2.4); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 1.2); fill.position.set(-1.2, 0.4, 1.0); scene.add(fill);
+window.__render = (px=0, py=0.95, pz=2.9, tx=0, ty=0.95) => {
+  cam.position.set(px, py, pz); cam.lookAt(tx, ty, 0);
+  renderer.render(scene, cam);
+};
+const FILE = new URLSearchParams(location.search).get("file") || "/data/anny/face-preview.glb";
+new GLTFLoader().load(FILE, g => {
+  const m = g.scene;
+  const box = new THREE.Box3().setFromObject(m);
+  const c = box.getCenter(new THREE.Vector3());
+  const h = box.max.y - box.min.y;
+  m.position.set(-c.x, -box.min.y, -c.z);
+  scene.add(m);
+  window.__model = m; window.__scene = scene; window.__cam = cam;
+  window.__h = h;
+  window.__render(0, h*0.62, h*1.75, 0, h*0.62);
+  window.__ready = true;
+});
+window.__png = () => document.querySelector("canvas").toDataURL("image/png");
+window.__focus = (which) => {
+  const h = window.__h;
+  if (which === "head") window.__render(h*0.28, h*0.93, h*0.85, 0, h*0.93);
+  else window.__render(0, h*0.62, h*1.75, 0, h*0.62);
+  return 1;
+};
+</script>
