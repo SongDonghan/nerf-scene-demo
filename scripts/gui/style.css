@@ -2768,3 +2768,200 @@ body::-webkit-scrollbar { display: none; }
 }
 
 
+
+/* ==========================================================
+   视觉十四版 · 开始页（2026-12-05）
+   两种技术路线的入口：左边一个循环打字的名字，右边两张卡。
+   卡片不自造动效——沿用 .btn 那一套抬升 / 按下，行为一致。
+   ========================================================== */
+
+.home-body { padding: 0; }
+
+.home {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: clamp(28px, 5vh, 60px) 0;
+}
+
+/* 三行共用一条 1120 的容器线：品牌、主网格、底部状态左边缘必须对齐 */
+.homeTop,
+.homeGrid,
+.homeFoot {
+  width: min(1120px, 100% - 2 * clamp(24px, 5vw, 72px));
+  margin: 0 auto;
+}
+
+.homeGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr);
+  gap: clamp(32px, 6vw, 88px);
+  flex: 1 1 auto;
+  align-content: center;
+  align-items: center;
+}
+
+.homeLeft { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+
+.homeBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+}
+.homeBrand svg { width: 19px; height: 19px; color: var(--accent); }
+
+.homeHero { display: flex; flex-direction: column; gap: var(--s3); }
+
+.homeLead {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .02em;
+  color: var(--faint);
+}
+
+/* 打字行：留足一行高、不换行——词在变，行高和左栏宽度都不变 */
+.homeType {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  min-height: 1.24em;
+  font-family: var(--display);
+  font-size: clamp(30px, 3.7vw, 50px);
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -.035em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.homeCaret {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 3px;
+  height: 1.02em;
+  margin-left: 7px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: homeCaret 1.06s steps(1, end) infinite;
+}
+.homeCaret.is-typing { animation: none; }
+
+@keyframes homeCaret {
+  0%, 55% { opacity: 1; }
+  56%, 100% { opacity: 0; }
+}
+
+.homeSub {
+  margin: 0;
+  max-width: 32em;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+/* ---- 右侧两张卡 ---- */
+.homeRight { display: grid; gap: var(--s3); }
+
+.modcard {
+  display: grid;
+  gap: var(--s-2-5);
+  padding: var(--s-3-5) var(--s4);
+  border-radius: var(--r-card);
+  background: var(--card-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--card-shadow), inset 0 1px 0 var(--glass-highlight);
+  color: var(--ink);
+  text-decoration: none;
+  will-change: transform;
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.modcard:hover { transform: translateY(-2px) scale(1.012); box-shadow: var(--lg-shadow-lift); }
+.modcard:active { transform: scale(.985); transition-duration: var(--dur-press); }
+
+.modTop { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+.modTop h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+.modArrow {
+  color: var(--faint);
+  font-size: 15px;
+  transition: transform var(--dur-base) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.modcard:hover .modArrow { transform: translateX(4px); color: var(--ink); }
+
+.modTags {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---- 底部状态条 ---- */
+.homeFoot {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  font-size: 12px;
+  color: var(--faint);
+}
+.homeGpu { color: var(--muted); font-variant-numeric: tabular-nums; }
+.homeState { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.homeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--green) 18%, transparent);
+}
+
+/* ---- 工作台里回开始页的那一枚小链接 ---- */
+.homeBack {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  margin-right: 2px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 12px;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.homeBack:hover { color: var(--ink); background: var(--veil-60); }
+
+@media (max-width: 900px) {
+  .homeGrid { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
+  .homeLeft { gap: var(--s5); }
+  .homeType { font-size: clamp(26px, 7vw, 38px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .homeCaret { display: none; }
+  .modcard,
+  .modcard:hover,
+  .modcard:active { transform: none; transition: none; }
+  .modArrow { transition: none; }
+  .modcard:hover .modArrow { transform: none; }
+}

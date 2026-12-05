@@ -1607,3 +1607,34 @@ Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-ret
   审计脚本要先排除 `input/option/select/textarea` 再判断是否离线令牌。
 
 
+
+## 18. 开始页与两条路线入口（2026-12-05 实测）
+
+### 18.1 为什么拆路由
+
+原来 `/` 直接是四分区工作台，`/char` 是挂在旁边的调试页，人物这条线等于没有入口。现在按技术路线拆成三个入口，**每个模块内部都有回开始页的链接**：
+
+| URL | 文件 | 内容 |
+|---|---|---|
+| `/` | `scripts/gui/home.html` + `home.js` | 开始页：左文案（打字机）、右「人物 / 场景」两张卡、底部状态行 |
+| `/ws`（`/index.html` 同源） | `scripts/gui/index.html` | 场景工作台（新建 / 运行 / 漫游 / 评测） |
+| `/char` | `scripts/gui/char.html` | 人物动作预览（three.js 播 GLB） |
+
+改 `ns-gui.py` 的 `do_GET`：`if u.path == "/"` 出 home.html、`if u.path == "/home.js"` 出脚本、`if u.path in ("/ws","/index.html")` 出 index.html。`/index.html` 别名要留着，旧书签和历史文档里都是它。
+
+### 18.2 版面
+
+- `.home` 是 `min-height:100dvh` 的 flex 列（`justify-content:space-between`），三行（`.homeTop` / `.homeGrid` / `.homeFoot`）共用一条容器宽度 `min(1120px,100% - 2*clamp(24px,5vw,72px))`，左边缘实测量都在 x=68。
+- 右栏是 `.modcard` 两张（`a` 元素，指到 `/char` 与 `/ws`），材质沿用卡片玻璃 + 1px 环，hover `translateY(-2px) scale(1.012)`、按下 `.985`，不另造一套动效。
+- 底部 `.homeFoot` 读 `/api/state`：数据集条数、GPU 名 + 已用/总量、就绪 / 训练中；15s 轮询，失败显示「未连接」。
+
+### 18.3 打字机动效（`home.js`）
+
+逐字母打出（42–74ms，带随机抖动）→ 整词停 1.25–1.85s → 从尾部逐字母删回（22–34ms）→ 删空停 320ms → 下一个词。光标是紧跟最后一个字母的 `i.homeCaret`（3px 宽、`--accent`、`steps(1,end)` 闪），不是绝对定位在行尾，否则行宽会随词长跳。行容器 `white-space:nowrap` + `min-height:1.24em`，换词时右侧卡片不会左右跳。`prefers-reduced-motion: reduce` 下只显示第一个词、光标 `hidden`。
+
+### 18.4 坑（编号接第 17 节）
+
+- **75** 满屏页会莫名多出 48px 滚动条：`body` 在 `style.css:108` 有 `padding:24px`，`min-height:100dvh` 是相对视口算的，两者相加就超。开始页必须 `.home-body{padding:0}`。实测未覆盖时 `scrollHeight=822 > clientHeight=774`。
+- **76** 中文副标题别用 `ch` 量宽：`ch` 是数字 `0` 的宽度，中文单字更窄，`max-width:40ch` 实测只到 ~320px 就开始换行，看着像故意挤成一坨。用 `em`（`32em`）。
+- **77** 入口卡标签写成 `骨架 · 动作 · 表情` 会被 sloplint 判 4 条 F63（middle-dot meta string），改成顿号 `骨架、动作、表情` 即可。中文排版里 `·` 只留给 byline 一处。
+- **78** 开始页三行如果各自写宽度/居中，左边缘会错开几像素。统一用同一个 `width` 表达式 + `margin:0 auto`，一次改全都对齐。

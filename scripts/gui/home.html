@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>nerf-scene-demo</title>
+<meta name="description" content="本地 3D 重建工作台：选择人物或场景两条路线。" />
+<link rel="stylesheet" href="/style.css?v=90" />
+</head>
+<body class="home-body">
+<div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+
+<div class="home">
+    <div class="homeTop">
+      <a class="homeBrand" href="/" aria-label="nerf-scene-demo 开始页">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.5 7v10L12 21.4 3.5 17V7z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span>nerf-scene-demo</span>
+      </a>
+    </div>
+  <main class="homeGrid" id="top">
+
+    <section class="homeLeft" aria-label="技术栈">
+
+      <div class="homeHero">
+        <h1 class="homeLead">这套工作台靠这些撑着</h1>
+        <p class="homeType" aria-hidden="true"><span class="homeWord" id="typeWord">3D Gaussian Splatting</span><i class="homeCaret" id="typeCaret"></i></p>
+        <p class="homeSub">单图 / 少图重建、几何评测、人物骨架与动作，都在这台机器上跑。</p>
+      </div>
+    </section>
+
+    <section class="homeRight" aria-label="两条路线">
+
+      <a class="modcard" href="/char">
+        <span class="modTop"><h2>人物</h2><span class="modArrow" aria-hidden="true">→</span></span>
+        <span class="modTags">骨架、动作、表情</span>
+      </a>
+
+      <a class="modcard" href="/ws">
+        <span class="modTop"><h2>场景</h2><span class="modArrow" aria-hidden="true">→</span></span>
+        <span class="modTags">重建、漫游、评测</span>
+      </a>
+
+    </section>
+
+  </main>
+
+  <footer class="homeFoot">
+    <span class="chip"><em class="num" id="dsCount">--</em> 数据集</span>
+    <span class="homeGpu" id="gpuText">GPU --</span>
+    <span class="homeState"><i class="homeDot" aria-hidden="true"></i><span id="homeState">就绪</span></span>
+  </footer>
+</div>
+
+<script src="/home.js?v=1"></script>
+</body>
+</html>

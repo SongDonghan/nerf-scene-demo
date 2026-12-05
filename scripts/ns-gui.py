@@ -982,7 +982,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
-        if u.path in ("/", "/index.html"):
+        if u.path == "/":
+            # 开始页：人物 / 场景两条路线的入口，每次回来都能重新选
+            return self.send_file(GUI_DIR / "home.html")
+        if u.path == "/home.js":
+            return self.send_file(GUI_DIR / "home.js")
+        if u.path in ("/ws", "/index.html"):
+            # 工作台本体（js 里拼出来的路径都用 /index.html 的相对形式，别删这个别名）
             return self.send_file(GUI_DIR / "index.html")
         if u.path == "/style.css":
             return self.send_file(GUI_DIR / "style.css")

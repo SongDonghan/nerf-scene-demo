@@ -27,6 +27,8 @@
 | `app.js` | 训练状态轮询、预览、日志、评测渲染、`enhanceSelect`、`openFFInRoam` | 分区切换（panes.js 的活） |
 | `source.js` | 新建三段（已有数据集 / 单图 / 少图）的 HTML 与逻辑，懒挂载 | 全局工具函数 |
 | `splat-view.js` `pointcloud.js` | WebGL2 高斯查看器 / WebGL1 点云查看器 | DOM 布局 |
+| `home.html` `home.js` | 开始页（`/`）：左侧打字机文案、右侧「人物 / 场景」两张入口卡、底部状态行。动效只在左半边 | 工作台的分区逻辑（那是 panes.js） |
+| `char.html` | 人物动作预览页（`/char`）：three.js + GLTFLoader + AnimationMixer | 主工作台的布局 |
 | `pc.html` `splat.html` `pick.html` `ff.html` | 独立页（点云、高斯、旧入口兼容） | 共用的样式（一律引 style.css） |
 
 加载顺序固定：`panes.js` → `dock.js` → `glass.js` → `app.js` → `source.js`（后两者依赖前面的 DOM 与全局钩子）。
@@ -193,3 +195,27 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 | 回弹把 hover 放大顶掉 | 用内联 `style.transform` 写回弹 | 62 |
 | 量 `:active` 缩放永远读到 1 | 按钮处于 disabled，伪类不生效 | 63 |
 | 两段之间空 32px | 上一段 `margin-bottom` 与下一段 `margin-top` 叠加 | 64 |
+| 满屏页总多出 48px 滚动 | `body` 的 `padding:24px` 与 `min-height:100dvh` 相加 | 65 |
+| 中文副标题提前换行 | 用 `ch` 量中文宽度 | 66 |
+| 入口卡标签被 lint 判 F63 | 用 `·` 连排标签，改成顿号 | 67 |
+
+---
+
+## 12. 开始页（`/` 与 `/ws` 两条入口）
+
+路由分工（都在 `ns-gui.py` 的 `do_GET` 白名单里）：
+
+| URL | 文件 | 说明 |
+|---|---|---|
+| `/` | `home.html` | 开始页：选「人物」还是「场景」 |
+| `/ws`（`/index.html` 同源） | `index.html` | 场景工作台（原四分区） |
+| `/char` | `char.html` | 人物动作预览 |
+
+- 两条路线都**必须能回到开始页**：`/ws` 顶栏右侧 `.homeBack`（「← 开始页」），`/char` 页头同样是「← 开始页」指向 `/`。开始页不是一次性 splash，用户随时可以回。
+- 开始页按「左侧文案 + 右侧两张卡」两栏；`.homeTop` / `.homeGrid` / `.homeFoot` 三行用同一个 `width:min(1120px,100% - 2*clamp(24px,5vw,72px))` + `margin:0 auto`，**左边缘才会对齐在一条线上**（实测都在 x=68）。
+- `.home-body{padding:0}` 不能省：`body` 在 `style.css:108` 有 `padding:24px`，不覆盖会让 `min-height:100dvh` 溢出 48px（坑 65）。
+- 打字机动效只在 `home.js` 一处（`.homeType`）：逐字母打出 42–74ms、整词停 1.25–1.85s、逐字母删回 22–34ms、删空停 320ms 换词；光标 `.homeCaret` 跟在最后一个字母后面，打字时加 `.is-typing` 停闪。`font-size:clamp(30px,3.7vw,50px)` + `white-space:nowrap` + `min-height:1.24em`，换词时行高不跳。
+- `prefers-reduced-motion: reduce` 下只显示第一个词、光标 `hidden`，不做逐字母动画。
+- 右侧卡片只用现成的卡片材质与按钮级反馈（`translateY(-2px) scale(1.012)`，按下 `.985`），不另做一套动效。
+- 副标题宽度用 `max-width:32em`，**不要用 `ch`**：中文单字比 `0` 窄，`40ch` 实测只到 ~320px 就提前换行（坑 66）。
+- 底部状态行复用 `/api/state`：数据集条数、GPU 名 + 显存占用、就绪 / 训练中；15s 轮询，失败显示「未连接」。它只是状态，不放「现在能干什么」这类说明。
