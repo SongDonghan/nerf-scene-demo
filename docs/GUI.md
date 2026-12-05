@@ -2,7 +2,7 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`style.css?v=94`、`app.js?v=66`、`source.js?v=12`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=6`、`char-info.js?v=1`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`style.css?v=96`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=7`、`char-info.js?v=1`。改任何前端文件都要同步升版号，见 §3。
 > 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
@@ -25,7 +25,7 @@
 | `dock.js` | 三处停靠栏（导航 / 数据来源 / 评测分组）共用的玻璃底 + 胶囊 + 悬停放大 | 任何页面业务 |
 | `glass.js` | 卡片光标光斑、边框提亮、≤3.2° 倾斜 | 与业务状态耦合的东西 |
 | `app.js` | 训练状态轮询、预览、日志、评测渲染、`enhanceSelect`、`openFFInRoam` | 分区切换（panes.js 的活） |
-| `source.js` | 新建三段（已有数据集 / 单图 / 少图）的 HTML 与逻辑，懒挂载 | 全局工具函数 |
+| `source.js` | 新建三段（数据集 / 单图 / 少图）的 HTML 与逻辑，懒挂载；单图与少图的可调参数也在这里 | 全局工具函数 |
 | `splat-view.js` `pointcloud.js` | WebGL2 高斯查看器 / WebGL1 点云查看器 | DOM 布局 |
 | `home.html` `home.js` | 开始页（`/`）：左侧打字机文案、右侧「人物 / 场景」两张入口卡、底部状态行。动效只在左半边 | 工作台的分区逻辑（那是 panes.js） |
 | `char.html` | 人物工作台（`/char`）：与 `index.html` **同一套外壳**，三个页签「动作 / 骨架 / 重定向」；见 §13 | 场景模块的页签内容 |
@@ -201,6 +201,7 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 | 中文副标题提前换行 | 用 `ch` 量中文宽度 | 66 |
 | 入口卡标签被 lint 判 F63 | 用 `·` 连排标签，改成顿号 | 67 |
 | 新字体静默回退成系统字体 | 字体没拷进 `scripts/gui/fonts/`、或 `/fonts/` 路由没放行 | 79 / 84 |
+| 竖排字段里的下拉高得离谱 | 横排的 `flex: 1 1 240px` 在 column 字段里 basis 变成了高度 | 90 |
 | 打字换词时下方内容上下跳 | 两行文案的 `min-height` 仍按一行算 | 85 |
 | 人物页签把场景页签的选中态顶掉 | 两个页面共用了同一个 localStorage 键 | 86 |
 | 人物页和场景页长得不一样 | 人物页自己另写了一套外壳/页签样式 | 87 |
@@ -269,7 +270,54 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - **骨架**：5 个统计格（骨/顶点/三角面/影响/尺寸）+ A-pose 说明 + 104 骨网格，内容长，页面正常滚动。
 - **重定向**：一张动作表（源文件、时长、关键帧、GLB 大小）+ 三行流程说明（读静止矩阵 → 求旋转增量 → 写回导出）。内容少，pane 用 `justify-content:center` 垂直居中，否则卡片孤零零悬在顶部（坑 89）。
 
+动作页签里有两处控件值得单说：
+
+- **「舞蹈 / 走路 / 待机」不是三个按钮，是第二组分段胶囊**：`.chrClips.seg.dock` + 三个 `button.tab[data-clip]`。选中态用 `is-on` + `aria-selected`（不是 `.solid`），dock.js 的 MutationObserver 盯着这两个属性，胶囊才会滑过去。
+- 工具行里的「暂停 / 隐藏 / 显示」是**只要回弹、不要放大**的按钮：加 `.quiet`（`--btn-grow: 1`），悬停尺寸不动，按下仍有 `--press` 与松手 `--bounce`（坑 61 那套）。
+
 ### 13.4 文案
 
 - 不要在页面上写「已修复」「已验证」这类结论；数字都来自 `/api/char/info` 的实测返回值。
 - 表里的动作名用中文（舞蹈 / 走路 / 待机），文件名用 `.rtFile` 等宽显示。
+
+---
+
+## 14. 新建页的可调参数（单图 / 少图）
+
+三个分段现在都按「能改的都摆出来」做，参数直接进请求体，后端再拼成命令行；不传就退回脚本默认值。
+
+### 14.1 数据集（原「已有数据集」）
+
+沿用 `#fModel`、`#fIters`、`#fRes`、`#fPrev`、`#fAll`、`#fLive` —— 这些本来就有，只是分段名从「已有数据集」缩短成「数据集」。
+
+### 14.2 单图（`source.js` 的 `SINGLE_HTML` / `mountSingle`）
+
+| 控件 | 请求字段 | 传给 `ff-init.py` | 默认 |
+|---|---|---|---|
+| 分辨率 | `resolution` | `--resolution` | 192（256 更细、更吃显存） |
+| 高斯数 | `points` | `--points` | 200000 |
+| 前景占比 | `fg_ratio` | `--fg-ratio` | 0.85 |
+| 阈值 | `threshold` | `--threshold` | 25 |
+| 分块 | `chunk` | `--chunk` | 8192 |
+| 种子 | `seed` | `--seed` | 0 |
+| 环绕视角 | `views` | `ff-views.py --views` | 24（8–64） |
+| 微调步数 | `iters` | `splatfacto --iters` | 1500 |
+| 不抠背景 | `no_bg` | `--no-remove-bg` | 关 |
+
+后端 `ff_start(image_name, data_b64, opts)` 逐项校验，参数不是数字就返回「参数不合法」，不会起进程。`ff_refine` 另外收 `views`（钳在 8–64）。
+
+### 14.3 少图（`FEW_HTML` / `mountFew`）
+
+| 控件 | 请求字段 | 说明 | 默认 |
+|---|---|---|---|
+| 迭代 | `iters` | splatfacto 总步数 | 3000 |
+| 预览步长 | `preview_every` | 每多少步存一次预览（`--steps-per-save`） | 500 |
+| 分辨率 | `res_scale` | 训练图像下采样比例 | 1.0 |
+
+没传 `preview_every` 时后端仍按「迭代的三分之一、最少 200」兜底，老调用方式不变。
+
+### 14.4 排版
+
+- 参数在 `.srcOpts` 里：`grid-template-columns: repeat(auto-fit, minmax(104px, 1fr))`，字段名在上、控件在下，一屏放 8 个字段不换行。
+- **竖排字段里的自绘下拉必须显式给 `height: 38px` 和 `flex: 0 0 auto`**：`.srcRow .sel{flex:1 1 240px}` 是给横排写的，在 column 字段里那个 240 会变成高度，字段一下被撑到 264px（坑 90）。
+- 新增的 select 是懒挂载出来的，要自己调一次 `window.enhanceSelect(sel)`，否则会掉回原生灰列表（坑 57）。

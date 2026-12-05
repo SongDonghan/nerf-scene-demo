@@ -693,8 +693,13 @@ def ff_job_state() -> dict:
     return res
 
 
-def ff_start(image_name: str, data_b64: str) -> dict:
-    """把上传的图落盘，拉起 scripts/ff-init.py（子进程按创建时间建目录）。"""
+def ff_start(image_name: str, data_b64: str, opts: dict | None = None) -> dict:
+    """把上传的图落盘，拉起 scripts/ff-init.py（子进程按创建时间建目录）。
+
+    opts 是前端「单图」分段暴露的那几个旋钮：分辨率、高斯数、前景占比、阈值、分块、种子、
+    不抠背景。没传就退回 ff-init.py 自己的默认值，老调用方式不受影响。
+    """
+    opts = opts or {}
     global FFJOB
     with FF_LOCK:
         proc = FFJOB.get("proc")
@@ -714,6 +719,23 @@ def ff_start(image_name: str, data_b64: str) -> dict:
         img.write_bytes(raw)
         log = d / "ff.log"
         cmd = [FF_PY, ROOT / "scripts" / "ff-init.py", "--image", img, "--out", d]
+        try:
+            if opts.get("resolution"):
+                cmd += ["--resolution", str(int(opts["resolution"]))]
+            if opts.get("points"):
+                cmd += ["--points", str(int(opts["points"]))]
+            if opts.get("fg_ratio"):
+                cmd += ["--fg-ratio", str(float(opts["fg_ratio"]))]
+            if opts.get("threshold"):
+                cmd += ["--threshold", str(float(opts["threshold"]))]
+            if opts.get("chunk"):
+                cmd += ["--chunk", str(int(opts["chunk"]))]
+            if opts.get("seed"):
+                cmd += ["--seed", str(int(opts["seed"]))]
+        except Exception:
+            return {"error": "参数不合法：分辨率/高斯数/分块/种子要整数，前景占比与阈值要小数"}
+        if opts.get("no_bg"):
+            cmd.append("--no-remove-bg")
         p = ff_spawn(cmd, log)
         FFJOB = {"id": set_name, "proc": p, "image": img.name, "at": time.time()}
         return {"ok": True, "set": set_name}
@@ -1308,7 +1330,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/ff_refine":
             return self.send_json(self.ff_refine(body))
         if u.path == "/api/ff_start":
-            return self.send_json(ff_start(str(body.get("name") or ""), str(body.get("data") or "")))
+            return self.send_json(ff_start(str(body.get("name") or ""),
+                                            str(body.get("data") or ""), body))
         if u.path == "/api/pick_start":
             return self.send_json(self.pick_start(body))
         if u.path == "/api/viewer_stop":
@@ -1339,11 +1362,21 @@ class Handler(BaseHTTPRequestHandler):
         sub, err = pick_subset(data, picks, name)
         if err:
             return {"error": err}
-        prev = max(200, int(round(iters / 3.0)))
+        # 预览步长与分辨率都由前端传；没传就还按原来的「迭代的三分之一」走
+        try:
+            prev = int(body.get("preview_every") or 0)
+        except Exception:
+            prev = 0
+        if prev <= 0:
+            prev = max(200, int(round(iters / 3.0)))
+        try:
+            res_scale = float(body.get("res_scale") or 1.0)
+        except Exception:
+            res_scale = 1.0
         res = self.do_start({
             "dataset": sub, "model": "splatfacto", "iters": iters,
             "exp": "splatfacto-" + name, "all_frames": len(picks) <= 3,
-            "preview_every": prev, "live": True,
+            "preview_every": prev, "res_scale": res_scale, "live": True,
         })
         if res.get("error"):
             return res
@@ -1366,9 +1399,13 @@ class Handler(BaseHTTPRequestHandler):
             iters = int(body.get("iters") or 1500)
         except Exception:
             return {"error": "迭代数不合法"}
+        try:
+            views = max(8, min(64, int(body.get("views") or 24)))
+        except Exception:
+            views = 24
         out = ROOT / "data" / "ff" / raw
         cmd = [PY, ROOT / "scripts" / "ff-views.py", "--set", raw,
-               "--out", str(out), "--views", "24", "--size", "256"]
+               "--out", str(out), "--views", str(views), "--size", "256"]
         try:
             proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
                                   errors="replace", timeout=600, env=tool_env())

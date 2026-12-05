@@ -1799,6 +1799,42 @@ body::-webkit-scrollbar { display: none; }
 
 .src input[type="number"] { width: 160px; font-variant-numeric: tabular-nums; }
 
+/* 单图 / 少图的可调参数：字段名在上、控件在下，一列 104px 起，放不下自动换行。
+   写在 .srcRow 之后，display:grid 才能盖掉 .srcRow 的 flex */
+.srcOpts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 10px 12px;
+  align-items: end;
+  margin-top: 12px;
+}
+.srcOpts .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.srcOpts .field > label { font-size: 12px; color: var(--muted); }
+.srcOpts .srcNum,
+.srcOpts .sel,
+.srcOpts .selbtn { width: 100%; }
+.srcOpts .srcChk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+/* 少图页脚一行放三个字段 + 按钮：select 收窄到 132px，别把按钮挤到第二行 */
+.srcFoot .srcSel { width: 132px; }
+
+/* .srcRow .sel 的 flex: 1 1 240px 是给横排写的；字段是竖排（label 在上），
+   那个 240 的 basis 会变成高度，字段被撑到 264px。竖排里必须收回成固定高 */
+.srcFoot .field .sel,
+.srcOpts .field .sel {
+  flex: 0 0 auto;
+  height: 38px;
+  min-width: 0;
+}
+.srcFoot .field .sel { flex: 0 0 auto; width: 132px; height: 38px; }
+.srcOpts .field .sel { width: 100%; }
+
 .src select:focus-visible,
 .src input:focus-visible,
 .drop:focus-visible,
@@ -2356,6 +2392,10 @@ body::-webkit-scrollbar { display: none; }
 @media (hover: hover) {
   .btn:hover:not(:disabled) { --grow: var(--btn-grow); }
 }
+
+/* 只要回弹、不要放大的按钮（动作页的「暂停 / 隐藏 / 显示」）：
+   把 --btn-grow 收成 1，悬停尺寸不变；按下仍有 --press 与 --bounce 的那一下回弹 */
+.btn.quiet { --btn-grow: 1; }
 
 /* 旧规则里有 .btn:hover{translateY(-1px) scale(1.025)} 和 .btn:active{scale(.965)}，
    特异性比 .btn 高，会盖掉上面的 --grow/--press；这里用同样的特异性把它们收回来 */
@@ -3111,7 +3151,10 @@ body::-webkit-scrollbar { display: none; }
   align-items: flex-end;
 }
 
-.chrClips { display: flex; gap: 8px; flex-wrap: wrap; }
+/* 动作切换复用新建页的分段胶囊：.seg 自带的上外边距在工具行里会把胶囊顶下去 */
+.chrClips { display: inline-flex; flex-wrap: wrap; }
+.chrBar .seg { margin: 0; }
+.chrBar .seg .tab { height: 30px; padding: 0 15px; font-size: 12.5px; }
 
 .chrField { display: flex; flex-direction: column; gap: var(--s1); }
 .chrField > label { font-size: 12px; color: var(--faint); }

@@ -66,6 +66,27 @@
     '    <div class="srcPrev" hidden></div>',
     '    <input class="srcFile" type="file" accept="image/*" hidden>',
     '  </div>',
+    // 前馈的全部可调项都摆出来：分辨率/高斯数是画质与显存的旋钮，阈值与前景占比管轮廓，
+    // 微调步数与环绕视角决定「再微调 3DGS」那一轮；分块与种子留给显存吃紧和复现
+    '  <div class="srcRow srcOpts">',
+    '    <div class="field"><label for="fFfRes">分辨率</label>',
+    '      <select id="fFfRes" class="srcSel"><option value="192" selected>192</option><option value="256">256</option></select></div>',
+    '    <div class="field"><label for="fFfPoints">高斯数</label>',
+    '      <select id="fFfPoints" class="srcSel"><option value="100000">10 万</option><option value="200000" selected>20 万</option><option value="400000">40 万</option></select></div>',
+    '    <div class="field"><label for="fFfFg">前景占比</label>',
+    '      <input id="fFfFg" class="srcNum" type="number" value="0.85" min="0.3" max="1" step="0.05"></div>',
+    '    <div class="field"><label for="fFfThr">阈值</label>',
+    '      <input id="fFfThr" class="srcNum" type="number" value="25" min="1" step="1"></div>',
+    '    <div class="field"><label for="fFfChunk">分块</label>',
+    '      <input id="fFfChunk" class="srcNum" type="number" value="8192" min="512" step="512"></div>',
+    '    <div class="field"><label for="fFfSeed">种子</label>',
+    '      <input id="fFfSeed" class="srcNum" type="number" value="0" min="0" step="1"></div>',
+    '    <div class="field"><label for="fFfViews">环绕视角</label>',
+    '      <input id="fFfViews" class="srcNum" type="number" value="24" min="8" max="64" step="4"></div>',
+    '    <div class="field"><label for="fFfRefineIters">微调步数</label>',
+    '      <input id="fFfRefineIters" class="srcNum" type="number" value="1500" min="200" step="100"></div>',
+    '    <label class="check srcChk"><input id="fFfNobg" type="checkbox"><span>不抠背景</span></label>',
+    '  </div>',
     '  <div class="srcRow">',
     '    <button class="btn solid srcGo" type="button" disabled>生成 3D</button>',
     '    <span class="srcStatus">还没有选图</span>',
@@ -93,6 +114,17 @@
     var elLog = box.querySelector(".srcLog");
     var elRuns = box.querySelector(".srcRuns");
     var elRunsHint = box.querySelector(".srcHistHint");
+    var fRes = box.querySelector("#fFfRes");
+    var fPoints = box.querySelector("#fFfPoints");
+    var fFg = box.querySelector("#fFfFg");
+    var fThr = box.querySelector("#fFfThr");
+    var fChunk = box.querySelector("#fFfChunk");
+    var fSeed = box.querySelector("#fFfSeed");
+    var fViews = box.querySelector("#fFfViews");
+    var fRefineIters = box.querySelector("#fFfRefineIters");
+    var fNobg = box.querySelector("#fFfNobg");
+    // 分段懒挂载出来的 select 不在启动时那次批量增强里，要自己包一层自绘面板
+    [fRes, fPoints].forEach(function (s) { if (window.enhanceSelect) { window.enhanceSelect(s); } });
     var picked = null;
     var busy = false;
     var timer = 0;
@@ -112,7 +144,9 @@
       if (!setName || elRefine.disabled) { return; }
       elRefine.disabled = true;
       elRefine.textContent = "正在转数据集…";
-      postJSON(CSS.ffRefine, { set: setName, iters: 1500 }).then(function (d) {
+      var refineIters = Math.max(200, Number(fRefineIters.value) || 1500);
+      var views = Math.max(8, Math.min(64, Number(fViews.value) || 24));
+      postJSON(CSS.ffRefine, { set: setName, iters: refineIters, views: views }).then(function (d) {
         if (d.error) {
           elRefine.disabled = false;
           elRefine.textContent = "再微调 3DGS";
@@ -120,7 +154,7 @@
           return;
         }
         elRefine.textContent = "已开始微调";
-        status("前馈点云当初始点，微调 splatfacto（1500 步）；训完在「运行」页签看进度与漫游。");
+        status("前馈点云当初始点，微调 splatfacto（" + refineIters + " 步 / " + views + " 视角）；训完在「运行」页签看进度与漫游。");
         if (opts.onDone) { opts.onDone("run", ""); }
       }).catch(function () {
         elRefine.disabled = false;
@@ -263,7 +297,17 @@
       busy = true;
       elGo.disabled = true;
       status("正在启动…");
-      postJSON(CSS.ffStart, picked).then(function (d) {
+      postJSON(CSS.ffStart, {
+        name: picked.name,
+        data: picked.data,
+        resolution: Number(fRes.value) || 192,
+        points: Number(fPoints.value) || 200000,
+        fg_ratio: Number(fFg.value) || 0.85,
+        threshold: Number(fThr.value) || 25,
+        chunk: Number(fChunk.value) || 8192,
+        seed: Number(fSeed.value) || 0,
+        no_bg: !!fNobg.checked
+      }).then(function (d) {
         if (d.error) {
           busy = false;
           elGo.disabled = false;
@@ -306,6 +350,12 @@
     '  <div class="srcRow srcFoot">',
     '    <div class="field srcIter"><label for="fFewIters">迭代</label>',
     '      <input id="fFewIters" class="srcNum" type="number" value="3000" min="500" step="500"></div>',
+    // 预览步长 = 每多少步存一次预览/点云（nerfstudio 的 --steps-per-save），
+    // 分辨率 = 训练时图像下采样比例，两者都是起训前就该定下来的参数
+    '    <div class="field srcIter"><label for="fFewPrev">预览步长</label>',
+    '      <select id="fFewPrev" class="srcSel"><option value="200">200</option><option value="500" selected>500</option><option value="1000">1000</option><option value="2000">2000</option></select></div>',
+    '    <div class="field srcIter"><label for="fFewRes">分辨率</label>',
+    '      <select id="fFewRes" class="srcSel"><option value="0.5">0.5</option><option value="1" selected>1.0</option></select></div>',
     '    <button class="btn solid srcGo" type="button" disabled>开始训练</button>',
     '    <span class="srcHint srcStatus">先选数据集</span>',
     '  </div>',
@@ -334,7 +384,10 @@
     var elStatus = box.querySelector(".srcStatus");
     var elLog = box.querySelector(".srcLog");
     var elDone = box.querySelector(".srcDone");
-    var elIters = box.querySelector(".srcNum");
+    var elIters = box.querySelector("#fFewIters");
+    var elPrevEvery = box.querySelector("#fFewPrev");
+    var elRes = box.querySelector("#fFewRes");
+    [elPrevEvery, elRes].forEach(function (s) { if (window.enhanceSelect) { window.enhanceSelect(s); } });
     var btnGo = box.querySelector(".srcGo");
     var btnClear = box.querySelector(".srcClear");
 
@@ -547,7 +600,9 @@
       postJSON(CSS.pickStart, {
         dataset: elDs.value,
         picks: picked.slice(),
-        iters: Number(elIters.value || 3000)
+        iters: Number(elIters.value || 3000),
+        preview_every: Number(elPrevEvery.value || 500),
+        res_scale: Number(elRes.value || 1)
       }).then(function (j) {
         if (j.error) {
           running = false;

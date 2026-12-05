@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=94">
+<link rel="stylesheet" href="/style.css?v=96">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -51,10 +51,10 @@
             <div class="chrHud"><span class="chip" id="chrClipName">舞蹈</span><span class="chip" id="chrMeta">--</span></div>
           </div>
           <div class="chrBar">
-            <div class="chrClips" id="chrClips" role="group" aria-label="动作">
-              <button class="btn solid" type="button" data-clip="dance_hiphop" aria-pressed="true">舞蹈</button>
-              <button class="btn" type="button" data-clip="walk" aria-pressed="false">走路</button>
-              <button class="btn" type="button" data-clip="idle_fight" aria-pressed="false">待机</button>
+            <div class="chrClips seg dock" id="chrClips" role="tablist" aria-label="动作">
+              <button class="tab is-on" type="button" data-clip="dance_hiphop" role="tab" aria-selected="true">舞蹈</button>
+              <button class="tab" type="button" data-clip="walk" role="tab" aria-selected="false">走路</button>
+              <button class="tab" type="button" data-clip="idle_fight" role="tab" aria-selected="false">待机</button>
             </div>
             <div class="chrField">
               <label for="chrSpeed">速度</label>
@@ -62,15 +62,15 @@
             </div>
             <div class="chrField">
               <label for="chrPlay">播放</label>
-              <button class="btn solid" type="button" id="chrPlay" aria-pressed="true">暂停</button>
+              <button class="btn solid quiet" type="button" id="chrPlay" aria-pressed="true">暂停</button>
             </div>
             <div class="chrField">
               <label for="chrGrid">地面网格</label>
-              <button class="btn" type="button" id="chrGrid" aria-pressed="true">隐藏</button>
+              <button class="btn quiet" type="button" id="chrGrid" aria-pressed="true">隐藏</button>
             </div>
             <div class="chrField">
               <label for="chrSkel">骨架</label>
-              <button class="btn" type="button" id="chrSkel" aria-pressed="false">显示</button>
+              <button class="btn quiet" type="button" id="chrSkel" aria-pressed="false">显示</button>
             </div>
           </div>
         </div>
@@ -123,6 +123,6 @@
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
 <script src="/char-info.js?v=1"></script>
-<script type="module" src="/char.js?v=6"></script>
+<script type="module" src="/char.js?v=7"></script>
 </body>
 </html>

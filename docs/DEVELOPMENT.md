@@ -1683,3 +1683,25 @@ Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-ret
 - **87** 页签集合不要再写死数组。加一个页签要同时改 NAMES、HTML、CSS 三处，漏一处就是「点了没反应」。`collect()` 按 `[data-ptab]` 枚举之后，HTML 里加一个 `<a data-ptab>` 就自动生效。
 - **88** GLB 的动画时长不用回 Blender 读：GLB 是 `12 字节头 + JSON chunk + BIN chunk`，JSON 里 `animations[0].samplers[0].input` 指向一个 accessor，它的 `max[0]` 就是时长（秒）、`count` 是关键帧数（示例：dance 4.50 s / 135 keys）。注意 JSON chunk 长度按 4 字节对齐，尾部有空格填充，`json.loads` 前要 `strip()`。
 - **89** 内容少的页签（重定向只有一张表）如果照常 `flex-start` 排，卡片会孤零零贴在顶部、下面一大片空的极光背景，看起来像没加载完。要么补一块内容（三行流程说明），要么 `.pane.is-on{justify-content:center}`。
+
+## 21. 新建页参数外露、动作页分段胶囊（2026-12-05 实测）
+
+### 21.1 改了什么
+
+- 新建页的分段从「已有数据集 / 单图 / 少图」改成「数据集 / 单图 / 少图」。
+- **单图**把 `ff-init.py` 的全部旋钮摆上界面：分辨率、高斯数、前景占比、阈值、分块、种子、不抠背景；「再微调 3DGS」那一路再把环绕视角与微调步数收进来。`ff_start()` 增加可选 `opts` 参数，逐项拼进命令行，数字不合法直接返回「参数不合法」而不起进程；`ff_refine()` 收 `views`（钳 8–64）。
+- **少图**页脚从「迭代 + 开始训练」变成「迭代 + 预览步长 + 分辨率 + 开始训练」；`pick_start()` 收 `preview_every` 与 `res_scale` 并转给 `do_start()`，没传时仍按「迭代的三分之一、最少 200」兜底。
+- **动作页**的「舞蹈 / 走路 / 待机」从三个 `.btn` 换成 `.seg.dock` 分段胶囊（与新建页同一份 dock.js 胶囊逻辑）；char.js 的选中态从 `.solid` 改成 `is-on` + `aria-selected`，胶囊才会跟着走。
+- 「暂停 / 隐藏 / 显示」加 `.quiet`：`--btn-grow: 1`，悬停不再放大，按下仍有 `.94` 与松手回弹。
+
+### 21.2 实测
+
+- 少图页脚：迭代 / 预览步长 / 分辨率 / 开始训练 / 状态同一行，卡片高 618，`.main` 无纵向溢出。
+- 单图参数行：8 个字段 + 一个勾选框一行铺满（104px 起），`192 / 20 万 / 0.85 / 25 / 8192 / 0 / 24 / 1500`。
+- 动作页：`.chrClips` 185×42，胶囊 `--pill-w: 57px`；悬停某项 `--dock-s: 1.08`；`#chrPlay` 悬停 `--grow: 1`、transform 恒等（不放大）。
+- sloplint（index / char 各配 style.css）0 FAIL；`node --check source.js char.js`、`py_compile ns-gui.py` 通过；`ff-init.py --help` 确认 8 个参数名都在。
+
+### 21.3 坑（编号接第 20 节）
+
+- **90** `flex: 1 1 240px` 写在「横排下拉」上是对的，搬到**竖排字段**（`flex-direction: column`）里就变成「高度至少 240」，加上 label 后字段被撑到 264px、整行错位、卡片溢出 76px。竖排字段里的自绘下拉必须 `flex: 0 0 auto; width: 132px; height: 38px` 三件套写全。
+- **91** 分段里新加的 `<select>` 是懒挂载出来的，`app.js` 启动时那次 `enhanceSelect` 扫不到，必须挂载时自己调一次，否则会在深色玻璃底上露出原生灰列表（坑 57 的同款）。

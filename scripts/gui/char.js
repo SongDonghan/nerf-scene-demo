@@ -104,10 +104,12 @@ function setMeta() {
 function playClip(name) {
   current = name;
   elClipName.textContent = CLIPS[name].label;
+  // 动作切换是分段页签（.seg.dock）：选中态用 is-on + aria-selected，
+  // dock.js 的 MutationObserver 盯着这两个属性，胶囊会跟着滑过去
   for (const b of elClips.querySelectorAll("[data-clip]")) {
     const on = b.dataset.clip === name;
-    b.classList.toggle("solid", on);
-    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-selected", String(on));
   }
 }
 
