@@ -89,6 +89,7 @@ def main():
     ap.add_argument("--size", default="512x640")
     ap.add_argument("--zoom", type=float, default=1.0)
     ap.add_argument("--bg", type=float, default=0.0)
+    ap.add_argument("--flat", action="store_true", help="不贴图，只用肤色 + 假法线，用来看几何")
     args = ap.parse_args()
 
     w, h = [int(x) for x in args.size.lower().split("x")]
@@ -125,6 +126,8 @@ def main():
     depth = v[:, 1]
 
     img, zbuf = rasterize(v2, depth, uv, faces, w, h, atlas)
+    if args.flat:
+        img[:] = np.array([158.0, 173.0, 198.0])
     mask = (zbuf < 1e8).astype(np.float64)
     out = shade(img, zbuf, mask)
     out[mask == 0] = args.bg * 255
