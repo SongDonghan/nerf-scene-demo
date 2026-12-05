@@ -899,6 +899,34 @@ def char_eval() -> dict:
             }
         except Exception as exc:
             out["face_error"] = str(exc)
+    bf = base / "body-person2.json"
+    if bf.is_file():
+        try:
+            b = json.loads(bf.read_text(encoding="utf-8"))
+            out["body"] = {
+                "file": bf.name,
+                "frames": int(b.get("frames") or 0),
+                "chosen": b.get("chosen") or {},
+                "girth": {k: round(float(v), 4) for k, v in (b.get("girth_m") or {}).items()},
+                "band": b.get("girth_band") or {},
+                "sens": b.get("sensitivity") or {},
+                "prev": b.get("prev") or {},
+                "note": b.get("note") or "",
+            }
+        except Exception as exc:
+            out["body_error"] = str(exc)
+    alt = base / "body-person2-w035.json"
+    if alt.is_file() and out.get("body"):
+        try:
+            a = json.loads(alt.read_text(encoding="utf-8"))
+            out["body"]["alt"] = {
+                "weight": (a.get("chosen") or {}).get("weight"),
+                "iou": (a.get("chosen") or {}).get("iou"),
+                "thickness_m": (a.get("chosen") or {}).get("thickness_m") or {},
+                "girth": {k: round(float(v), 4) for k, v in (a.get("girth_m") or {}).items()},
+            }
+        except Exception as exc:
+            out["body"]["alt_error"] = str(exc)
     return out
 
 

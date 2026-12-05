@@ -452,3 +452,22 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 
 - 数据集有十几行，`#pane-new .rtWrap` 给了 `max-height: 320px` 自己滚，日志钉在下面，不用先滚完整张表才看得见进度。
 - 日志框 `.newLog` 高 260 px、`white-space: pre-wrap`、`word-break: break-all`（Blender 的路径很长），跑的时候自动滚到底。
+
+
+## 20. 评测页「围度」：一列锁体重、一列放开解
+
+同一张卡片（`scripts/gui/char-info.js` 的 `paintBody`）读 `data/anny/body-person2.json` 与
+`data/anny/body-person2-w035.json`，三格数字 + 七行围度：
+
+| 格 | 读什么 |
+| --- | --- |
+| 剪影 IoU | `0.7738 / 0.8389`，左边锁体重、右边放开解 |
+| 体型 muscle / weight | 锁定时用的 phenotype（本例 0.25 / 0.35） |
+| 衣服厚度 | 锁定后浮出来的壳：躯干 30 / 臂 45 / 腿 60 / 头 45 mm |
+
+表格两列并列：**剥掉衣服 · 锁体重**（主结论）和 **放开解**（反面教材），第三列是差。
+放开解那列是「把羽绒服算进身体」的体型——胸 97.2、腰 99.9 cm，比本人粗一圈；
+两列之间的差（腰 +24 cm）就是这套剪影定不了的部分，卡片底下写明了要定死只需量一次体重或腰围。
+
+读的时候记住一件事：**这不是误差，是解不唯一**。厚度和体型在剪影里互相替代，
+所以别指望靠调参把两列调到一样。

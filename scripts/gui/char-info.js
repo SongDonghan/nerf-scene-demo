@@ -30,6 +30,9 @@
   var elIouGridBody = document.getElementById("iouGridBody");
   var elIouGridFrames = document.getElementById("iouGridFrames");
   var elIouGirthNote = document.getElementById("iouGirthNote");
+var elBodyFigs = document.getElementById("bodyFigs");
+var elBodyGridBody = document.getElementById("bodyGridBody");
+var elBodyNote = document.getElementById("bodyNote");
 var elFaceFigs = document.getElementById("faceFigs");
 var elFaceNote = document.getElementById("faceNote");
 var elFaceFill = document.getElementById("faceFill");
@@ -335,6 +338,82 @@ var elFaceMark = document.getElementById("faceMark");
     }
   }
 
+  // 围度：body-person2.json 是「把衣服厚度也当参数解」之后的结果。
+  // 旧口径那一列是同一具模型在旧参数（壳写死 20/40/20/50、weight 顶到 1.0）下的围长，
+  // 两个都画出来，差多少一眼能看出来。
+  var GIRTH_ROWS = [
+    ["chest", "胸"], ["waist", "腰"], ["hip", "臀"], ["neck", "颈"],
+    ["upperarm", "上臂"], ["thigh", "大腿"], ["shin", "小腿"],
+  ];
+
+  function cm(v) { return v == null ? "--" : (Number(v) * 100).toFixed(1); }
+
+  // 区间上下界几乎一样时就别写成 "97.2–97.2"，那不是区间、是单点。
+  function cmRange(r) {
+    if (!r) return null;
+    var a = Number(r[0]), b = Number(r[1]);
+    if (Math.abs(b - a) < 0.005) return cm(a);
+    return cm(a) + "–" + cm(b);
+  }
+
+  // 围度这块讲的是一个「解不唯一」的事：剪影只能看见「人 + 衣服」的合影。
+  // 放开解（free）会把羽绒服算进身体——胸 97、腰 100 cm 的体型；
+  // 一旦把体型按正常体重锚住（locked），厚度自己浮出来 30–60 mm，围度回到 82/76/93。
+  // 所以主列是锁体重的解，副列是放开解，两个数就是这组数据能说的全部。
+  function paintBody(ev) {
+    var b = ev && ev.body;
+    if (!b) {
+      if (elBodyNote) elBodyNote.textContent = "跑 scripts/person-body.py 后这页自动出现。";
+      return;
+    }
+    var chosen = b.chosen || {};
+    var th = chosen.thickness_m || {};
+    var alt = b.alt || null;
+    var altTh = (alt && alt.thickness_m) || th;
+    var locked = alt && alt.girth ? alt : null;
+    if (elBodyFigs) {
+      elBodyFigs.innerHTML = "";
+      elBodyFigs.appendChild(fig("剪影 IoU 锁体重 / 放开",
+        (alt ? Number(alt.iou).toFixed(4) : "--") + " / " +
+        (chosen.iou == null ? "--" : Number(chosen.iou).toFixed(4))));
+      elBodyFigs.appendChild(fig("体型 muscle / weight（锁定时）",
+        (chosen.muscle == null ? "--" : chosen.muscle) + " / " +
+        (alt && alt.weight != null ? alt.weight : "--")));
+      elBodyFigs.appendChild(fig("衣服厚度 躯干/臂/腿/头（锁定时）",
+        [altTh.torso, altTh.arm, altTh.leg, altTh.head].map(function (v) {
+          return v == null ? "--" : Math.round(Number(v) * 1000);
+        }).join(" / ") + " mm"));
+    }
+    if (elBodyGridBody) {
+      elBodyGridBody.innerHTML = "";
+      GIRTH_ROWS.forEach(function (row) {
+        var lk = locked ? locked.girth[row[0]] : null;
+        var free = b.girth ? b.girth[row[0]] : null;
+        var tr = document.createElement("tr");
+        tr.appendChild(cell(row[1]));
+        tr.appendChild(cell(cm(lk), "num"));
+        tr.appendChild(cell(cm(free), "num"));
+        var diff = (lk != null && free != null) ? (Number(free) - Number(lk)) * 100 : null;
+        tr.appendChild(cell(diff == null ? "--" : (diff >= 0 ? "+" : "") + diff.toFixed(1), "num"));
+        elBodyGridBody.appendChild(tr);
+      });
+    }
+    if (elBodyNote) {
+      var note = "放开解会把羽绒服算进身体：躯干壳 0 mm、体型顶到最壮，" +
+        "胸 " + cm(b.girth && b.girth.chest) + "、腰 " + cm(b.girth && b.girth.waist) + " cm —— 那不是本人。" +
+        (locked
+          ? "把体型锚在正常体重（phenotype weight " + alt.weight + "，约 64 kg / BMI 20.6）重解，"
+            + "厚度自己浮出来 " + [altTh.torso, altTh.arm, altTh.leg, altTh.head].map(function (v) {
+              return Math.round(Number(v) * 1000);
+            }).join("/") + " mm，围度回到 胸 " + cm(locked.girth.chest) + "、腰 " + cm(locked.girth.waist)
+            + "、臀 " + cm(locked.girth.hip) + " cm，IoU " + Number(alt.iou).toFixed(4) + "。"
+          : "");
+      note += "两列之间就是这套剪影定不了的部分：要定死，量一次体重或腰围就行" +
+        "（scripts/person-body.py --weight <0–1> 把体型钉住，厚度和围度立刻有唯一解）。";
+      elBodyNote.textContent = note;
+    }
+  }
+
   function paintEval(info) {
     var ev = info.eval;
     if (!ev) {
@@ -344,6 +423,7 @@ var elFaceMark = document.getElementById("faceMark");
     paintIou(ev, info);
     paintGirth(ev);
     paintFace(ev);
+    paintBody(ev);
   }
 
   function load() {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=105">
+<link rel="stylesheet" href="/style.css?v=106">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -175,6 +175,21 @@
           <span class="faceMark" id="faceMark"><em>0.363</em></span>
         </div>
         <p class="chrNote" id="faceNote">--</p>
+
+        <h3 class="chrSub">围度（剥掉衣服再解一次）</h3>
+        <dl class="rigfigs" id="bodyFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+        <div class="rtWrap">
+          <table class="rtTable">
+            <thead><tr>
+              <th scope="col">部位</th>
+              <th scope="col" class="num">剥掉衣服 · 锁体重（cm）</th>
+              <th scope="col" class="num">放开解（cm）</th>
+              <th scope="col" class="num">差</th>
+            </tr></thead>
+            <tbody id="bodyGridBody"><tr><td colspan="4" class="rtEmpty">未解算</td></tr></tbody>
+          </table>
+        </div>
+        <p class="chrNote" id="bodyNote">--</p>
       </section>
     </div>
 
@@ -216,7 +231,7 @@
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=7"></script>
+<script src="/char-info.js?v=9"></script>
 <script type="module" src="/char.js?v=14"></script>
 </body>
 </html>
