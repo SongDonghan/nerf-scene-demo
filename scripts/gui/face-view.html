@@ -26,6 +26,13 @@ window.__render = (px=0, py=0.95, pz=2.9, tx=0, ty=0.95) => {
 const FILE = new URLSearchParams(location.search).get("file") || "/data/anny/face-preview.glb";
 new GLTFLoader().load(FILE, g => {
   const m = g.scene;
+  if (new URLSearchParams(location.search).get("flat") === "1") {
+    m.traverse(o => {
+      if (o.isMesh && o.material) {
+        o.material = new THREE.MeshBasicMaterial({ map: o.material.map, color: 0xffffff });
+      }
+    });
+  }
   const box = new THREE.Box3().setFromObject(m);
   const c = box.getCenter(new THREE.Vector3());
   const h = box.max.y - box.min.y;

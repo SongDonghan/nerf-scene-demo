@@ -896,9 +896,36 @@ def char_eval() -> dict:
                 "render_px": box_w((s.get("render") or {}).get("face_px")),
                 "bound": s.get("texture_bound"),
                 "calib": s.get("calib") or {},
+                "matched": (s.get("matched") or {}).get("cosine"),
+                "matched_scale": (s.get("matched") or {}).get("scale"),
+                "head": s.get("head") or {},
             }
+            bsf = base / "face-score-base.json"
+            if bsf.is_file():
+                try:
+                    b = json.loads(bsf.read_text(encoding="utf-8"))
+                    out["face"]["base"] = {
+                        "cosine": round(float(b.get("cosine") or 0.0), 4),
+                        "matched": (b.get("matched") or {}).get("cosine"),
+                        "render_px": box_w((b.get("render") or {}).get("face_px")),
+                        "verdict": b.get("verdict") or "",
+                    }
+                except Exception as exc:
+                    out["face"]["base_error"] = str(exc)
         except Exception as exc:
             out["face_error"] = str(exc)
+    hm = base / "head-morph.json"
+    if hm.is_file():
+        try:
+            m = json.loads(hm.read_text(encoding="utf-8"))
+            out["head"] = {
+                "file": hm.name,
+                "params": m.get("params") or {},
+                "mode": m.get("mode") or "",
+                "note": m.get("note") or "",
+            }
+        except Exception as exc:
+            out["head_error"] = str(exc)
     bf = base / "body-person2.json"
     if bf.is_file():
         try:

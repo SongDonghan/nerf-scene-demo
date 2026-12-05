@@ -131,6 +131,29 @@ def main():
             cv2.imwrite(os.path.join(args.save_crops, key + '-face.png'), crop)
             cv2.imwrite(os.path.join(args.save_crops, key + '-aligned.png'), aligned)
 
+    # 口径对齐：把渲染图缩放到「脸宽 = 照片脸宽」再比。
+    # 同一张渲染图，脸宽 85~430 px 时余弦会从 0.31 摆到 0.38（见 .tmp/scale_score.py），
+    # 不锁脸宽就没法跨版本比。
+    if 'photo' in feats and 'render' in feats:
+        pw = float(out['photo']['face_px'][2])
+        rw = float(out['render']['face_px'][2])
+        rf = read_img(args.render)
+        h0, w0 = rf.shape[:2]
+        sc = pw / max(rw, 1e-6)
+        big = cv2.resize(rf, (max(1, int(round(w0 * sc))), max(1, int(round(h0 * sc)))),
+                         interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC)
+        fbig = detect(det, big)
+        if fbig is not None:
+            out['matched'] = {
+                'face_px': [int(round(v)) for v in fbig[:4]],
+                'scale': round(sc, 4),
+                'cosine': cosine(rec, feats['photo'], rec.feature(rec.alignCrop(big, fbig))),
+            }
+            if args.save_crops:
+                x, y, w, h = [int(round(v)) for v in fbig[:4]]
+                cv2.imwrite(os.path.join(args.save_crops, 'render-matched-face.png'),
+                            big[max(0, y):y + h, max(0, x):x + w])
+
     if 'photo' in feats and 'render' in feats:
         cos = float(rec.match(feats['photo'], feats['render'], cv2.FaceRecognizerSF_FR_COSINE))
         out['cosine'] = round(cos, 4)

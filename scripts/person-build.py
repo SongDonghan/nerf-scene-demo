@@ -70,6 +70,8 @@ def main() -> None:
     ap.add_argument("--out", default="", help="覆盖输出目录，默认 data/anny/<name>/")
     ap.add_argument("--clips", default="dance_hiphop,walk,idle_fight", help="要重定向的动作片段")
     ap.add_argument("--frame", default="0001.jpg", help="贴图用哪一帧")
+    ap.add_argument("--head-scale", default="1.03,1.06",
+                    help="头部形状（sx,sz），空字符串＝不动头；A6 定的默认值是目视核过的")
     ap.add_argument("--no-tex", action="store_true", help="只出无贴图的 GLB")
     ap.add_argument("--skip-masks", action="store_true", help="数据里已经有 masks/，别重跑分割")
     ap.add_argument("--force", action="store_true", help="所有步骤重跑，不看已有产物")
@@ -119,13 +121,26 @@ def main() -> None:
     else:
         say("rig: 已有，跳过")
 
+    # 5.5 head：Anny 的头比本人短一截，纯形状缩放（不转不移，转/移会让烘进 UV 的照片脸歪掉）
+    rig_tex = rig
+    if args.head_scale:
+        rig_head = out / "rig-head.npz"
+        rig_tex = rig_head
+        if need(rig_head, args.force):
+            run([PY, py("person-head-morph.py"), "--data", data, "--rig", rig, "--scale", args.head_scale,
+                 "--out-rig", rig_head, "--out", out / "head-morph.json"], "head")
+        else:
+            say("head: 已有，跳过")
+    else:
+        say("head: --head-scale 为空，不动头")
+
     # 6 face uv + atlas
     uv = out / "face-uv.npz"
     atlas = out / "face-atlas.png"
     if args.no_tex:
         say("face: --no-tex，跳过")
     elif need(uv, args.force) or need(atlas, args.force):
-        run([PY, py("person-face-tex.py"), "--data", data, "--rig", rig, "--frame", args.frame,
+        run([PY, py("person-face-tex.py"), "--data", data, "--rig", rig_tex, "--frame", args.frame,
              "--out", uv, "--atlas", atlas, "--preview", out / "preview.glb"], "face")
     else:
         say("face: 已有，跳过")
@@ -155,6 +170,9 @@ def main() -> None:
                    "--npz", rig, "--fbx", fbx, "--out", target]
         if body != "std":
             cmd += ["--uv", uv, "--tex", atlas]
+        if body == "tex":
+            # 贴图版用捏过的头（rig-head），和贴图一起造，换人时不会出现「头是旧的、贴图是新的」
+            cmd[cmd.index("--npz") + 1] = rig_tex
         run(cmd, f"glb {fname}")
 
     # 登记，页面靠它找文件

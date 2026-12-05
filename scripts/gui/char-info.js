@@ -310,30 +310,33 @@ var elFaceMark = document.getElementById("faceMark");
       }
       return;
     }
-    var cos = Number(f.cosine || 0);
+    // 主口径用「脸宽对齐到照片 116 px 再比」的那一个：同一张渲染图，脸宽 85~430 px 时
+    // 余弦能从 0.31 摆到 0.38（DEVELOPMENT §31），不锁脸宽就没法跨版本比。
+    var cos = Number(f.matched != null ? f.matched : f.cosine) || 0;
     var thr = Number(f.threshold || 0.363);
+    var head = ev.head && ev.head.params ? ev.head.params : {};
     if (elFaceFigs) {
       elFaceFigs.textContent = "";
-      elFaceFigs.appendChild(fig("渲染余弦", cos.toFixed(4)));
-      elFaceFigs.appendChild(fig("判据（同一人）", thr.toFixed(3)));
+      elFaceFigs.appendChild(fig("余弦（对齐脸宽）", cos.toFixed(4)));
+      elFaceFigs.appendChild(fig("改头形前", f.base && f.base.matched != null ? Number(f.base.matched).toFixed(4) : "--"));
+      elFaceFigs.appendChild(fig("头形 sx / sz", head.sx != null
+        ? Number(head.sx).toFixed(2) + " / " + Number(head.sz).toFixed(2) : "--"));
       elFaceFigs.appendChild(fig("贴图天花板", f.bound == null ? "--" : Number(f.bound).toFixed(3)));
-      elFaceFigs.appendChild(fig("5 点偏差（眼距）", Number(f.rmse || 0).toFixed(3)));
     }
     if (elFaceFill) elFaceFill.style.transform = "scaleX(" + Math.max(0, Math.min(1, cos)).toFixed(4) + ")";
     if (elFaceMark) elFaceMark.style.left = (Math.max(0, Math.min(1, thr)) * 100).toFixed(2) + "%";
     if (elFaceNote) {
-      var calib = f.calib || {};
-      var bits = ["照片 " + (f.photo_px || 0) + " px 脸 vs 渲染 " + (f.render_px || 0) + " px 脸，判定「" +
-        (f.verdict || "--") + "」。"];
-      if (f.bound != null) {
-        bits.push("图集里那块脸和照片比是 " + Number(f.bound).toFixed(3) + "，说明贴图本身没丢人；" +
-          "掉到 " + cos.toFixed(3) + " 全在网格头形上（Anny 通用头 vs 本人）。");
+      var bits = ["照片 " + (f.photo_px || 0) + " px 脸、渲染 " + (f.render_px || 0) +
+        " px 脸，两边都缩放到照片那一档再取嵌入，判定「" + (f.verdict || "--") + "」。"];
+      if (f.base && f.base.matched != null) {
+        bits.push("改头形前是 " + Number(f.base.matched).toFixed(3) + "，把 Anny 的通用头按本人拉长 6%、加宽 3% 后到 " +
+          cos.toFixed(3) + "。");
       }
-      var cals = [];
-      if (calib.thumb_120px != null) cals.push("缩到 120 px " + Number(calib.thumb_120px).toFixed(2));
-      if (calib.blur_sigma2 != null) cals.push("模糊 σ=2 " + Number(calib.blur_sigma2).toFixed(2));
-      if (calib["gamma_0.7"] != null) cals.push("gamma 0.7 " + Number(calib["gamma_0.7"]).toFixed(2));
-      if (cals.length) bits.push("指标灵敏度：" + cals.join("、") + "——" + cos.toFixed(2) + " 远低于缩略图那一档，是真的不像。");
+      if (f.bound != null) {
+        bits.push("图集里那块脸和照片比是 " + Number(f.bound).toFixed(3) + "，说明贴图本身没丢人，缺的全在头形。");
+      }
+      bits.push("这一项只能配着看图：把头顶到 1.24 倍能把余弦刷到 0.83，但脸会缩成头上一小块、下巴一圈纹理撕裂" +
+        "——所以每次改头形都要核「脸占满头宽、贴图不裂」才算过。");
       elFaceNote.textContent = bits.join("");
     }
   }
