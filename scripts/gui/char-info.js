@@ -37,6 +37,37 @@ var elFaceFigs = document.getElementById("faceFigs");
 var elFaceNote = document.getElementById("faceNote");
 var elFaceFill = document.getElementById("faceFill");
 var elFaceMark = document.getElementById("faceMark");
+var elSumSil = document.getElementById("sumSil");
+var elSumSilNote = document.getElementById("sumSilNote");
+var elSumFace = document.getElementById("sumFace");
+var elSumFaceNote = document.getElementById("sumFaceNote");
+var elSumBody = document.getElementById("sumBody");
+var elSumBodyNote = document.getElementById("sumBodyNote");
+var sumState = {};
+
+// 评测页顶上三格总览：剪影 / 脸 / 围度各一个数，点一下滚到对应段落。
+// 数值由各自的 paint 函数回填，这里不再多读一遍盘。
+function paintSum() {
+  var s = sumState.sil;
+  if (elSumSil) elSumSil.textContent = s && s.v != null ? s.v.toFixed(4) : "--";
+  if (elSumSilNote) elSumSilNote.textContent = s ? s.note : "读取中";
+  var f = sumState.face;
+  if (elSumFace) elSumFace.textContent = f && f.v != null ? f.v.toFixed(4) : "--";
+  if (elSumFaceNote) elSumFaceNote.textContent = f ? f.note : "读取中";
+  var b = sumState.body;
+  if (elSumBody) elSumBody.textContent = b ? b.v : "--";
+  if (elSumBodyNote) elSumBodyNote.textContent = b ? b.note : "读取中";
+}
+
+var elEvalSum = document.getElementById("evalSum");
+if (elEvalSum) {
+  elEvalSum.addEventListener("click", function (e) {
+    var btn = e.target.closest ? e.target.closest(".evalSumCard") : null;
+    if (!btn) return;
+    var sec = document.getElementById(btn.getAttribute("data-jump"));
+    if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
 
   function n(v) { return Number(v || 0).toLocaleString("en-US"); }
   function mb(b) { return (Number(b || 0) / 1048576).toFixed(2) + " MB"; }
@@ -180,6 +211,11 @@ var elFaceMark = document.getElementById("faceMark");
       elEvalMeta.textContent = bits.join(" · ");
     }
     if (elEvalFrames) elEvalFrames.textContent = String(iou.frames);
+    sumState.sil = {
+      v: cleanMean,
+      note: "判据 " + thr.toFixed(2) + " · 差 " + (thr - cleanMean).toFixed(4) +
+        " · 干净 " + cleanN + "/" + iou.frames + " 帧",
+    };
     elEvalFigs.textContent = "";
     elEvalFigs.appendChild(fig("均值（干净帧）", cleanMean.toFixed(4)));
     elEvalFigs.appendChild(fig("全帧均值", iou.mean.toFixed(4)));
@@ -323,6 +359,11 @@ var elFaceMark = document.getElementById("faceMark");
         ? Number(head.sx).toFixed(2) + " / " + Number(head.sz).toFixed(2) : "--"));
       elFaceFigs.appendChild(fig("贴图天花板", f.bound == null ? "--" : Number(f.bound).toFixed(3)));
     }
+    sumState.face = {
+      v: cos,
+      note: "判据 " + thr.toFixed(3) + " · " + (f.verdict || "--") + " · 天花板 " +
+        (f.bound == null ? "--" : Number(f.bound).toFixed(3)),
+    };
     if (elFaceFill) elFaceFill.style.transform = "scaleX(" + Math.max(0, Math.min(1, cos)).toFixed(4) + ")";
     if (elFaceMark) elFaceMark.style.left = (Math.max(0, Math.min(1, thr)) * 100).toFixed(2) + "%";
     if (elFaceNote) {
@@ -374,6 +415,10 @@ var elFaceMark = document.getElementById("faceMark");
     var alt = b.alt || null;
     var altTh = (alt && alt.thickness_m) || th;
     var locked = alt && alt.girth ? alt : null;
+    sumState.body = {
+      v: cm(locked ? locked.girth.waist : (b.girth && b.girth.waist)) + " cm",
+      note: "腰（剥衣）· 放开解 " + cm(b.girth && b.girth.waist) + " cm",
+    };
     if (elBodyFigs) {
       elBodyFigs.innerHTML = "";
       elBodyFigs.appendChild(fig("剪影 IoU 锁体重 / 放开",
@@ -427,6 +472,7 @@ var elFaceMark = document.getElementById("faceMark");
     paintGirth(ev);
     paintFace(ev);
     paintBody(ev);
+    paintSum();
   }
 
   function load() {
@@ -509,9 +555,15 @@ var elFaceMark = document.getElementById("faceMark");
       var go = document.createElement("button");
       go.className = "btn quiet";
       go.type = "button";
-      go.textContent = newBusy === r.name ? "跑着…" : ((r.glbs || []).length ? "重跑" : "生成");
-      go.disabled = !!newBusy || !r.transforms;
-      if (!r.transforms) go.title = "缺 transforms.json，三角化要 COLMAP 相机";
+      // 360_* 是场景数据集（只有图和相机，没有人），点「生成」会白跑一遍分割再空手回来，
+      // 所以直接置灰，别让人等十分钟才知道。
+      var sceneSet = /^360_/.test(r.name) && !r.masks && !r.keypoints && !r.joints3d;
+      go.textContent = newBusy === r.name ? "跑着…"
+        : sceneSet ? "无人物"
+        : ((r.glbs || []).length ? "重跑" : "生成");
+      go.disabled = !!newBusy || !r.transforms || sceneSet;
+      if (sceneSet) go.title = "场景数据集（360_*），没有人像可建";
+      else if (!r.transforms) go.title = "缺 transforms.json，三角化要 COLMAP 相机";
       go.addEventListener("click", function () { startBuild(r.name); });
       tdOp.appendChild(go);
       if ((r.glbs || []).length) {

@@ -538,3 +538,32 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/person2/*_fit_tex.glb
 .venv/Scripts/python.exe scripts/person-build.py --name person2 --skip-masks
 ```
+
+## 23. 评测页重排：一屏先看三个数
+
+评测页原来是「六格顶栏 + 图表 + 叠图 + 网格 + 两段说明 + 脸 + 围度」一路往下排，越加越长，
+看到第三屏已经忘了第一屏的数。现在改成三段，每段一题：
+
+| 段 | 回答什么 | 页面上有什么 |
+| --- | --- | --- |
+| 顶上总览 | 三个指标各自过没过 | 三张卡（剪影 / 脸 / 围度），点一下滚到对应段 |
+| ① 剪影吻合 | 模型轮廓和照片差多少 | 六格统计 + 逐帧柱状图；叠图与口径说明折起来 |
+| ② 脸像不像 | 面部身份够不够 | 四格 + 横条（0.363 判据线）+ 说明 |
+| ③ 围度 | 剥掉衣服解出多少 | 三格 + 七行两列表格 + 说明；muscle × weight 网格折起来 |
+
+细节点：
+
+- 总览三格的数字不是另算一遍，是各自的 `paint` 函数回填到 `sumState`（`paintSum()` 统一渲染），
+  所以永远和下面段落里的数是同一个来源。
+- 「叠图核验」与「围度网格」默认折叠（`<details class="chrFold">`）：它们是核验用的证据，不是每次都要看。
+  长段说明也折进「口径与重跑命令」。
+- 围度表用 `table-layout: fixed` + 百分比列宽（14% / 35% / 35% / 16%）——不加固定布局时
+  浏览器会把「部位」那一列撑到近 300 px，数字列反而挤在一起。
+- 折叠面板的 `<summary>` 用正文色、悬停转墨色，箭头保留原生 marker（不自绘三角），
+  面板展开后给一条分割线，避免标题和内容黏在一起。
+
+新建页顺带改了一处：`360_*` 这种场景数据集（只有图和相机、没有人）按钮直接置灰写成「无人物」，
+以前点了会白跑一遍分割、几分钟后才空手回来。
+
+验收：`node <hallmark>/scripts/sloplint.mjs scripts/gui/char.html scripts/gui/style.css`，0 FAIL / 111 REFLEX / 26 WARN。
+

@@ -53,6 +53,8 @@ def main() -> None:
     ap.add_argument("--hair-mm", type=float, default=9.0, help="后脑/头顶沿法线外扩多少毫米（头发体积）")
     ap.add_argument("--no-hair", action="store_true", help="不上头发色、不外扩")
     ap.add_argument("--rig-out", default="", help="把外扩后的静止网格写成新 rig npz，供 Blender 用")
+    ap.add_argument("--eye-align", choices=("full", "shift"), default="full",
+                    help="贴图对齐方式：full=缩放+平移把双眼压到照片眼睛；shift=只平移/旋转，不缩放")
     args = ap.parse_args()
 
     data = Path(args.data)
@@ -200,7 +202,7 @@ def main() -> None:
         nd, ne = np.linalg.norm(d), np.linalg.norm(e)
         if nd < 1e-6 or ne < 1e-6:
             return None
-        s = ne / nd
+        s = 1.0 if args.eye_align == "shift" else ne / nd
         th = np.arctan2(e[1], e[0]) - np.arctan2(d[1], d[0])
         c, si = np.cos(th), np.sin(th)
         R = np.array([[c, -si], [si, c]])

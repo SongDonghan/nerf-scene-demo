@@ -3492,3 +3492,101 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
   max-height: 320px;
   overflow: auto;
 }
+
+/* ---- 评测页：总览三格 + 分段 ---- */
+
+.evalSum {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+  gap: var(--s-2-5);
+  margin: 0 0 var(--s4);
+}
+
+.evalSumCard {
+  display: grid;
+  gap: 3px;
+  padding: var(--s-2-5) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sub);
+  background: var(--veil-40);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+
+.evalSumCard:hover { border-color: var(--line-strong); background: var(--veil-70); }
+.evalSumCard:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+
+.evalSumTag {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.evalSumCard b {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  color: var(--ink);
+}
+
+.evalSumNote {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.evalSec {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+  margin-top: var(--s3);
+}
+
+.evalSec:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+
+.secIdx {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-right: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+
+.chrFold {
+  margin: 0 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sub);
+  background: var(--veil-40);
+}
+
+.chrFold > summary {
+  padding: 9px var(--s3);
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.chrFold > summary::marker { color: var(--faint); }
+.chrFold > summary:hover { color: var(--ink); }
+.chrFold[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: var(--s2); }
+.chrFold > :not(summary) { margin-left: var(--s3); margin-right: var(--s3); }
+
+
+/* 评测页第三段那张围度表：部位一列窄、数字列拉齐，别让「部位」撑掉半个屏 */
+.evalSec .rtTable { table-layout: fixed; }
+.evalSec .rtTable th:first-child,
+.evalSec .rtTable td:first-child { width: 14%; }
+.evalSec .rtTable th.num,
+.evalSec .rtTable td.num { width: 35%; }
+.evalSec .rtTable th:last-child,
+.evalSec .rtTable td:last-child { width: 16%; }
+

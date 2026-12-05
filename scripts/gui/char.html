@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=107">
+<link rel="stylesheet" href="/style.css?v=111">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -131,65 +131,93 @@
       </section>
     </div>
 
-    <div class="pane" data-pane="eval" id="pane-eval">
+<div class="pane" data-pane="eval" id="pane-eval">
       <section class="card" aria-label="评测">
         <div class="evalhead">
           <h2>评测</h2>
           <span class="evalmeta num" id="evalMeta">--</span>
         </div>
-        <dl class="rigfigs" id="evalFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
 
-        <h3 class="chrSub">逐帧轮廓 IoU（<span class="num" id="evalFrames">--</span> 帧，虚线是 M2 判据 0.85，淡柱是画框裁到的帧，不计入均值）</h3>
-        <div class="iouChart">
-          <div class="iouBars" id="iouBars"></div>
-          <span class="iouRule" aria-hidden="true"><em>0.85</em></span>
+        <div class="evalSum" id="evalSum" aria-label="三项指标总览">
+          <button class="evalSumCard" type="button" data-jump="secSil">
+            <span class="evalSumTag">剪影</span>
+            <b class="num" id="sumSil">--</b>
+            <span class="evalSumNote" id="sumSilNote">读取中</span>
+          </button>
+          <button class="evalSumCard" type="button" data-jump="secFace">
+            <span class="evalSumTag">脸</span>
+            <b class="num" id="sumFace">--</b>
+            <span class="evalSumNote" id="sumFaceNote">读取中</span>
+          </button>
+          <button class="evalSumCard" type="button" data-jump="secBody">
+            <span class="evalSumTag">围度</span>
+            <b class="num" id="sumBody">--</b>
+            <span class="evalSumNote" id="sumBodyNote">读取中</span>
+          </button>
         </div>
 
-        <h3 class="chrSub">叠图核验（白 = 照片 mask，黄 = 模型剪影外缘）</h3>
-        <div class="iouViewer">
-          <figure class="iouBig">
-            <img id="iouBig" src="/iou/0001.png" alt="第 1 帧轮廓叠图" width="228" height="405">
-            <figcaption id="iouCap" class="num">--</figcaption>
-          </figure>
-          <div class="iouThumbs" id="iouThumbs"></div>
-        </div>
+        <section class="evalSec" id="secSil">
+          <h3 class="chrSub"><span class="secIdx num">1</span>剪影吻合 · 逐帧轮廓 IoU（<span class="num" id="evalFrames">--</span> 帧，虚线是 M2 判据 0.85，淡柱是画框裁到的帧，不计入均值）</h3>
+          <dl class="rigfigs" id="evalFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+          <div class="iouChart">
+            <div class="iouBars" id="iouBars"></div>
+            <span class="iouRule" aria-hidden="true"><em>0.85</em></span>
+          </div>
+          <details class="chrFold">
+            <summary>叠图核验 · 逐帧看（白 = 照片 mask，黄 = 模型剪影外缘）</summary>
+            <div class="iouViewer">
+              <figure class="iouBig">
+                <img id="iouBig" src="/iou/0001.png" alt="第 1 帧轮廓叠图" width="228" height="405">
+                <figcaption id="iouCap" class="num">--</figcaption>
+              </figure>
+              <div class="iouThumbs" id="iouThumbs"></div>
+            </div>
+          </details>
+          <details class="chrFold">
+            <summary>口径与重跑命令</summary>
+            <p class="chrNote">这一版是<b>逐帧姿态拟合</b>：每帧先整圈 15° 一档找身体朝向，把三角化关节反投影回 3D
+              改写姿态，再沿顶点法线套一层羽绒服厚度的壳（躯干 20 mm、手臂 40 mm、腿 20 mm、头 50 mm）。
+              口径去掉 120 帧里触画面边缘的 76 帧：它们的 mask 被裁了一截，按 bbox 高度归一化会系统性错标度。
+              重跑 <span class="mono">scripts/person-posefit.py --overlay data/anny/iou</span> 后这页自动更新。</p>
+          </details>
+        </section>
 
-        <h3 class="chrSub">围度网格（muscle × weight，<span class="num" id="iouGridFrames">6</span> 帧平均）</h3>
-        <div class="rtWrap">
-          <table class="rtTable iouGrid">
-            <thead><tr id="iouGridHead"><th scope="col">muscle \ weight</th></tr></thead>
-            <tbody id="iouGridBody"><tr><td class="rtEmpty">读盘中…</td></tr></tbody>
-          </table>
-        </div>
-        <p class="chrNote" id="iouGirthNote">--</p>
+        <section class="evalSec" id="secFace">
+          <h3 class="chrSub"><span class="secIdx num">2</span>脸像不像 · 人脸嵌入余弦（同一人判据 0.363）</h3>
+          <dl class="rigfigs" id="faceFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+          <div class="faceMeter" aria-hidden="true">
+            <span class="faceFill" id="faceFill"></span>
+            <span class="faceMark" id="faceMark"><em>0.363</em></span>
+          </div>
+          <p class="chrNote" id="faceNote">--</p>
+        </section>
 
-        <p class="chrNote">这一版是<b>逐帧姿态拟合</b>：每帧先整圈 15° 一档找身体朝向，把三角化关节反投影回 3D
-          改写姿态，再沿顶点法线套一层羽绒服厚度的壳（躯干 20 mm、手臂 40 mm、腿 20 mm、头 50 mm）。
-          口径去掉 120 帧里触画面边缘的 76 帧：它们的 mask 被裁了一截，按 bbox 高度归一化会系统性错标度。
-          重跑 <span class="mono">scripts/person-posefit.py --overlay data/anny/iou</span> 后这页自动更新。</p>
-
-        <h3 class="chrSub">像不像（人脸嵌入余弦，同一人判据 0.363）</h3>
-        <dl class="rigfigs" id="faceFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
-        <div class="faceMeter" aria-hidden="true">
-          <span class="faceFill" id="faceFill"></span>
-          <span class="faceMark" id="faceMark"><em>0.363</em></span>
-        </div>
-        <p class="chrNote" id="faceNote">--</p>
-
-        <h3 class="chrSub">围度（剥掉衣服再解一次）</h3>
-        <dl class="rigfigs" id="bodyFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
-        <div class="rtWrap">
-          <table class="rtTable">
-            <thead><tr>
-              <th scope="col">部位</th>
-              <th scope="col" class="num">剥掉衣服 · 锁体重（cm）</th>
-              <th scope="col" class="num">放开解（cm）</th>
-              <th scope="col" class="num">差</th>
-            </tr></thead>
-            <tbody id="bodyGridBody"><tr><td colspan="4" class="rtEmpty">未解算</td></tr></tbody>
-          </table>
-        </div>
-        <p class="chrNote" id="bodyNote">--</p>
+        <section class="evalSec" id="secBody">
+          <h3 class="chrSub"><span class="secIdx num">3</span>围度 · 剥掉衣服再解一次</h3>
+          <dl class="rigfigs" id="bodyFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+          <div class="rtWrap">
+            <table class="rtTable">
+              <thead><tr>
+                <th scope="col">部位</th>
+                <th scope="col" class="num">剥掉衣服 · 锁体重（cm）</th>
+                <th scope="col" class="num">放开解（cm）</th>
+                <th scope="col" class="num">差</th>
+              </tr></thead>
+              <tbody id="bodyGridBody"><tr><td colspan="4" class="rtEmpty">未解算</td></tr></tbody>
+            </table>
+          </div>
+          <p class="chrNote" id="bodyNote">--</p>
+          <details class="chrFold">
+            <summary>围度网格（muscle × weight，<span class="num" id="iouGridFrames">6</span> 帧平均）</summary>
+            <div class="rtWrap">
+              <table class="rtTable iouGrid">
+                <thead><tr id="iouGridHead"><th scope="col">muscle \ weight</th></tr></thead>
+                <tbody id="iouGridBody"><tr><td class="rtEmpty">读盘中…</td></tr></tbody>
+              </table>
+            </div>
+            <p class="chrNote" id="iouGirthNote">--</p>
+          </details>
+        </section>
       </section>
     </div>
 
@@ -202,7 +230,7 @@
         <p class="chrNote">从 <span class="mono">data/ns/&lt;数据集&gt;</span> 一条命令出全套 GLB：人像分割 →
           17 点关节 → 多视角三角化 → 体型拟合 → 骨架与蒙皮 → 头部贴图 → 三个动作重定向。
           产物落在 <span class="mono">data/anny/&lt;名字&gt;/</span>，已经存在的步骤自动跳过，中途挂了重跑只补缺的。
-          列表里 <span class="mono">360_*</span> 是场景数据集，没有人物，点生成只会白跑一遍分割；有人物数据的排在前面。</p>
+          列表里 <span class="mono">360_*</span> 是场景数据集、没有人物，按钮直接置灰显示「无人物」；有人物数据的排在前面。</p>
 
         <div class="rtWrap">
           <table class="rtTable newTable">
@@ -231,7 +259,7 @@
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=10"></script>
+<script src="/char-info.js?v=12"></script>
 <script type="module" src="/char.js?v=14"></script>
 </body>
 </html>
