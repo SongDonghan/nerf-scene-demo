@@ -808,6 +808,61 @@ def pick_subset(data_rel: str, picks: list, name: str) -> tuple:
     return str(out.relative_to(ROOT)).replace("\\", "/"), None
 
 
+def char_eval() -> dict:
+    """评测页的数据：逐帧轮廓 IoU（person-iou.py）+ 围度网格（anny-girth.py）。
+
+    两个脚本把结果写成 JSON 留在 data/anny/ 下，这里只做读取和排序；
+    叠图（白=照片 mask、黄=模型剪影外缘）是 person-iou.py --overlay 留下的 PNG，
+    有就列出来、没有就空着，不在页面上编数字。
+    """
+    base = ROOT / "data" / "anny"
+    out = {"iou": None, "overlay": [], "girth": None, "threshold": 0.85}
+    jf = base / "iou-person2.json"
+    if jf.is_file():
+        try:
+            d = json.loads(jf.read_text(encoding="utf-8"))
+            vals = [float(x) for x in (d.get("iou") or [])]
+            out["iou"] = {
+                "file": jf.name,
+                "rig": d.get("rig"),
+                "frames": int(d.get("frames") or len(vals)),
+                "mean": round(float(d.get("iou_mean") or 0.0), 4),
+                "min": round(float(d.get("iou_min") or 0.0), 4),
+                "max": round(float(d.get("iou_max") or 0.0), 4),
+                "raw_mean": round(float(d.get("iou_raw_mean") or 0.0), 4),
+                "values": vals,
+            }
+        except Exception as exc:
+            out["iou_error"] = str(exc)
+    ov = base / "iou"
+    if ov.is_dir():
+        values = (out["iou"] or {}).get("values") or []
+        for p in sorted(ov.glob("*.png")):
+            try:
+                idx = int(p.stem)
+            except ValueError:
+                continue
+            item = {"frame": idx, "file": p.name, "bytes": p.stat().st_size}
+            if 1 <= idx <= len(values):
+                item["iou"] = round(values[idx - 1], 4)
+            out["overlay"].append(item)
+    gf = base / "fit-person2-girth.json"
+    if gf.is_file():
+        try:
+            g = json.loads(gf.read_text(encoding="utf-8"))
+            out["girth"] = {
+                "file": gf.name,
+                "chosen": g.get("chosen") or {},
+                "base": g.get("base_phenotypes") or {},
+                "grid": g.get("grid") or [],
+                "frames": int(g.get("frames") or 0),
+                "note": g.get("note") or "",
+            }
+        except Exception as exc:
+            out["girth_error"] = str(exc)
+    return out
+
+
 CHAR_CACHE = {"at": 0.0, "data": None}
 
 
@@ -860,6 +915,7 @@ def char_info() -> dict:
             }
         except Exception as exc:
             out["fit_error"] = str(exc)
+    out["eval"] = char_eval()
     for key, label in (("dance_hiphop", "舞蹈"), ("walk", "走路"), ("idle_fight", "待机")):
         glb = ROOT / "data" / "anny" / (key + ".glb")
         if not glb.is_file():
@@ -1161,6 +1217,18 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/anny/"):
             name = unquote(u.path[len("/anny/"):]).replace("\\", "/")
             base = (ROOT / "data" / "anny").resolve()
+            if not SAFE_NAME.match(name) or ".." in name:
+                return self.send_error(400)
+            f = (base / name).resolve()
+            try:
+                f.relative_to(base)
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="public, max-age=300")
+        if u.path.startswith("/iou/"):
+            # person-iou.py --overlay 留下的轮廓叠图（data/anny/iou/*.png）
+            name = unquote(u.path[len("/iou/"):]).replace("\\", "/")
+            base = (ROOT / "data" / "anny" / "iou").resolve()
             if not SAFE_NAME.match(name) or ".." in name:
                 return self.send_error(400)
             f = (base / name).resolve()

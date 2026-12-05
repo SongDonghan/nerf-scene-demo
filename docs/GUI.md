@@ -2,7 +2,7 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`style.css?v=97`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=8`、`char-info.js?v=2`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`style.css?v=98`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=8`、`char-info.js?v=3`。改任何前端文件都要同步升版号，见 §3。
 > 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
@@ -251,7 +251,7 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 
 | | 场景工作台 | 人物工作台 |
 |---|---|---|
-| 页签 | 新建 / 运行 / 漫游 / 评测 | 动作 / 骨架 / 重定向 |
+| 页签 | 新建 / 运行 / 漫游 / 评测 | 动作 / 骨架 / 重定向 / 评测 |
 | 数据源 | `/api/state` `/api/runs` … | `/api/char/info`（骨骼 / 顶点 / GLB 时长，见 §13.2） |
 | 顶栏 chip | `N 数据集` | `N 动作` |
 | localStorage 键 | `ws.pane` | `ws.char.pane`（`body[data-pane-key]`） |
@@ -269,6 +269,7 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - **动作**：卡片吃满视口高度（`.pane[data-pane="clips"].is-on{flex:1 1 auto}`），里面 `.chr` 是 `minmax(0,1fr) auto` 两行——舞台吃剩余高度、控制条固定在底部。舞台 `min-height:300px`，三维画布用 `ResizeObserver` + `pane:show` 双重触发重算（页签隐藏时画布尺寸是 0）。
 - **骨架**：5 个统计格（骨/顶点/三角面/影响/尺寸）+ A-pose 说明 + 104 骨网格，内容长，页面正常滚动。
 - **重定向**：一张动作表（源文件、时长、关键帧、GLB 大小）+ 三行流程说明（读静止矩阵 → 求旋转增量 → 写回导出）。内容少，pane 用 `justify-content:center` 垂直居中，否则卡片孤零零悬在顶部（坑 89）。
+- **评测**：IoU 统计格 + 逐帧柱状图 + 叠图核验 + 围度网格，见 §16。
 
 动作页签里有两处控件值得单说：
 
@@ -328,4 +329,37 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - `char.js` 里 GLB 缓存键带体型后缀（`dance_hiphop@fit`），来回切不会重复下载；顶栏 meta 在本人版会多出「按本人量测」。
 - 骨架页多一块「按本人量测（`fit-person2.json`）」：身高 1.80 m / 肩宽 33.4 cm / 髋宽 19.0 cm / 拟合残差 5.2%。数据来自 `/api/char/info` 的 `fit` 字段；没有 `fit-person2.json` 时整块 `display:none`，不写占位数字。
 - 后端 `char_info()` 只读磁盘：`fit-person2.json` 的 phenotype、残差、11 段模型长与目标长，外加 `anny-fit.glb` 的大小。拟合重跑后刷新页面就变。
+
+## 16. 评测页（轮廓 IoU / 叠图 / 围度网格）
+
+第四页签 `data-ptab="eval"`，把 `person-iou.py` 的三份产物搬上面：120 帧轮廓 IoU 曲线、16 张叠图核验、6×6 围度网格。
+
+### 16.1 数据来源（都在 `/api/char/info` 的 `eval` 字段里）
+
+| 来源文件 | 内容 | 页面上长成 |
+|---|---|---|
+| `data/anny/iou-person2.json` | `iou` 数组 120 个值 | 均值 0.6795 / 最高 0.8021 / 最低 0.4456 / 缺口 0.1705（判决 0.85 减均值）+ 柱状图 |
+| `data/anny/iou/*.png` | `--overlay` 输出的叠图（白=mask，黄=模型剪影） | 左侧大图 + 右侧缩略图网格 |
+| `data/anny/fit-person2-girth.json` | `cells`（muscle × weight 36 点）+ `chosen` + `note` | 围度矩阵表 + 高亮选中格 + 两段说明 |
+
+`eval` 字段整体为 `null` 时整页退化成「还没有评测产物」，不显示 0 或占位数字。
+
+### 16.2 排版三条硬规矩
+
+- **图表容器必须写死高度**：`.card` 是固定高度的 flex 列，`.iouChart{height:140px}` 会被 flex-shrink 压成 1px——改成 `flex: 0 0 140px; min-height: 140px` 才立得住。
+- **同理 `.rtWrap` 要 `flex: 0 0 auto`**，否则围度表被压成 0 高、整块消失。
+- **叠图区是横向两段**：`.iouViewer{display:flex}`，大图 `.iouBig` 固定 `width:228px`（图是 9:16），缩略图区 `flex:1 1 auto` + `grid-template-columns: repeat(auto-fill, minmax(76px,1fr))`。把大图塞进 grid 的 `1fr` 列会在两侧留大片空白。
+
+### 16.3 缩略图标签
+
+76px 宽放不下「第 1 帧 · 0.802」，截断成「第 1 帧 · 0.」就白做了。所以拆成两处**绝对定位覆盖在图上**（不再占一行）：
+
+- 左上 `em.num`：帧号，9.5px + `--thumb-chip` 底。
+- 底部 `span.num`：IoU 三位小数，背景 `linear-gradient(to top, var(--thumb-scrim), transparent)`。
+
+两个颜色都是令牌（`--thumb-scrim` / `--thumb-chip`），写在 `style.css` 的 `:root` 里——sloplint 会因「colour literal outside tokens」直接判 FAIL。
+
+### 16.4 重跑
+
+``.venv/Scripts/python.exe scripts/person-iou.py --overlay data/anny/iou` 之后刷新页面就变；`data/` 在 .gitignore 里，所以仓库里没有叠图，克隆后先跑一次脚本才能看到图（`#iouBig` 的 `src` 是占位的首帧，缺图时 JS 会把它 `display:none`）。
 

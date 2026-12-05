@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=97">
+<link rel="stylesheet" href="/style.css?v=98">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -24,6 +24,7 @@
       <a href="#clips" data-ptab="clips" role="tab" class="is-on" aria-selected="true" aria-current="page">动作</a>
       <a href="#rig" data-ptab="rig" role="tab" aria-selected="false">骨架</a>
       <a href="#retarget" data-ptab="retarget" role="tab" aria-selected="false">重定向</a>
+      <a href="#eval" data-ptab="eval" role="tab" aria-selected="false">评测</a>
     </nav>
     <div class="topright">
       <a class="homeBack" href="/">← 开始页</a>
@@ -128,13 +129,52 @@
       </section>
     </div>
 
+    <div class="pane" data-pane="eval" id="pane-eval">
+      <section class="card" aria-label="评测">
+        <div class="evalhead">
+          <h2>评测</h2>
+          <span class="evalmeta num" id="evalMeta">--</span>
+        </div>
+        <dl class="rigfigs" id="evalFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+
+        <h3 class="chrSub">逐帧轮廓 IoU（<span class="num" id="evalFrames">--</span> 帧 · 虚线是 M2 判据 0.85）</h3>
+        <div class="iouChart">
+          <div class="iouBars" id="iouBars"></div>
+          <span class="iouRule" aria-hidden="true"><em>0.85</em></span>
+        </div>
+
+        <h3 class="chrSub">叠图核验（白 = 照片 mask，黄 = 模型剪影外缘）</h3>
+        <div class="iouViewer">
+          <figure class="iouBig">
+            <img id="iouBig" src="/iou/0001.png" alt="第 1 帧轮廓叠图" width="228" height="405">
+            <figcaption id="iouCap" class="num">--</figcaption>
+          </figure>
+          <div class="iouThumbs" id="iouThumbs"></div>
+        </div>
+
+        <h3 class="chrSub">围度网格（muscle × weight，<span class="num" id="iouGridFrames">6</span> 帧平均）</h3>
+        <div class="rtWrap">
+          <table class="rtTable iouGrid">
+            <thead><tr id="iouGridHead"><th scope="col">muscle \ weight</th></tr></thead>
+            <tbody id="iouGridBody"><tr><td class="rtEmpty">读盘中…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="chrNote" id="iouGirthNote">--</p>
+
+        <p class="chrNote">缺口不在拟合本身：面具是穿羽绒服、留头发的剪影，网格是裸模，
+          加上 120 帧共用同一次三角化出来的单一站姿，侧后视角天然掉到 0.55 以下。
+          所以下一步是 <b>逐帧姿态拟合</b>，而不是继续拧围度。重跑
+          <span class="mono">scripts/person-iou.py --overlay data/anny/iou</span> 后这页自动更新。</p>
+      </section>
+    </div>
+
   </main>
 </div>
 
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=2"></script>
+<script src="/char-info.js?v=3"></script>
 <script type="module" src="/char.js?v=8"></script>
 </body>
 </html>

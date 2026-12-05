@@ -18,6 +18,18 @@
   var elRigFitSrc = document.getElementById("rigFitSrc");
   var elRtMeta = document.getElementById("rtMeta");
   var elRtClips = document.getElementById("rtClips");
+  var elEvalMeta = document.getElementById("evalMeta");
+  var elEvalFigs = document.getElementById("evalFigs");
+  var elEvalFrames = document.getElementById("evalFrames");
+  var elIouBars = document.getElementById("iouBars");
+  var elIouRule = document.querySelector(".iouRule");
+  var elIouBig = document.getElementById("iouBig");
+  var elIouCap = document.getElementById("iouCap");
+  var elIouThumbs = document.getElementById("iouThumbs");
+  var elIouGridHead = document.getElementById("iouGridHead");
+  var elIouGridBody = document.getElementById("iouGridBody");
+  var elIouGridFrames = document.getElementById("iouGridFrames");
+  var elIouGirthNote = document.getElementById("iouGirthNote");
 
   function n(v) { return Number(v || 0).toLocaleString("en-US"); }
   function mb(b) { return (Number(b || 0) / 1048576).toFixed(2) + " MB"; }
@@ -110,6 +122,163 @@
     if (elRtMeta) elRtMeta.textContent = clips.length + " 条 · " + mb(total);
   }
 
+  /* ---- 评测页：逐帧轮廓 IoU（柱子）+ 叠图核验 + 围度网格 ----
+     IoU 的柱高按 0.40–0.90 映射（低于 0.40 一律贴底），虚线落在 0.85 判据处；
+     数值、图片、网格全部来自 /api/char/info 的 eval 段，脚本没跑过就整块留空。 */
+  var IOU_LO = 0.40;
+  var IOU_HI = 0.90;
+
+  function iouHeight(v) {
+    var t = (Number(v) - IOU_LO) / (IOU_HI - IOU_LO);
+    return Math.max(0, Math.min(1, t)) * 100;
+  }
+
+  function iouBand(v) {
+    if (v >= 0.78) return "is-hi";
+    if (v >= 0.62) return "is-mid";
+    return "is-lo";
+  }
+
+  function showOverlay(item, btn) {
+    if (!item) return;
+    elIouBig.src = "/iou/" + item.file;
+    elIouBig.alt = "第 " + item.frame + " 帧轮廓叠图";
+    elIouCap.textContent = "第 " + item.frame + " 帧 · IoU " +
+      (item.iou == null ? "--" : item.iou.toFixed(4));
+    var all = elIouThumbs.querySelectorAll("button");
+    for (var i = 0; i < all.length; i++) { all[i].classList.toggle("is-on", all[i] === btn); }
+  }
+
+  function paintIou(ev, info) {
+    var iou = ev.iou;
+    if (!iou || !iou.values || !iou.values.length) {
+      if (elEvalMeta) elEvalMeta.textContent = ev.iou_error ? "读取失败" : "还没有 IoU 结果";
+      if (elEvalFigs) elEvalFigs.innerHTML = '<div><dt>逐帧 IoU</dt><dd class="num">--</dd></div>';
+      return;
+    }
+    var thr = ev.threshold || 0.85;
+    if (elEvalMeta) elEvalMeta.textContent = "data/anny/" + iou.file + " · " + iou.frames + " 帧";
+    if (elEvalFrames) elEvalFrames.textContent = String(iou.frames);
+    elEvalFigs.textContent = "";
+    elEvalFigs.appendChild(fig("均值", iou.mean.toFixed(4)));
+    elEvalFigs.appendChild(fig("最好", iou.max.toFixed(4)));
+    elEvalFigs.appendChild(fig("最差", iou.min.toFixed(4)));
+    elEvalFigs.appendChild(fig("判据（M2）", thr.toFixed(2)));
+    elEvalFigs.appendChild(fig("缺口", (thr - iou.mean).toFixed(4)));
+
+    if (elIouRule) {
+      elIouRule.style.setProperty("--at", iouHeight(thr).toFixed(2) + "%");
+    }
+    var vals = iou.values;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < vals.length; i++) {
+      var v = vals[i];
+      var b = document.createElement("i");
+      b.className = "iouBar " + iouBand(v);
+      b.style.height = iouHeight(v).toFixed(2) + "%";
+      b.title = "第 " + (i + 1) + " 帧 · " + v.toFixed(4);
+      frag.appendChild(b);
+    }
+    elIouBars.textContent = "";
+    elIouBars.appendChild(frag);
+
+    var ovs = ev.overlay || [];
+    elIouThumbs.textContent = "";
+    ovs.forEach(function (item, k) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "iouThumb";
+      var img = document.createElement("img");
+      img.src = "/iou/" + item.file;
+      img.alt = "第 " + item.frame + " 帧";
+      img.loading = "lazy";
+      var idx = document.createElement("em");
+      idx.className = "num";
+      idx.textContent = String(item.frame);
+      var tag = document.createElement("span");
+      tag.className = "num";
+      tag.textContent = item.iou == null ? "--" : item.iou.toFixed(3);
+      btn.appendChild(img);
+      btn.appendChild(idx);
+      btn.appendChild(tag);
+      btn.addEventListener("click", function () { showOverlay(item, btn); });
+      elIouThumbs.appendChild(btn);
+      if (k === 0) showOverlay(item, btn);
+    });
+    if (elIouBig) elIouBig.style.display = ovs.length ? "" : "none";
+    if (!ovs.length && elIouCap) elIouCap.textContent = "还没有叠图（person-iou.py --overlay）";
+  }
+
+  function paintGirth(ev) {
+    var g = ev.girth;
+    if (!g || !(g.grid || []).length) {
+      if (elIouGridBody) elIouGridBody.innerHTML = '<tr><td class="rtEmpty">还没有围度网格</td></tr>';
+      if (elIouGirthNote) elIouGirthNote.textContent = "跑 scripts/anny-girth.py 后这页会自动出现网格。";
+      return;
+    }
+    var muscles = [], weights = [];
+    g.grid.forEach(function (c) {
+      if (muscles.indexOf(c.muscle) < 0) muscles.push(c.muscle);
+      if (weights.indexOf(c.weight) < 0) weights.push(c.weight);
+    });
+    muscles.sort(function (a, b) { return a - b; });
+    weights.sort(function (a, b) { return a - b; });
+    var key = {};
+    g.grid.forEach(function (c) { key[c.muscle + "|" + c.weight] = c.iou_mean; });
+
+    if (elIouGridFrames) elIouGridFrames.textContent = String(g.frames || g.grid[0].frames || 6);
+    elIouGridHead.textContent = "";
+    var th0 = document.createElement("th");
+    th0.scope = "col";
+    th0.textContent = "muscle \\ weight";
+    elIouGridHead.appendChild(th0);
+    weights.forEach(function (w) {
+      var th = document.createElement("th");
+      th.scope = "col";
+      th.className = "num";
+      th.textContent = String(w);
+      elIouGridHead.appendChild(th);
+    });
+
+    var best = Number((g.chosen || {}).iou_mean || 0);
+    elIouGridBody.textContent = "";
+    muscles.forEach(function (m) {
+      var tr = document.createElement("tr");
+      var td0 = document.createElement("td");
+      td0.className = "iouGridRow";
+      td0.textContent = String(m);
+      tr.appendChild(td0);
+      weights.forEach(function (w) {
+        var v = Number(key[m + "|" + w] || 0);
+        var td = document.createElement("td");
+        td.className = "num iouCell " + iouBand(v);
+        td.textContent = v.toFixed(3);
+        if (Math.abs(v - best) < 1e-9) { td.classList.add("is-best"); td.title = "网格最优，但仍不采用"; }
+        tr.appendChild(td);
+      });
+      elIouGridBody.appendChild(tr);
+    });
+
+    var ch = g.chosen || {};
+    if (elIouGirthNote) {
+      elIouGirthNote.textContent = (g.note ? g.note + " " : "") +
+        "网格最优 muscle " + ch.muscle + " / weight " + ch.weight + " = " +
+        (ch.iou_mean == null ? "--" : Number(ch.iou_mean).toFixed(3)) +
+        "，但 IoU 沿 weight 单调升到上界 1.0 才饱和——解的是羽绒服厚度，所以 GUI 仍用 " +
+        "fit-person2.json（muscle / weight 0.5）。";
+    }
+  }
+
+  function paintEval(info) {
+    var ev = info.eval;
+    if (!ev) {
+      if (elEvalMeta) elEvalMeta.textContent = "没有评测结果";
+      return;
+    }
+    paintIou(ev, info);
+    paintGirth(ev);
+  }
+
   function load() {
     fetch("/api/char/info", { cache: "no-store" })
       .then(function (r) { return r.json(); })
@@ -117,6 +286,7 @@
         paintRig(info);
         paintFit(info);
         paintClips(info);
+        paintEval(info);
       })
       .catch(function () {
         if (elRtMeta) elRtMeta.textContent = "读取失败";
