@@ -315,6 +315,7 @@ def main() -> None:
     ap.add_argument("--frames", default="", help="只跑指定帧号，逗号分隔（1 起），调参用")
     ap.add_argument("--thickness", default="", help="直接给 t=torso,arm,leg,head（米）")
     ap.add_argument("--no-thickness", action="store_true")
+    ap.add_argument("--shell", default="", help="逐顶点厚度场 npz（person-shell.py 产物），优先于等厚壳")
     ap.add_argument("--jointfix", type=float, default=JOINTFIX_STRENGTH,
                     help="骨点对三角化关节的修正强度，0 关闭（默认 0.5）")
     ap.add_argument("--align", choices=("mask", "kp", "auto"), default="mask",
@@ -356,6 +357,14 @@ def main() -> None:
     rig["_offset"] = vertex_offsets(rig, thickness)
     # 壳不管是默认值还是 --thickness 给的都要戴；只有 --no-thickness 才是零。
     args.apply_shell = any(v > 0 for v in thickness.values())
+    if args.shell:
+        # 非等厚厚度场（person-shell.py 搜出来的逐顶点厚度）优先于上面那几个等厚数
+        sh = np.load(args.shell)
+        tv = np.asarray(sh["thickness"], dtype=np.float64)
+        nv = np.asarray(sh["normals"], dtype=np.float64)
+        rig["_offset"] = nv * tv[:, None]
+        args.apply_shell = True
+        thickness = {"field": round(float(tv.mean()), 4)}
 
     files = order[: args.limit] if args.limit else order
     if args.frames:
