@@ -36,6 +36,16 @@ new GLTFLoader().load(FILE, g => {
   window.__render(0, h*0.62, h*1.75, 0, h*0.62);
   window.__ready = true;
 });
+window.__view = (ty, dist, w = 900, h = 900) => {
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  cam.updateProjectionMatrix();
+  cam.position.set(0, ty, dist);
+  cam.lookAt(0, ty, 0);
+  renderer.render(scene, cam);
+  return [w, h];
+};
 window.__png = () => document.querySelector("canvas").toDataURL("image/png");
 window.__focus = (which) => {
   const h = window.__h;

@@ -1859,3 +1859,37 @@ M2（「像本人」）原来的验收是段长相对误差 5.2%，但段长对�
 
 
 
+
+
+## 26. A3「像不像」：SFace 余弦，0.253 与天花板 0.974（2026-12-05 实测）
+
+目标：给人脸一个数，别再用肉眼说「像不像」。
+
+- 引擎：OpenCV SFace（`data/models/sface.onnx` + `yunet.onnx`），阈值 0.363。选择理由见 `docs/GUI.md` §18.1（本机装不了 insightface）。
+- 脚本：`scripts/person-face-score.py`，输出 `data/anny/face-score.json`，字段 `photo` / `render` 的 `face_px` / `face_h_ratio` / `detect_score` / `landmarks`、`cosine`、`verdict`、`landmark_rmse_iod`、`texture_bound`、`calib`。
+- 渲染样本走 `scripts/gui/face-view.html` 的 `window.__view(ty, dist, 900, 900)`（正方形近景，避免 1256×774 里脸只有几十像素），取图用 `window.__png()` 拿 dataURL 再写盘。
+
+### 26.1 三轮迭代的数值
+
+| 版本 | 余弦 | 5 点偏差 |
+| --- | --- | --- |
+| 只有相机投影 + 整体 `align_to_mask` | 0.2730 | 0.2198 |
+| 加「双眼 2D 相似变换」（网格眼珠质心 → 照片眼点，scale 0.951） | 0.2510 | — |
+| 头部正反面判据换成「深度比头中心近 0.12×头尺寸」 | **0.2529** | **0.0511** |
+| 图集 768 → 1079 宽 | 0.2298 | 0.0720 |
+
+### 26.2 关键诊断：纹理对，头形不对
+
+`texture_bound` 把图集里那块脸缩回照片尺寸再比，得 **0.974** —— 同一份像素，识别引擎认为几乎就是本人。渲染只有 0.253，说明损失全发生在「把照片按 UV 铺到 Anny 通用头上」这一步：网格的眉弓、鼻梁、颧骨与本人不重合，UV 只能拉伸贴图去凑，脸就糊了。
+
+参考刻度：照片缩到 120 px 再放大是 0.678，模糊 σ=2 是 0.942。0.253 低于缩略图那一档，属于明显不像。
+
+### 26.3 结论与下一步
+
+A3 的口径立住了（脚本 + JSON + GUI 卡 + 校准），当前贴图头判定「不像同一人」。**要提升必须做头部形状拟合/morph**（把通用头按本人 5 点/轮廓形变），继续调 UV 分辨率或对齐没有意义——1079 宽反而更低就是证据。
+
+### 26.4 坑
+
+- **114** `face-score.json` 的 `face_px` 是 `[x, y, w, h]`，后端直接 `int()` 会抛 `int() argument must be ... not 'list'`；要取 `box[2]` 当脸宽（`ns-gui.py` 的 `box_w()`）。
+- **115** Windows 控制台是 GBK，`json.load(open(path))` 读带中文的 JSON 会 `UnicodeDecodeError`，一律 `io.open(..., encoding='utf-8')`。
+- **116** 8501 端口被旧进程占着时，新起的 `ns-gui.py` 不报错也不接管；改完后端要先按进程名清掉 nerf-scene-demo 的 python，再起。

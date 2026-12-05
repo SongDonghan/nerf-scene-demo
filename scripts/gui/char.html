@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=101">
+<link rel="stylesheet" href="/style.css?v=103">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -166,6 +166,14 @@
           改写姿态，再沿顶点法线套一层羽绒服厚度的壳（躯干 20 mm、手臂 40 mm、腿 20 mm、头 50 mm）。
           口径去掉 120 帧里触画面边缘的 76 帧：它们的 mask 被裁了一截，按 bbox 高度归一化会系统性错标度。
           重跑 <span class="mono">scripts/person-posefit.py --overlay data/anny/iou</span> 后这页自动更新。</p>
+
+        <h3 class="chrSub">像不像（人脸嵌入余弦，同一人判据 0.363）</h3>
+        <dl class="rigfigs" id="faceFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+        <div class="faceMeter" aria-hidden="true">
+          <span class="faceFill" id="faceFill"></span>
+          <span class="faceMark" id="faceMark"><em>0.363</em></span>
+        </div>
+        <p class="chrNote" id="faceNote">--</p>
       </section>
     </div>
 
@@ -175,7 +183,7 @@
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=5"></script>
+<script src="/char-info.js?v=6"></script>
 <script type="module" src="/char.js?v=12"></script>
 </body>
 </html>

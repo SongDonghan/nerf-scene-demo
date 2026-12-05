@@ -95,7 +95,9 @@ def main() -> None:
         vpa = vpa + offset
 
     w, h = cam["w"], cam["h"]
-    uv_px, _ = piou.project(P, vpa)
+    uv_px, depth_v = piou.project(P, vpa)
+    # 头部正反面的判据用「相机深度」而不是法线：鼻翼、眼眶这些凹处法线会被判成背面，
+    # 贴图就出现一圈肤色空洞（看起来像亮斑）。深度只比头中心近的才算正面。
 
     # 头顶点：主导骨属于 head 组；且朝向相机（背面顶点投过去会落到正面五官上）
     import trimesh
@@ -103,13 +105,18 @@ def main() -> None:
     normals = np.asarray(posed.vertex_normals, dtype=np.float64)
     view = cam["cams"][name][:3, 3][None, :] - vpa
     view /= np.maximum(np.linalg.norm(view, axis=1, keepdims=True), 1e-9)
-    facing = (normals * view).sum(axis=1) > 0.15
     head = np.zeros(len(vpa), dtype=bool)
     # 脖子不算：脖子的面在照片里落在衣领上，投过去会在胸口贴出一块深色
     tex_head_prefixes = ("head", "eye.", "jaw", "ear")
     for i in range(len(vpa)):
         bi = int(rig["bone_idx"][i, 0])
         head[i] = str(rig["labels"][bi]).startswith(tex_head_prefixes)
+
+    # 头中心深度：正面顶点比它更近
+    head_ids = np.where(head)[0]
+    head_dz = float(np.median(depth_v[head_ids])) if len(head_ids) else 0.0
+    head_scale = float(np.ptp(vpa[head_ids])) if len(head_ids) else 0.0
+    facing = depth_v < (head_dz + 0.12 * head_scale)
 
     # ---- 图集：左边一条肤色，右边是去掉背景的照片 ----
     photo = cv2.imread(str(data / "images" / name), cv2.IMREAD_COLOR)
@@ -139,6 +146,56 @@ def main() -> None:
     # glTF/three 的 UV 原点在纹理左上，v 要按 y/h 直接给；但 trimesh 导出时会再翻一次，
     # 实测按 1-y/h 才对得上（贴到腿上=翻错的典型症状）
     v = (1.0 - uv_px[:, 1] / h).astype(np.float64)
+    # ---- 头部再按双眼做一次 2D 相似变换 ----
+    # align_to_mask 是整体（按 mask 高度）归一的，头的比例和照片里的头未必对得上；
+    # 这里用「网格的眼睛中心 → 照片的眼睛关键点」求一次相似变换，只作用在头部顶点的采样坐标上。
+    def _eye_centers(verts, bone_idx, rig_labels):
+        out = []
+        for nm in ('eye.L', 'eye.R'):
+            bi = int(rig_labels.index(nm))
+            sel = np.where(bone_idx[:, 0].astype(int) == bi)[0]
+            out.append(verts[sel].mean(axis=0) if len(sel) else None)
+        return out
+
+    def _sim2d(src, dst):
+        d = src[1] - src[0]
+        e = dst[1] - dst[0]
+        nd, ne = np.linalg.norm(d), np.linalg.norm(e)
+        if nd < 1e-6 or ne < 1e-6:
+            return None
+        s = ne / nd
+        th = np.arctan2(e[1], e[0]) - np.arctan2(d[1], d[0])
+        c, si = np.cos(th), np.sin(th)
+        R = np.array([[c, -si], [si, c]])
+        def f(pts):
+            pts = np.atleast_2d(pts)
+            return ((pts - src[0]) @ R.T) * s + dst[0]
+        return f
+
+    labels = [str(x) for x in rig['labels']]
+    eyes3d = _eye_centers(vpa, rig['bone_idx'], labels)
+    apply_sim = None
+    if all(e is not None for e in eyes3d) and 'left_eye' in kp and 'right_eye' in kp:
+        eyes2d = piou.project(P, np.stack(eyes3d))[0]
+        photo_eyes = np.stack([kp['left_eye'][:2], kp['right_eye'][:2]]).astype(np.float64)
+        best = None
+        for swap in (False, True):
+            dst = photo_eyes[::-1] if swap else photo_eyes
+            f = _sim2d(eyes2d, dst)
+            if f is None:
+                continue
+            cand = f(uv_px)
+            xi = np.clip(np.round(cand[:, 0]).astype(int), 0, w - 1)
+            yi = np.clip(np.round(cand[:, 1]).astype(int), 0, h - 1)
+            lum = float(photo[yi[head], xi[head]].mean()) if head.any() else -1.0
+            # 正着贴时采样到的多是皮肤，翻 180° 会采到头发/背景，亮度明显更低
+            if best is None or lum > best[0]:
+                best = (lum, f)
+        if best is not None:
+            apply_sim = best[1]
+            uv_px = apply_sim(uv_px)
+            s_eye = np.linalg.norm(photo_eyes[1] - photo_eyes[0]) / max(np.linalg.norm(eyes2d[1] - eyes2d[0]), 1e-6)
+            print('head eye-similarity applied, scale %.3f' % s_eye)
     use = head & facing & np.isfinite(u) & np.isfinite(v)
     uv = np.zeros((len(vpa), 2), np.float64)
     uv[:, 0] = 0.5 * strip / (tex_w + strip)

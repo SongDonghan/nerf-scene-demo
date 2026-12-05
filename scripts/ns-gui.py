@@ -808,6 +808,13 @@ def pick_subset(data_rel: str, picks: list, name: str) -> tuple:
     return str(out.relative_to(ROOT)).replace("\\", "/"), None
 
 
+def box_w(box) -> int:
+    """face-score.json 里的 face_px 是 [x, y, w, h]，页面上只显示脸宽。"""
+    if isinstance(box, (list, tuple)) and len(box) >= 3:
+        return int(box[2])
+    return int(box or 0)
+
+
 def char_eval() -> dict:
     """评测页的数据：逐帧轮廓 IoU（person-iou.py）+ 围度网格（anny-girth.py）。
 
@@ -874,6 +881,24 @@ def char_eval() -> dict:
             }
         except Exception as exc:
             out["girth_error"] = str(exc)
+    sf = base / "face-score.json"
+    if sf.is_file():
+        try:
+            s = json.loads(sf.read_text(encoding="utf-8"))
+            out["face"] = {
+                "file": sf.name,
+                "engine": s.get("engine") or "",
+                "threshold": round(float(s.get("same_person_threshold") or 0.363), 4),
+                "cosine": round(float(s.get("cosine") or 0.0), 4),
+                "verdict": s.get("verdict") or "",
+                "rmse": round(float(s.get("landmark_rmse_iod") or 0.0), 4),
+                "photo_px": box_w((s.get("photo") or {}).get("face_px")),
+                "render_px": box_w((s.get("render") or {}).get("face_px")),
+                "bound": s.get("texture_bound"),
+                "calib": s.get("calib") or {},
+            }
+        except Exception as exc:
+            out["face_error"] = str(exc)
     return out
 
 

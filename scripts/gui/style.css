@@ -3422,3 +3422,46 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
   display: block;
 }
 
+
+
+/* 像不像：一条 0~1 的横条，填色是渲染余弦，虚线是同一人判据 0.363。
+   和 IoU 柱状图同一个思路——数一眼能看出来，不用读四个小数。 */
+.faceMeter {
+  position: relative;
+  height: 10px;
+  margin: 14px 0 12px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: visible;
+}
+
+.faceFill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .4s ease;
+}
+
+.faceMark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 0;
+  border-left: 1px dashed var(--faint);
+}
+
+.faceMark em {
+  position: absolute;
+  left: 4px;
+  top: -14px;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--faint);
+  white-space: nowrap;
+}

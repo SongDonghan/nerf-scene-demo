@@ -30,6 +30,10 @@
   var elIouGridBody = document.getElementById("iouGridBody");
   var elIouGridFrames = document.getElementById("iouGridFrames");
   var elIouGirthNote = document.getElementById("iouGirthNote");
+var elFaceFigs = document.getElementById("faceFigs");
+var elFaceNote = document.getElementById("faceNote");
+var elFaceFill = document.getElementById("faceFill");
+var elFaceMark = document.getElementById("faceMark");
 
   function n(v) { return Number(v || 0).toLocaleString("en-US"); }
   function mb(b) { return (Number(b || 0) / 1048576).toFixed(2) + " MB"; }
@@ -289,6 +293,48 @@
     }
   }
 
+  /* 像不像：照片正脸 vs three.js 渲染出的贴图头，各取一次 SFace 嵌入算余弦。
+     同一人判据 0.363。另外两个数用来判断「0.25 到底多差」：
+     texture_bound 是贴图自己的天花板（图集里那块脸缩回照片尺寸再比），
+     calib 是把照片自己折腾一遍（缩到 120 px / 模糊 / 调 gamma）再自比。 */
+  function paintFace(ev) {
+    var f = ev.face;
+    if (!f) {
+      if (elFaceNote) {
+        elFaceNote.textContent = ev.face_error
+          ? "读取失败：" + ev.face_error
+          : "跑 scripts/person-face-score.py 后这页会自动出现。";
+      }
+      return;
+    }
+    var cos = Number(f.cosine || 0);
+    var thr = Number(f.threshold || 0.363);
+    if (elFaceFigs) {
+      elFaceFigs.textContent = "";
+      elFaceFigs.appendChild(fig("渲染余弦", cos.toFixed(4)));
+      elFaceFigs.appendChild(fig("判据（同一人）", thr.toFixed(3)));
+      elFaceFigs.appendChild(fig("贴图天花板", f.bound == null ? "--" : Number(f.bound).toFixed(3)));
+      elFaceFigs.appendChild(fig("5 点偏差（眼距）", Number(f.rmse || 0).toFixed(3)));
+    }
+    if (elFaceFill) elFaceFill.style.transform = "scaleX(" + Math.max(0, Math.min(1, cos)).toFixed(4) + ")";
+    if (elFaceMark) elFaceMark.style.left = (Math.max(0, Math.min(1, thr)) * 100).toFixed(2) + "%";
+    if (elFaceNote) {
+      var calib = f.calib || {};
+      var bits = ["照片 " + (f.photo_px || 0) + " px 脸 vs 渲染 " + (f.render_px || 0) + " px 脸，判定「" +
+        (f.verdict || "--") + "」。"];
+      if (f.bound != null) {
+        bits.push("图集里那块脸和照片比是 " + Number(f.bound).toFixed(3) + "，说明贴图本身没丢人；" +
+          "掉到 " + cos.toFixed(3) + " 全在网格头形上（Anny 通用头 vs 本人）。");
+      }
+      var cals = [];
+      if (calib.thumb_120px != null) cals.push("缩到 120 px " + Number(calib.thumb_120px).toFixed(2));
+      if (calib.blur_sigma2 != null) cals.push("模糊 σ=2 " + Number(calib.blur_sigma2).toFixed(2));
+      if (calib["gamma_0.7"] != null) cals.push("gamma 0.7 " + Number(calib["gamma_0.7"]).toFixed(2));
+      if (cals.length) bits.push("指标灵敏度：" + cals.join("、") + "——" + cos.toFixed(2) + " 远低于缩略图那一档，是真的不像。");
+      elFaceNote.textContent = bits.join("");
+    }
+  }
+
   function paintEval(info) {
     var ev = info.eval;
     if (!ev) {
@@ -297,6 +343,7 @@
     }
     paintIou(ev, info);
     paintGirth(ev);
+    paintFace(ev);
   }
 
   function load() {
