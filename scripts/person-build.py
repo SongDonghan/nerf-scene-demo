@@ -134,14 +134,16 @@ def main() -> None:
     else:
         say("head: --head-scale 为空，不动头")
 
-    # 6 face uv + atlas
+    # 6 face uv + atlas（顺带出一份「带头发体积」的 rig，贴图版 GLB 用它）
     uv = out / "face-uv.npz"
     atlas = out / "face-atlas.png"
+    rig_hair = out / "rig-hair.npz"
     if args.no_tex:
         say("face: --no-tex，跳过")
-    elif need(uv, args.force) or need(atlas, args.force):
+    elif need(uv, args.force) or need(atlas, args.force) or need(rig_hair, args.force):
         run([PY, py("person-face-tex.py"), "--data", data, "--rig", rig_tex, "--frame", args.frame,
-             "--out", uv, "--atlas", atlas, "--preview", out / "preview.glb"], "face")
+             "--out", uv, "--atlas", atlas, "--preview", out / "preview.glb",
+             "--rig-out", rig_hair], "face")
     else:
         say("face: 已有，跳过")
 
@@ -170,9 +172,10 @@ def main() -> None:
                    "--npz", rig, "--fbx", fbx, "--out", target]
         if body != "std":
             cmd += ["--uv", uv, "--tex", atlas]
-        if body == "tex":
-            # 贴图版用捏过的头（rig-head），和贴图一起造，换人时不会出现「头是旧的、贴图是新的」
-            cmd[cmd.index("--npz") + 1] = rig_tex
+        if body == "tex" and rig_hair.is_file():
+            # 贴图版用「捏过的头 + 头发外扩」的那份 rig：头发体积是几何，不是贴图，
+            # 所以必须在建面之前就改顶点；没生成成功就退回 rig-head
+            cmd[cmd.index("--npz") + 1] = rig_hair
         run(cmd, f"glb {fname}")
 
     # 登记，页面靠它找文件

@@ -518,4 +518,23 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
   --out data/anny/face-uv-head.npz --atlas data/anny/face-atlas-head.png
 ```
 
-新建页那条流水线已经内置这一步（`person-build.py --head-scale 1.03,1.06`，默认值就是它），贴图版 GLB 用捏过的头（`rig-head.npz`），标准/本人两档仍用原头。
+新建页那条流水线已经内置这一步（`person-build.py --head-scale 1.03,1.06`，默认值就是它），贴图版 GLB 用捏过的头（`rig-head.npz`）再叠一层头发外扩（`rig-hair.npz`，见 §22），标准/本人两档仍用原头。
+
+## 22. 贴图版的头发：是几何，不是画上去的
+
+动作页切到「贴图」体型时看到的那颗头，现在有三处和之前不一样，都属于 A8（细节与踩坑见 `docs/DEVELOPMENT.md` §33）：
+
+| 变化 | 页面上的样子 |
+| --- | --- |
+| 头发外扩 9 mm 成了几何 | 后脑/头顶不再是一层裸肤色，头有厚度 |
+| 只有脸那一片贴照片，外面随高度过渡到发色/肤色 | 脸颊上那条锯齿硬边和额头的一圈浅色包边消失 |
+| 前后半球按身体朝向分，不按相机 | 耳边不再有一圈深色团 |
+
+侧视和 3/4 视角下，耳周仍能看到阶梯状的深色块——这是「逐顶点二分头发 + 单帧照片」的固有产物，不是渲染 bug，也不打算在移动端修（真正解法是 smart UV 多视角烘焙或 FLAME 系头，见 DEVELOPMENT §33.5/§33.6）。
+
+贴图版 GLB 的输入 rig 因此从 `rig-head.npz` 换成 `rig-hair.npz`（头发是几何，必须在建面之前生效）。重建命令：
+
+```bash
+rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/person2/*_fit_tex.glb
+.venv/Scripts/python.exe scripts/person-build.py --name person2 --skip-masks
+```
