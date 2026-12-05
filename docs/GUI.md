@@ -2,7 +2,7 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`style.css?v=96`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=7`、`char-info.js?v=1`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`style.css?v=97`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=8`、`char-info.js?v=2`。改任何前端文件都要同步升版号，见 §3。
 > 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
@@ -321,3 +321,11 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - 参数在 `.srcOpts` 里：`grid-template-columns: repeat(auto-fit, minmax(104px, 1fr))`，字段名在上、控件在下，一屏放 8 个字段不换行。
 - **竖排字段里的自绘下拉必须显式给 `height: 38px` 和 `flex: 0 0 auto`**：`.srcRow .sel{flex:1 1 240px}` 是给横排写的，在 column 字段里那个 240 会变成高度，字段一下被撑到 264px（坑 90）。
 - 新增的 select 是懒挂载出来的，要自己调一次 `window.enhanceSelect(sel)`，否则会掉回原生灰列表（坑 57）。
+
+## 15. 体型两版：标准 / 本人
+
+- 动作页工具行多一组分段胶囊 `#chrBody`（`标准` / `本人`），排在「动作」胶囊后面、速度前面，和页签共用 `.seg.dock` 的胶囊逻辑。切过去只是换 GLB：`/anny/dance_hiphop.glb` → `/anny/dance_hiphop_fit.glb`，三套动作各有一份 `_fit` 版本，骨架都是同一套 104 骨，所以动作不中断。
+- `char.js` 里 GLB 缓存键带体型后缀（`dance_hiphop@fit`），来回切不会重复下载；顶栏 meta 在本人版会多出「按本人量测」。
+- 骨架页多一块「按本人量测（`fit-person2.json`）」：身高 1.80 m / 肩宽 33.4 cm / 髋宽 19.0 cm / 拟合残差 5.2%。数据来自 `/api/char/info` 的 `fit` 字段；没有 `fit-person2.json` 时整块 `display:none`，不写占位数字。
+- 后端 `char_info()` 只读磁盘：`fit-person2.json` 的 phenotype、残差、11 段模型长与目标长，外加 `anny-fit.glb` 的大小。拟合重跑后刷新页面就变。
+

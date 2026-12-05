@@ -10,6 +10,8 @@ os.environ.setdefault("ANNY_CACHE_DIR", os.path.join(os.path.dirname(__file__), 
 os.environ.setdefault("WARP_CACHE_PATH", os.path.join(os.path.dirname(__file__), "..", ".tools", "warp-cache"))
 
 import numpy as np
+import torch
+
 import anny
 
 
@@ -18,6 +20,7 @@ def main():
     ap.add_argument("--out", default="data/anny/rig-rest.npz")
     ap.add_argument("--rig", default="anny")
     ap.add_argument("--topology", default="anny")
+    ap.add_argument("--fit", default="", help="anny-fit.py 给的 phenotypes JSON；空则用默认体型")
     args = ap.parse_args()
 
     model = anny.Anny(rig=args.rig, topology=args.topology)
@@ -25,7 +28,19 @@ def main():
 
     labels = list(model.bone_labels)
     parents = [int(p) for p in model.bone_parents]  # list，不是 tensor
-    heads = model.template_bone_heads.detach().cpu().numpy().astype(np.float32)
+    fit = {}
+    if args.fit:
+        import json
+        report = json.loads(open(args.fit, encoding="utf-8").read())
+        fit = {k: float(v) for k, v in report["phenotypes"].items() if k in model.phenotype_labels}
+        print("phenotypes:", fit)
+        with torch.no_grad():
+            out = model(phenotype_kwargs=fit)
+        heads = out["rest_bone_heads"][0].detach().cpu().numpy().astype(np.float32)
+        verts = out["rest_vertices"][0].detach().cpu().numpy().astype(np.float32)
+    else:
+        heads = model.template_bone_heads.detach().cpu().numpy().astype(np.float32)
+        verts = model.template_vertices.detach().cpu().numpy().astype(np.float32)
     # anny 没有 template_bone_tails：用子骨的 head 当 tail，叶子骨给 3 cm 残端
     tails = np.zeros_like(heads)
     children = {p: [i for i, q in enumerate(parents) if q == p] for p in set(parents)}
@@ -37,7 +52,6 @@ def main():
             direction = heads[i] - heads[parents[i]] if parents[i] >= 0 else np.array([0, 0, 1], np.float32)
             norm = np.linalg.norm(direction)
             tails[i] = heads[i] + (direction / norm * 0.03 if norm > 1e-6 else np.array([0, 0, 0.03], np.float32))
-    verts = model.template_vertices.detach().cpu().numpy().astype(np.float32)
     faces = model.faces.detach().cpu().numpy().astype(np.int32)
     v_idx = model.vertex_bone_indices.detach().cpu().numpy().astype(np.int32)
     v_w = model.vertex_bone_weights.detach().cpu().numpy().astype(np.float32)

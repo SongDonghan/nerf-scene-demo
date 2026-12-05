@@ -1,6 +1,7 @@
 # python 环境（本地生成，不入库）
 .venv/
 .venv-ff/
+.venv-cv/
 .uv-cache/
 .uv-python/
 __pycache__/

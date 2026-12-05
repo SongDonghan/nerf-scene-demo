@@ -14,6 +14,7 @@ const stage = document.getElementById("chrStage");
 const elClipName = document.getElementById("chrClipName");
 const elMeta = document.getElementById("chrMeta");
 const elClips = document.getElementById("chrClips");
+const elBody = document.getElementById("chrBody");
 const elSpeed = document.getElementById("chrSpeed");
 const elPlay = document.getElementById("chrPlay");
 const elGrid = document.getElementById("chrGrid");
@@ -75,6 +76,7 @@ let model = null;
 let mixer = null;
 let action = null;
 let current = "dance_hiphop";
+let body = "std";
 let playing = true;
 const cache = new Map();
 
@@ -113,16 +115,23 @@ function playClip(name) {
   }
 }
 
+// 体型两版：标准（Anny 默认胖瘦）与本人（fit-person2.json 解出来的 phenotype）。
+// 文件名规则 *_fit.glb，两条都带着同一套 104 骨，切过去动作不中断。
+function urlFor(name) {
+  return "/anny/" + name + (body === "fit" ? "_fit" : "") + ".glb";
+}
+
 async function load(name) {
   const info = CLIPS[name];
   playClip(name);
   elMeta.textContent = "加载中…";
-  if (!cache.has(name)) {
+  const key = name + (body === "fit" ? "@fit" : "@std");
+  if (!cache.has(key)) {
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(info.url);
-    cache.set(name, gltf);
+    const gltf = await loader.loadAsync(urlFor(name));
+    cache.set(key, gltf);
   }
-  const gltf = cache.get(name);
+  const gltf = cache.get(key);
   if (model) {
     scene.remove(model);
     if (skeletonHelper) {
@@ -149,7 +158,10 @@ async function load(name) {
     if (!boneCount && o.isSkinnedMesh && o.skeleton) boneCount = o.skeleton.bones.length;
   });
   const elHead = document.getElementById("chrHeadMeta");
-  if (elHead && boneCount) elHead.textContent = "Anny 骨架 · " + boneCount + " 骨 · 30 fps";
+  if (elHead) {
+    elHead.textContent = "Anny 骨架 · " + (boneCount ? boneCount + " 骨" : "104 骨") +
+      (body === "fit" ? " · 按本人量测" : "") + " · 30 fps";
+  }
 
   skeletonHelper = new THREE.SkeletonHelper(model);
   skeletonHelper.visible = elSkel.getAttribute("aria-pressed") === "true";
@@ -176,6 +188,20 @@ elClips.addEventListener("click", (ev) => {
   const name = btn.dataset.clip;
   if (name === current) return;
   load(name).catch((err) => {
+    elMeta.textContent = "加载失败：" + err.message;
+  });
+});
+
+elBody.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-body]");
+  if (!btn || btn.dataset.body === body) return;
+  body = btn.dataset.body;
+  for (const b of elBody.querySelectorAll("[data-body]")) {
+    const on = b.dataset.body === body;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-selected", String(on));
+  }
+  load(current).catch((err) => {
     elMeta.textContent = "加载失败：" + err.message;
   });
 });

@@ -820,7 +820,7 @@ def char_info() -> dict:
     now = time.time()
     if CHAR_CACHE["data"] and now - CHAR_CACHE["at"] < 5.0:
         return CHAR_CACHE["data"]
-    out = {"rig": None, "bones": [], "clips": []}
+    out = {"rig": None, "bones": [], "clips": [], "fit": None}
     rig = ROOT / "data" / "anny" / "rig-rest.npz"
     if rig.is_file():
         try:
@@ -840,6 +840,26 @@ def char_info() -> dict:
             out["bones"] = [str(x) for x in d["labels"].tolist()]
         except Exception as exc:
             out["rig_error"] = str(exc)
+    # 量测版体型：anny-fit.py 写出的 phenotype 解，配 anny-fit.glb 与 *_fit.glb
+    fit_json = ROOT / "data" / "anny" / "fit-person2.json"
+    fit_glb = ROOT / "data" / "anny" / "anny-fit.glb"
+    if fit_json.is_file():
+        try:
+            fit = json.loads(fit_json.read_text(encoding="utf-8"))
+            out["fit"] = {
+                "file": fit_json.name,
+                "phenotypes": fit.get("phenotypes") or {},
+                "pinned": fit.get("pinned") or {},
+                "rel_rms": fit.get("rel_rms"),
+                "height_model_m": fit.get("height_model_m"),
+                "height_target_m": fit.get("height_target_m"),
+                "segments_model_m": fit.get("segments_model_m") or {},
+                "segments_target_m": fit.get("segments_target_m") or {},
+                "glb": fit_glb.name if fit_glb.is_file() else None,
+                "glb_bytes": fit_glb.stat().st_size if fit_glb.is_file() else None,
+            }
+        except Exception as exc:
+            out["fit_error"] = str(exc)
     for key, label in (("dance_hiphop", "舞蹈"), ("walk", "走路"), ("idle_fight", "待机")):
         glb = ROOT / "data" / "anny" / (key + ".glb")
         if not glb.is_file():

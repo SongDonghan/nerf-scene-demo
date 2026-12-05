@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=96">
+<link rel="stylesheet" href="/style.css?v=97">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -57,6 +57,13 @@
               <button class="tab" type="button" data-clip="idle_fight" role="tab" aria-selected="false">待机</button>
             </div>
             <div class="chrField">
+              <span class="chrFieldLabel" id="chrBodyLabel">体型</span>
+              <div class="chrBody seg dock" id="chrBody" role="tablist" aria-labelledby="chrBodyLabel">
+                <button class="tab is-on" type="button" data-body="std" role="tab" aria-selected="true">标准</button>
+                <button class="tab" type="button" data-body="fit" role="tab" aria-selected="false">本人</button>
+              </div>
+            </div>
+            <div class="chrField">
               <label for="chrSpeed">速度</label>
               <input id="chrSpeed" class="srcNum" type="number" value="1" min="0.2" max="2" step="0.1">
             </div>
@@ -87,6 +94,11 @@
         <p class="chrNote">Anny 的静止姿势是 A-pose：上臂比水平低 50.4°，脚踝在 ±0.220 m 而髋只有 ±0.110 m。
           Mixamo 是 T-pose，所以重定向只能按「旋转增量」（R<sub>pose</sub> × R<sub>rest</sub><sup>-1</sup>）算，
           直接抄世界矩阵会把两家的 roll 差异一起带进来。</p>
+        <h3 class="chrSub">按本人量测（<span class="mono" id="rigFitSrc">fit-person2.json</span>）</h3>
+        <dl class="rigfigs" id="rigFitFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
+        <p class="chrNote">17 个 COCO 关节在 120 帧里三角化出骨段长，再解 Anny 的 6 个 phenotype。
+          围度（muscle / weight）只管胖瘦、几乎不动骨段长，靠长度拟合会被顶到边界，所以钉在 0.5，
+          等轮廓那一版再放开。</p>
         <h3 class="chrSub">骨骼（<span class="num" id="rigBoneCount">--</span>）</h3>
         <ul class="rigbones" id="rigBones"></ul>
       </section>
@@ -122,7 +134,7 @@
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=1"></script>
-<script type="module" src="/char.js?v=7"></script>
+<script src="/char-info.js?v=2"></script>
+<script type="module" src="/char.js?v=8"></script>
 </body>
 </html>

@@ -1705,3 +1705,39 @@ Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-ret
 
 - **90** `flex: 1 1 240px` 写在「横排下拉」上是对的，搬到**竖排字段**（`flex-direction: column`）里就变成「高度至少 240」，加上 label 后字段被撑到 264px、整行错位、卡片溢出 76px。竖排字段里的自绘下拉必须 `flex: 0 0 auto; width: 132px; height: 38px` 三件套写全。
 - **91** 分段里新加的 `<select>` 是懒挂载出来的，`app.js` 启动时那次 `enhanceSelect` 扫不到，必须挂载时自己调一次，否则会在深色玻璃底上露出原生灰列表（坑 57 的同款）。
+
+## 22. 体型拟合：照片 → 骨段长 → Anny phenotype（2026-12-05 实测）
+
+### 22.1 流水线
+
+四步，全部可重跑，中间产物都落在磁盘上（不给页面写死数字）：
+
+1. **抠图** `scripts/person-mask.py` → `data/ns/person2/masks/NNNN.png`，120 张，人像模型 u2net_human_seg，前景占比 0.26–0.34。
+2. **2D 关键点** `scripts/person-keypoints.py` → `keypoints.json`，MediaPipe Pose（heavy task），120 帧里 91 帧拿到 ≥12 个 COCO 点。
+3. **三角化 + 米制化** `scripts/person-triangulate.py` → `joints3d.json`：17 关节、scale 0.2243（由稀疏点云拟合地面、假设机位高 1.55 m 反推）、稳健重投影 20–32 px；给出 11 段骨长与身高 1.762 m。
+4. **解 phenotype** `scripts/anny-fit.py` → `data/anny/fit-person2.json`：6 个标签里 `gender / age / height / proportions` 参与最小二乘，`muscle / weight` 钉在 0.5；残差 = 各段相对误差（按 SEGMENTS 权重）+ 1.0×身高相对误差 + 0.06×|θ−0.5| 先验。
+
+出资产：`anny-dump-rig.py --fit` → `rig-fit.npz` → `anny-build-rig.py` → `anny-fit.glb`；
+三条动作再用 `mixamo-retarget.py --npz rig-fit.npz` 重定向成 `dance_hiphop_fit.glb / walk_fit.glb / idle_fight_fit.glb`（每条约 7 s）。
+
+### 22.2 拟合结果
+
+- phenotypes：`gender 0.40`（`--gender-max` 卡住）、`age 0.5404`、`height 0.6101`、`proportions 0.5416`、`muscle/weight 0.5`（钉死）。
+- 相对 RMS 5.2%，模型身高 1.803 m vs 量测 1.762 m（+2.3%）。
+- 分项（模型相对量测）：肩宽 0.352→0.334（−5.2%）、髋宽 0.199→0.190（−4.5%）、大腿 −2.4%/+4.5%、小腿 +1.5%/+3.9%、上臂 −7.9%/−7.3%、前臂 +8.3%/+3.3%、躯干 −3.6%。
+- 上肢偏差最大：MediaPipe 的肘/腕点落在关节中心，量出来的段长天生偏短，Anny 再怎么调也只能在 5–8% 附近折中。
+
+### 22.3 界面
+
+- 动作页多一组「体型」分段胶囊：`标准` / `本人`。切过去只是换 GLB（`*_fit.glb`），骨架同一套 104 骨，动作不中断；顶栏那句 meta 会多出「按本人量测」。
+- 骨架页多一块「按本人量测」：身高 / 肩宽 / 髋宽 / 拟合残差，数据来自 `/api/char/info` 新增的 `fit` 字段（读 `fit-person2.json` 与 `anny-fit.glb`）。没跑过拟合时整块隐藏，不编数字。
+
+### 22.4 坑（编号接第 21 节）
+
+- **92** COLMAP 的 `c2w` 是 OpenGL 约定（x 右、y 上、z 向后），像素坐标是 OpenCV（y 下、z 向前），**投影矩阵必须 `K @ diag(1,-1,-1) @ inv(c2w)[:3,:]`**。只翻 z 会让 v 关于画面中线镜像、重投影 ~200 px；交换 xy 更糟（391 px）。判定方法：拿 nose 关节做「两视角三角化 + 第三视角校验」，as-is 215 px、只翻 u 208 px、只翻 v 42.7 px、u+v 都翻 156 px。
+- **93** mediapipe 1.3.0 已经没有 `mp.solutions`，必须走 tasks API：`vision.PoseLandmarkerOptions(base_options=mp_python.BaseOptions(model_asset_path=...), running_mode=vision.RunningMode.IMAGE)`，`pose.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))` 取 `res.pose_landmarks[0]`，用完 `pose.close()`。
+- **94** rembg 的权重走 pooch/requests 会 `RemoteDisconnected`，用 urllib 直接下 `u2net_human_seg.onnx`（176 MB）到 `.tools/u2net`，跑脚本前设 `U2NET_HOME`。
+- **95** Anny 骨架只有 6 个 phenotype 标签（`gender / age / muscle / weight / height / proportions`），`cupsize / firmness / african / asian / caucasian` 传进去直接 `ValueError`；入口是 `model(phenotype_kwargs={...})`，返回值里的 `rest_bone_heads / rest_vertices` 才是量测版骨架。
+- **96** `muscle / weight` 只管围度、几乎不动骨段长，放进长度最小二乘会被顶到边界（1.0）把人捏胖。它们要等轮廓量测（mask 已备好），长度这一版先钉 0.5。
+- **97** `render-glb.py` 里有 `import bpy`，只能拿 `blender.exe -b --python scripts/render-glb.py` 跑，`.venv` 里没有 bpy。
+

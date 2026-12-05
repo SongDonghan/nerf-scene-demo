@@ -14,6 +14,8 @@
   var elRigFigs = document.getElementById("rigFigs");
   var elRigBones = document.getElementById("rigBones");
   var elRigCount = document.getElementById("rigBoneCount");
+  var elRigFitFigs = document.getElementById("rigFitFigs");
+  var elRigFitSrc = document.getElementById("rigFitSrc");
   var elRtMeta = document.getElementById("rtMeta");
   var elRtClips = document.getElementById("rtClips");
 
@@ -54,6 +56,27 @@
     });
   }
 
+  /* 量测版：fit-person2.json 解出来的体型，配 anny-fit.glb / *_fit.glb 两条资产。
+     只在真有文件时画，没跑过拟合就整块留空，不编数字。 */
+  function paintFit(info) {
+    if (!elRigFitFigs) return;
+    var fit = info.fit;
+    if (!fit) {
+      elRigFitFigs.style.display = "none";
+      var src0 = elRigFitSrc;
+      if (src0) src0.textContent = "还没有拟合结果";
+      return;
+    }
+    elRigFitFigs.style.display = "";
+    if (elRigFitSrc) elRigFitSrc.textContent = fit.file || "fit-person2.json";
+    var seg = fit.segments_model_m || {};
+    elRigFitFigs.textContent = "";
+    elRigFitFigs.appendChild(fig("身高（m）", (fit.height_model_m || 0).toFixed(2)));
+    elRigFitFigs.appendChild(fig("肩宽（cm）", ((seg.shoulder_width || 0) * 100).toFixed(1)));
+    elRigFitFigs.appendChild(fig("髋宽（cm）", ((seg.hip_width || 0) * 100).toFixed(1)));
+    elRigFitFigs.appendChild(fig("拟合残差", ((fit.rel_rms || 0) * 100).toFixed(1) + "%"));
+  }
+
   function paintClips(info) {
     var clips = info.clips || [];
     if (elMetaClips) elMetaClips.textContent = String(clips.length);
@@ -92,6 +115,7 @@
       .then(function (r) { return r.json(); })
       .then(function (info) {
         paintRig(info);
+        paintFit(info);
         paintClips(info);
       })
       .catch(function () {

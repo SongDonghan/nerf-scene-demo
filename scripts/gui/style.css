@@ -3152,12 +3152,12 @@ body::-webkit-scrollbar { display: none; }
 }
 
 /* 动作切换复用新建页的分段胶囊：.seg 自带的上外边距在工具行里会把胶囊顶下去 */
-.chrClips { display: inline-flex; flex-wrap: wrap; }
+.chrClips, .chrBody { display: inline-flex; flex-wrap: wrap; }
 .chrBar .seg { margin: 0; }
 .chrBar .seg .tab { height: 30px; padding: 0 15px; font-size: 12.5px; }
 
 .chrField { display: flex; flex-direction: column; gap: var(--s1); }
-.chrField > label { font-size: 12px; color: var(--faint); }
+.chrField > label, .chrFieldLabel { font-size: 12px; color: var(--faint); }
 
 /* ---- 骨架页：一行统计 + 骨骼名清单 ---- */
 
