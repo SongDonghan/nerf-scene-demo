@@ -140,6 +140,15 @@ async function load(name) {
     }
   });
   scene.add(model);
+
+  // 顶栏那句「Anny 骨架 · N 骨」直接读蒙皮骨架的真实骨数，别写死
+  let boneCount = 0;
+  model.traverse((o) => {
+    if (!boneCount && o.isSkinnedMesh && o.skeleton) boneCount = o.skeleton.bones.length;
+  });
+  const elHead = document.getElementById("chrHeadMeta");
+  if (elHead && boneCount) elHead.textContent = "Anny 骨架 · " + boneCount + " 骨 · 30 fps";
+
   skeletonHelper = new THREE.SkeletonHelper(model);
   skeletonHelper.visible = elSkel.getAttribute("aria-pressed") === "true";
   skeletonHelper.material.linewidth = 1;
@@ -206,6 +215,8 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+// 从骨架/重定向页签切回来时舞台刚从 display:none 变回有尺寸，补一次重算
+document.addEventListener("pane:show", () => { setTimeout(resize, 40); });
 
 const clock = new THREE.Clock();
 function tick() {

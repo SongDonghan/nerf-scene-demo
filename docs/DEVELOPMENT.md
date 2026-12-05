@@ -549,7 +549,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 12. **原生 `<select>` 的弹出层无法样式化**：给 `<option>` 写任何 CSS 都不生效（Chromium 用系统菜单）。要做「圆角玻璃 + 自有滚动条 + 禁用项说明」，只能自绘：原生 `<select>` 绝对定位、`opacity: 0` 覆盖成「值 + change 事件」的数据源，面板用 `div[role=listbox]` + `li[role=option]` 重建；长选项末尾的「（brush 不可用）」拆成独立 `<em>` 右对齐，正文单行省略号，否则窄侧栏里会折成两行
 13. **静态背景层会盖住动画层**：`body::before` 是四团 `radial-gradient` + `z-index:-1` 的整页渐变，后来又挂了一个 `.aurora` 动画层；两层都铺满视口、`body::before` 在上面且自己不透明，于是动画在底下白转，肉眼只看到静止的紫光（用户原话「背景没有真正流动」）。修法：**整块删掉** `body::before`（连 `@keyframes auroraDrift` 与减少动效里的 `body::before { animation: none }` 一起清），只留 `mix-blend-mode: screen` 的三个 `.blob`。判定「到底动没动」别靠看，用两帧像素差：3 秒间隔 `mean |Δ| 7.65`、`47.5% 像素 >6` 才算通过。
 14. **悬停规则只改底色不改字色 = 白底白字**：基础规则 `style.css:771` 是 `.btn:hover:not(:disabled) { border-color: var(--ink); background: var(--white); }`，浅色主题下没问题；换成深色主题后 `--ink` 变成浅色（`#F3F4FA`），悬停时白底 + 浅色字，按钮文字整段消失（用户截图「渲染视频」只剩白块）。修法：在视觉层里用同一选择器重写**成对属性**——玻璃底 + `color: var(--ink)`，不要让 hover 只覆盖 background。
-15. **锚点跳转会被 sticky 顶栏吃掉一截**：`.topbar` 是 `position: sticky; top: 0` 且约 60px 高，`href="#train"` 或 `scrollIntoView()` 会把目标区块顶到视口 0 位，标题被压在顶栏下面（截图里「训练工作台」整行不见）。修法：目标区块写 `scroll-margin-top: 96px`（`scrollIntoView` 与锚点跳转都认这个值）。另一个相关坑：页面真正的滚动容器是 `.main`（`overflow-y:auto`），`window.scrollTo()` 对它无效，截图脚本必须改 `.main.scrollTop`。
+15. **锚点跳转会被 sticky 顶栏吃掉一截**：`.topbar` 是 `position: sticky; top: 0` 且约 60px 高，`href="#train"` 或 `scrollIntoView()` 会把目标区块顶到视口 0 位，标题被压在顶栏下面（截图里页头标题整行不见）。修法：目标区块写 `scroll-margin-top: 96px`（`scrollIntoView` 与锚点跳转都认这个值）。另一个相关坑：页面真正的滚动容器是 `.main`（`overflow-y:auto`），`window.scrollTo()` 对它无效，截图脚本必须改 `.main.scrollTop`。
 16. **画布排在图片下方会被 `overflow:hidden` 裁掉**：实时区块的 `.evalshot` 里先有一张 `<img>`（切图预览）、再放一个 `<canvas>`（点云）；两者都是普通块级元素时 canvas 排在图片下方，容器又写了 `overflow: hidden` 并固定高度，结果画布整块落在可视区之外——现象是「点云模式全黑，只有一个光标」。修法：`.evalshot { position: relative }`，并把内部的 `img` / `canvas` / `.efill` 全部改成 `position: absolute; inset: 0; width: 100%; height: 100%`，由 `hidden` 决定谁可见。
 17. **`[hidden]{display:none !important}` 之后，画布必须自己「显式显示」**：全局兜底让 `hidden` 真正生效，但 `<canvas id="pcCanvas" hidden>` 的隐藏状态也只有 JS 能解除；`renderEval()` 当时只切了 `#evalChart` / `#pcCtl` 的 `hidden`，全项目又只有实时查看器调用 `LPC.show()`，没有 `PC.show()`，于是点云页签永远是黑的（数据早已加载、`PC.has()` 为 true）。修法：`var pcon = EV.tab === "pointcloud" && window.PC && PC.has(); ... PC.show(!!pcon)`——**每个查看器实例自己负责自己的显隐**，别指望另一个实例顺手打开。
 
@@ -1656,3 +1656,30 @@ Anny 是 **A-pose**（上臂下垂 50.4°，脚踝间距 0.44 m）。`mixamo-ret
 - **81** 等宽字体才能用「宽度 ÷ 字符数」反算字号。比例字（Inter Tight）每个字母宽窄不同，最长词只能靠实测，换一个词就溢出。
 - **82** 跨文档转场的 `::view-transition-*` 样式来自**目标页**的 CSS。想放慢看效果，override 必须写进 `style.css`；写在跳转前的页面 `<style>` 里对这次转场完全无效（实测 6s override 写错地方，抓到的帧已经是终态）。
 - **83** 用 `ego_script` 里 `page.evaluate(click)` + `setTimeout` 抓转场中间帧会失败（`ok:false`，导航销毁了 JS 上下文）。改成 `ego_click` 触发导航、再用两次工具调用之间的时间差截图；或者把动画时长临时调到 6s，留给下一轮调用。
+\n## 20. 两个工作台同构 + 开始页字体换成 Cascadia Mono（2026-12-05 实测）\n\n### 20.1 改了什么\n\n- **统一的壳**： 从「一个居中卡片 + 底部控制条」的调试页，重写成与  同构的工作台——同一个 、同一个  页签、同样四件套（← 开始页 / 计数 chip / GPU chip / 状态点）。人物页签是「动作 / 骨架 / 重定向」。\n- **panes.js 去写死**：原来  写死，两个页面共用一个文件就没法用。现在  按  枚举，localStorage 键取 （场景 、人物 ），hash 解析抽成 。\n- **新路由 **： 读  + 三个 GLB，5 秒缓存；前端  填骨架页与重定向页。\n- **场景工作台改名**：h1、、 全部从「训练工作台」改成「场景工作台」（路由  不变，旧书签照样进）。\n- **开始页字体**：SleetMono（21 KB）换成 **Cascadia Mono**（ 拷到 ，371 KB），字号从  放大到 ，一行放不下就按词折成两行；打字节奏整体放慢。同时删掉标题下面那句副标题。\n\n### 20.2 实测\n\n- ：rig bones 104 / verts 13,718 / faces 27,420 / influences 9 / size [0.993,0.423,1.666]；clips dance_hiphop 4.50 s·135 keys·3.97 MB、walk 1.00 s·30 keys·3.88 MB、idle_fight 1.10 s·33 keys·3.89 MB。\n- 1256×774：动作页卡片 113..735（吃满）、舞台 172..624、控制条 630..710；骨架页 5 个统计格 + 104 骨网格（页面可滚动）；重定向页表格 + 三行流程，pane 垂直居中。\n- 开始页： 两行、在「Splatting」前断行、无横向溢出；， 计数 1。\n- 场景页无回归：h1「场景工作台」、四个页签切换正常、 里  与  互不干扰。\n- sloplint：// 三个都配  跑，均 **0 FAIL**（97 REFLEX / 26 WARN，都是历史遗留的 REFLEX 与 F7/F24 提示）； 单独跑 0 FAIL。 过 ， 过 。\n\n### 20.3 坑（编号接第 19 节）\n\n- **84** 换页面字体不能直接引用系统路径。 的  必须是站内 URL，字体文件要拷进 （ 前缀在  里放行）。少了这一步浏览器静默回退，页面上看不出报错、只是字不对。\n- **85** 打字区从「单行 + nowrap」改成「最多两行」后， 必须按**两行**写（）。只按一行写时，短词换成长词会多出一行，下面的说明和右侧入口卡整体上下跳一行的距离。\n- **86** 两个页面共用  时，localStorage 键必须分开（）。共用一个键的后果：在人物页点「重定向」，回到场景页会停在第四个页签（索引越界时还会落到空 pane）。\n- **87** 页签集合不要再写死数组。加一个页签要同时改 NAMES、HTML、CSS 三处，漏一处就是「点了没反应」。 按  枚举之后，HTML 里加一个  就自动生效。\n- **88** GLB 的动画时长不用回 Blender 读：GLB 是 ，JSON 里  指向一个 accessor，它的  就是时长（秒）、 是关键帧数（示例：dance 4.50 s / 135 keys）。注意 JSON chunk 长度按 4 字节对齐，尾部有空格填充， 前要 。\n- **89** 内容少的页签（重定向只有一张表）如果照常  排，卡片会孤零零贴在顶部、下面一大片空的极光背景，看起来像没加载完。要么补一块内容（三行流程说明），要么 。\n
+## 20. 两个工作台同构 + 开始页字体换成 Cascadia Mono（2026-12-05 实测）
+
+### 20.1 改了什么
+
+- **统一的壳**：`/char` 从「一个居中卡片 + 底部控制条」的调试页，重写成与 `/ws` 同构的工作台——同一个 `.app/.topbar/.main/.pane/.card`、同一个 `.dock` 页签、同样四件套（← 开始页 / 计数 chip / GPU chip / 状态点）。人物页签是「动作 / 骨架 / 重定向」。
+- **panes.js 去写死**：原来 `NAMES=["new","run","roam","eval"]` 写死，两个页面共用一个文件就没法用。现在 `collect()` 按 `[data-ptab]` 枚举，localStorage 键取 `body[data-pane-key]`（场景 `ws.pane`、人物 `ws.char.pane`），hash 解析抽成 `hashName()`。
+- **新路由 `/api/char/info`**：`char_info()` 读 `data/anny/rig-rest.npz` + 三个 GLB，5 秒缓存；前端 `char-info.js` 填骨架页与重定向页。
+- **场景工作台改名**：h1、`<title>`、`aria-label` 全部从「训练工作台」改成「场景工作台」（路由 `/ws` 不变，旧书签照样进）。
+- **开始页字体**：SleetMono（21 KB）换成 **Cascadia Mono**（`C:\Windows\Fonts\CascadiaMono.ttf` 拷到 `scripts/gui/fonts/CascadiaMono.ttf`，371 KB），字号从 `min(66px, 100cqw/12.6)` 放大到 `min(104px, 100cqw/7.4)`，一行放不下就按词折成两行；打字节奏整体放慢。同时删掉标题下面那句副标题。
+
+### 20.2 实测
+
+- `/api/char/info`：rig bones 104 / verts 13,718 / faces 27,420 / influences 9 / size [0.993,0.423,1.666]；clips dance_hiphop 4.50 s·135 keys·3.97 MB、walk 1.00 s·30 keys·3.88 MB、idle_fight 1.10 s·33 keys·3.89 MB。
+- 1256×774：动作页卡片 113..735（吃满）、舞台 172..624、控制条 630..710；骨架页 5 个统计格 + 104 骨网格（页面可滚动）；重定向页表格 + 三行流程，pane 垂直居中。
+- 开始页：`3D Gaussian / Splatting` 两行、在「Splatting」前断行、无横向溢出；`scrollWidth == clientWidth == 1256`，`h1` 计数 1。
+- 场景页无回归：h1「场景工作台」、四个页签切换正常、`localStorage` 里 `ws.pane` 与 `ws.char.pane` 互不干扰。
+- sloplint：`index.html`/`home.html`/`char.html` 三个都配 `style.css` 跑，均 **0 FAIL**（97 REFLEX / 26 WARN，都是历史遗留的 REFLEX 与 F7/F24 提示）；`ff.html` 单独跑 0 FAIL。`node --check` 过 `home.js/char.js/char-info.js/panes.js`，`py_compile` 过 `ns-gui.py`。
+
+### 20.3 坑（编号接第 19 节）
+
+- **84** 换页面字体不能直接引用系统路径。`@font-face` 的 `src` 必须是站内 URL，字体文件要拷进 `scripts/gui/fonts/`（`/fonts/` 前缀在 `ns-gui.py` 里放行）。少了这一步浏览器静默回退，页面上看不出报错、只是字不对。
+- **85** 打字区从「单行 + nowrap」改成「最多两行」后，`min-height` 必须按**两行**写（`calc(2 * 1.14em)`）。只按一行写时，短词换成长词会多出一行，下面的说明和右侧入口卡整体上下跳一行的距离。
+- **86** 两个页面共用 `panes.js` 时，localStorage 键必须分开（`body[data-pane-key]`）。共用一个键的后果：在人物页点「重定向」，回到场景页会停在第四个页签（索引越界时还会落到空 pane）。
+- **87** 页签集合不要再写死数组。加一个页签要同时改 NAMES、HTML、CSS 三处，漏一处就是「点了没反应」。`collect()` 按 `[data-ptab]` 枚举之后，HTML 里加一个 `<a data-ptab>` 就自动生效。
+- **88** GLB 的动画时长不用回 Blender 读：GLB 是 `12 字节头 + JSON chunk + BIN chunk`，JSON 里 `animations[0].samplers[0].input` 指向一个 accessor，它的 `max[0]` 就是时长（秒）、`count` 是关键帧数（示例：dance 4.50 s / 135 keys）。注意 JSON chunk 长度按 4 字节对齐，尾部有空格填充，`json.loads` 前要 `strip()`。
+- **89** 内容少的页签（重定向只有一张表）如果照常 `flex-start` 排，卡片会孤零零贴在顶部、下面一大片空的极光背景，看起来像没加载完。要么补一块内容（三行流程说明），要么 `.pane.is-on{justify-content:center}`。

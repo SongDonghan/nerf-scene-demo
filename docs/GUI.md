@@ -2,14 +2,14 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`index.html` 引用 `style.css?v=89`、`app.js?v=66`、`source.js?v=12`、`panes.js?v=3`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`style.css?v=94`、`app.js?v=66`、`source.js?v=12`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=6`、`char-info.js?v=1`。改任何前端文件都要同步升版号，见 §3。
 > 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
 
 ## 1. 三条不能破的原则
 
-1. **一个页面只有一个 h1**（顶栏 `品牌标记 + 训练工作台`），分区标题一律 `<h2 class="h2">` 或 `.label`。页头再出现第二个大标题会立刻挤掉首屏内容。
+1. **一个页面只有一个 h1**（顶栏 `品牌标记 + 场景工作台` / `+ 人物工作台`），分区标题一律 `<h2 class="h2">` 或 `.label`。页头再出现第二个大标题会立刻挤掉首屏内容。
 2. **颜色、字号、圆角、时长只走令牌**（§4）。文件里不允许出现裸 `#hex`（品牌 SVG 描边除外）、不允许 `transition: all`、不允许用 `color-mix()` 拼不透明度（见坑 54）。
 3. **每个可交互元素都要有 `:focus-visible` 与键盘路径**；动画一律在 `@media (prefers-reduced-motion: reduce)` 里退化成静态。
 
@@ -28,7 +28,9 @@
 | `source.js` | 新建三段（已有数据集 / 单图 / 少图）的 HTML 与逻辑，懒挂载 | 全局工具函数 |
 | `splat-view.js` `pointcloud.js` | WebGL2 高斯查看器 / WebGL1 点云查看器 | DOM 布局 |
 | `home.html` `home.js` | 开始页（`/`）：左侧打字机文案、右侧「人物 / 场景」两张入口卡、底部状态行。动效只在左半边 | 工作台的分区逻辑（那是 panes.js） |
-| `char.html` | 人物动作预览页（`/char`）：three.js + GLTFLoader + AnimationMixer | 主工作台的布局 |
+| `char.html` | 人物工作台（`/char`）：与 `index.html` **同一套外壳**，三个页签「动作 / 骨架 / 重定向」；见 §13 | 场景模块的页签内容 |
+| `char.js` `char-info.js` | 动作页签的三维播放（three.js + GLTFLoader + AnimationMixer）／骨架与重定向页签的数据填充（读 `/api/char/info`） | 外壳与页签切换（panes.js） |
+| `fonts/` | 页面用到的字体文件（现为 `CascadiaMono.ttf`，371 KB）。`ns-gui.py` 按 `/fonts/` 前缀放行 | 散落的 ttf |
 | `pc.html` `splat.html` `pick.html` `ff.html` | 独立页（点云、高斯、旧入口兼容） | 共用的样式（一律引 style.css） |
 
 加载顺序固定：`panes.js` → `dock.js` → `glass.js` → `app.js` → `source.js`（后两者依赖前面的 DOM 与全局钩子）。
@@ -198,6 +200,11 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 | 满屏页总多出 48px 滚动 | `body` 的 `padding:24px` 与 `min-height:100dvh` 相加 | 65 |
 | 中文副标题提前换行 | 用 `ch` 量中文宽度 | 66 |
 | 入口卡标签被 lint 判 F63 | 用 `·` 连排标签，改成顿号 | 67 |
+| 新字体静默回退成系统字体 | 字体没拷进 `scripts/gui/fonts/`、或 `/fonts/` 路由没放行 | 79 / 84 |
+| 打字换词时下方内容上下跳 | 两行文案的 `min-height` 仍按一行算 | 85 |
+| 人物页签把场景页签的选中态顶掉 | 两个页面共用了同一个 localStorage 键 | 86 |
+| 人物页和场景页长得不一样 | 人物页自己另写了一套外壳/页签样式 | 87 |
+| 重定向页卡片悬在顶部、下面空一片 | 内容少的 pane 没做垂直居中 | 89 |
 
 ---
 
@@ -208,17 +215,19 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 | URL | 文件 | 说明 |
 |---|---|---|
 | `/` | `home.html` | 开始页：选「人物」还是「场景」 |
-| `/ws`（`/index.html` 同源） | `index.html` | 场景工作台（原四分区） |
-| `/char` | `char.html` | 人物动作预览 |
+| `/ws`（`/index.html` 同源） | `index.html` | 场景工作台（新建 / 运行 / 漫游 / 评测） |
+| `/char` | `char.html` | 人物工作台（动作 / 骨架 / 重定向），外壳与场景工作台同构，见 §13 |
 
 - 两条路线都**必须能回到开始页**：`/ws` 顶栏右侧 `.homeBack`（「← 开始页」），`/char` 页头同样是「← 开始页」指向 `/`。开始页不是一次性 splash，用户随时可以回。
 - 开始页按「左侧文案 + 右侧两张卡」两栏；`.homeTop` / `.homeGrid` / `.homeFoot` 三行用同一个 `width:min(1120px,100% - 2*clamp(24px,5vw,72px))` + `margin:0 auto`，**左边缘才会对齐在一条线上**（实测都在 x=68）。
 - `.home-body{padding:0}` 不能省：`body` 在 `style.css:108` 有 `padding:24px`，不覆盖会让 `min-height:100dvh` 溢出 48px（坑 65）。
-- 标题字是 **SleetMono**（`/fonts/SleetMono-Regular.ttf`，21 KB，随仓库走，`@font-face` 在 style.css 末尾）。等宽字体宽度可预测，字号就能用容器宽度反算：`.homeLeft{container-type:inline-size}` + `.homeType{font-size:min(66px, calc(100cqw / 12.6))}`，12.6 = 最长词 20 字符 × 每字符约 0.63em 的保守估宽。窗口怎么缩都不换行、不溢出（1256 宽下实测 54.9px，词宽 668 / 栏宽 691）。
-- 打字机动效只在 `home.js` 一处：逐字母打出 104 → 62ms（二次缓出，起手略犹豫、越打越顺，另加 ±9ms 抖动）、整词停 1.5–1.9s + 每字符 18ms、逐字母删回 38 → 26ms、删空停 480ms 换词。光标 `.homeCaret` 跟在最后一个字母后面，打字时加 `.is-typing` 停闪；`white-space:nowrap` + `min-height:1.24em`，换词时行高与右栏都不跳。
+- 标题字是 **Cascadia Mono**（`/fonts/CascadiaMono.ttf`，371 KB，从 `C:\Windows\Fonts\CascadiaMono.ttf` 拷进来，`@font-face` 在 style.css 末尾）。等宽字体宽度可预测，字号就能用容器宽度反算：`.homeLeft{container-type:inline-size}` + `.homeType{font-size:min(104px, calc(100cqw / 7.4))}`，7.4 ≈ 最长词「Gaussian」8 字符 × 每字符 0.6em 再留一点余量。1256 宽下算出约 104px（被上限夹住）。
+- 一行放不下就**按词换行成两行**（`white-space:normal` + `overflow-wrap:normal` + `text-wrap:balance`）：实测「3D Gaussian / Splatting」在「Splatting」前断开，不会把单词从中间切开（`overflow-wrap:anywhere` 才会切词，禁用）。
+- 因为最多两行，`.homeType` 的 `min-height` 必须是 **两行**（`calc(2 * 1.14em)`）：只留一行高度时换词会上下跳，右侧卡片也跟着抖（坑 85）。
+- 打字机动效只在 `home.js` 一处：逐字母打出 `(150 - 62*t²) ± 10`ms（t 为进度，起手慢、越打越快）、整词停 `2400–2850ms + 22ms/字符`、逐字母删回 `(54 - 16*t) ± 5`ms、删空停 640ms、每轮起手 620ms。光标 `.homeCaret` 是 `inline-block`（`width:4px`、`height:.84em`、`vertical-align:-.04em`），跟在最后一个字母后面，打字时加 `.is-typing` 停闪。
 - `prefers-reduced-motion: reduce` 下只显示第一个词、光标 `hidden`，不做逐字母动画。
 - 右侧卡片只用现成的卡片材质与按钮级反馈（`translateY(-2px) scale(1.012)`，按下 `.985`），不另做一套动效。卡里只有一个大标题加一枚 SVG 箭头（不能写成 `→` 文本，会被 sloplint F63 判「箭头粘在标签上」）。
-- 排版只留三样东西：大写化后的技术名、一句说明、两张卡。页头的小字标签、卡片下的标签串都去掉了；页面标题用 `.homeSr` 视觉隐藏，留给读屏。
+- 排版只留三样东西：大写化后的技术名、一句说明、两张卡。页头的小字标签、卡片下的标签串、标题下面那句副标题都去掉了；页面标题用 `.homeSr` 视觉隐藏，留给读屏。
 
 ### 12.1 共享元素转场
 
@@ -228,3 +237,39 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 - 转场伪元素的动画样式由**目标页**的 CSS 决定：调试时想放慢，必须把 override 写进 style.css，写在旧页面的 `<style>` 里对跨文档转场无效（坑 82）。
 - 副标题宽度用 `max-width:32em`，**不要用 `ch`**：中文单字比 `0` 窄，`40ch` 实测只到 ~320px 就提前换行（坑 66）。
 - 底部状态行复用 `/api/state`：数据集条数、GPU 名 + 显存占用、就绪 / 训练中；15s 轮询，失败显示「未连接」。它只是状态，不放「现在能干什么」这类说明。
+
+---
+
+## 13. 两个工作台同构（场景 / 人物）
+
+场景工作台（`/ws`）与人物工作台（`/char`）**共用一套外壳**，只换页签与 .pane 内容。加人物功能时不要另起一个页面，直接加页签。
+
+### 13.1 结构对齐
+
+两边都是：`.app > header.topbar`（brand + h1 品牌名 + `nav.topnav.dock` 页签 + `.topright` 的「← 开始页」/ 计数 chip / GPU chip / 状态点）→ `main.main > section.pane[data-pane]`。页签按钮统一 `<a class="tab" data-ptab="xxx" href="#xxx">`，由 `panes.js` 枚举（不再写死 NAMES 数组，坑 87）。
+
+| | 场景工作台 | 人物工作台 |
+|---|---|---|
+| 页签 | 新建 / 运行 / 漫游 / 评测 | 动作 / 骨架 / 重定向 |
+| 数据源 | `/api/state` `/api/runs` … | `/api/char/info`（骨骼 / 顶点 / GLB 时长，见 §13.2） |
+| 顶栏 chip | `N 数据集` | `N 动作` |
+| localStorage 键 | `ws.pane` | `ws.char.pane`（`body[data-pane-key]`） |
+
+### 13.2 `/api/char/info`
+
+`scripts/ns-gui.py` 里的 `char_info()`，5 秒缓存，返回三段：
+
+- `rig`：读 `data/anny/rig-rest.npz`（`allow_pickle=True`，键 `vertices/faces/labels/parents/heads/tails/bone_indices/bone_weights`）→ 骨数 104、顶点 13,718、三角面 27,420、每顶点 9 影响、尺寸 `[0.99, 0.42, 1.67]`。
+- `bones`：104 个骨名，直接铺成 .rigbones 网格。
+- `clips`：扫 `data/anny/{dance_hiphop,walk,idle_fight}.glb`，**解析 GLB 的 JSON chunk**，用 `accessors[sampler.input].max/count` 拿时长与关键帧数（不用 Blender 重开，坑 88）；源文件按 `data/mixamo/<key>_noskin.fbx` 配对。
+
+### 13.3 三个页签的排版
+
+- **动作**：卡片吃满视口高度（`.pane[data-pane="clips"].is-on{flex:1 1 auto}`），里面 `.chr` 是 `minmax(0,1fr) auto` 两行——舞台吃剩余高度、控制条固定在底部。舞台 `min-height:300px`，三维画布用 `ResizeObserver` + `pane:show` 双重触发重算（页签隐藏时画布尺寸是 0）。
+- **骨架**：5 个统计格（骨/顶点/三角面/影响/尺寸）+ A-pose 说明 + 104 骨网格，内容长，页面正常滚动。
+- **重定向**：一张动作表（源文件、时长、关键帧、GLB 大小）+ 三行流程说明（读静止矩阵 → 求旋转增量 → 写回导出）。内容少，pane 用 `justify-content:center` 垂直居中，否则卡片孤零零悬在顶部（坑 89）。
+
+### 13.4 文案
+
+- 不要在页面上写「已修复」「已验证」这类结论；数字都来自 `/api/char/info` 的实测返回值。
+- 表里的动作名用中文（舞蹈 / 走路 / 待机），文件名用 `.rtFile` 等宽显示。

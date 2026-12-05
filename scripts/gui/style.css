@@ -2860,14 +2860,6 @@ body::-webkit-scrollbar { display: none; }
   56%, 100% { opacity: 0; }
 }
 
-.homeSub {
-  margin: 0;
-  max-width: 32em;
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: var(--muted);
-}
-
 /* ---- 右侧两张卡 ---- */
 .homeRight { display: grid; gap: var(--s3); }
 
@@ -2954,7 +2946,7 @@ body::-webkit-scrollbar { display: none; }
 @media (max-width: 900px) {
   .homeGrid { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
   .homeLeft { gap: var(--s5); }
-  .homeType { font-size: clamp(26px, 7vw, 38px); }
+  .homeType { font-size: clamp(38px, 8.4vw, 72px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2967,15 +2959,15 @@ body::-webkit-scrollbar { display: none; }
 }
 
 /* ==========================================================
-   视觉十五版 · 开始页字体、字号与共享元素转场（2026-12-05）
-   左栏只留一句话和会打字的名字：标题字换成 SleetMono 等宽，
-   字号由左栏宽度反算（20 个字符最长），窗口怎么缩都不换行也不溢出。
+   视觉十六版 · 开始页字体、字号与共享元素转场（2026-12-05）
+   左栏只留会打字的名字（说明句已删）：标题字换成 Cascadia Mono，
+   字号放大到两行，按单词换行；行高固定两行，换行时下面不会跳。
    跨页跳转走 View Transitions：两张卡各自 morph 到目标页的容器上。
    ========================================================== */
 
 @font-face {
-  font-family: "SleetMono";
-  src: url("/fonts/SleetMono-Regular.ttf") format("truetype");
+  font-family: "Cascadia Mono";
+  src: url("/fonts/CascadiaMono.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -2986,16 +2978,31 @@ body::-webkit-scrollbar { display: none; }
 
 .homeLeft { container-type: inline-size; }
 
-/* 12.6 = 最长词 20 字符 × 每字符 0.63em 的保守估宽；min() 兜住超宽屏 */
+/* 7.4 = 每行约 12.3 个字符（Cascadia Mono 的步进正好 .6em）：
+   最长的「3D Gaussian Splatting」刚好两行，短词一行，行高按两行预留。
+   min() 兜住超宽屏，cqw 保证窄窗口跟着左栏缩。 */
 .homeType {
-  font-family: "SleetMono", var(--display);
-  font-size: min(66px, calc(100cqw / 12.6));
+  display: block;
+  font-family: "Cascadia Mono", var(--display);
+  font-size: min(104px, calc(100cqw / 7.4));
   font-weight: 400;
-  line-height: 1.16;
-  letter-spacing: -.02em;
+  line-height: 1.14;
+  letter-spacing: -.012em;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-wrap: balance;
+  min-height: calc(2 * 1.14em);
 }
 
-.homeCaret { width: 3.5px; margin-left: 8px; }
+/* 光标跟着最后一个字符走，不要被 flex 推到行尾 */
+.homeCaret {
+  display: inline-block;
+  vertical-align: -.04em;
+  width: 4px;
+  height: .84em;
+  margin-left: 6px;
+}
 
 /* 页面标题只给读屏用：视觉上的标题是那行动态名字 */
 .homeSr {
@@ -3013,12 +3020,6 @@ body::-webkit-scrollbar { display: none; }
 .modcard { gap: var(--s3); padding: var(--s4) var(--s-3-5); }
 .modTop h2 { font-size: 25px; }
 .modArrow { display: inline-flex; align-items: center; font-size: 17px; }
-
-.homeSub {
-  max-width: 30em;
-  font-size: 15px;
-  line-height: 1.7;
-}
 
 /* ---- 共享元素转场 ---- */
 @view-transition { navigation: auto; }
@@ -3046,4 +3047,169 @@ body::-webkit-scrollbar { display: none; }
   ::view-transition-old(*),
   ::view-transition-new(*) { animation: none !important; }
 }
+
+/* ==========================================================
+   视觉十七版 · 人物工作台（2026-12-05）
+   和场景工作台同一副骨架：.app / .topbar / .main / .pane / .card，
+   分区页签直接复用 .dock + .tab（胶囊、悬停放大、按下回弹都是同一份代码，
+   这里一条样式都没另写）。下面只补舞台、骨架表与重定向表。
+   ========================================================== */
+
+/* 动作页只有一张卡：吃掉分区剩下的高度，舞台跟着长 */
+.pane[data-pane="clips"].is-on {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pane[data-pane="clips"].is-on > .card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.chr {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--s3);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.chrStage {
+  position: relative;
+  min-height: 300px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sub);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.chrStage canvas { display: block; width: 100%; height: 100%; }
+
+.chrHud {
+  position: absolute;
+  left: var(--s3);
+  bottom: var(--s3);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  pointer-events: none;
+}
+
+.chrHint {
+  position: absolute;
+  right: var(--s3);
+  top: var(--s3);
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.chrBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: flex-end;
+}
+
+.chrClips { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.chrField { display: flex; flex-direction: column; gap: var(--s1); }
+.chrField > label { font-size: 12px; color: var(--faint); }
+
+/* ---- 骨架页：一行统计 + 骨骼名清单 ---- */
+
+.rigfigs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--s-2-5);
+  margin: 0 0 var(--s3);
+}
+
+.rigfigs > div {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-2-5) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sub);
+  background: var(--veil-40);
+}
+
+.rigfigs dt { font-size: 11.5px; color: var(--faint); }
+.rigfigs dd { margin: 0; font-size: 17px; color: var(--ink); letter-spacing: -.01em; }
+
+.chrNote {
+  margin: 0 0 var(--s3);
+  max-width: 78ch;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.chrSub {
+  margin: 0 0 var(--s-2-5);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rigbones {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rigbones li {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--veil-40);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 重定向页：磁盘上实际的文件 ---- */
+
+.rtWrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sub);
+}
+
+.rtTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.rtTable th,
+.rtTable td {
+  padding: 10px 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+.rtTable th {
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--faint);
+  background: var(--veil-40);
+}
+.rtTable tbody tr + tr td { border-top: 1px solid var(--line); }
+.rtTable td.num, .rtTable th.num { text-align: right; font-family: var(--mono); }
+.rtTable .rtFile { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.rtTable .rtEmpty { color: var(--faint); text-align: center; padding: 18px; }
+
+.rtSteps { margin: var(--s3-5) 0 0; padding: 0; list-style: none; counter-reset: rt; display: grid; gap: var(--s2-5); max-width: 92ch; }
+.rtSteps li { position: relative; padding-left: 34px; counter-increment: rt; font-size: 12.5px; line-height: 1.75; color: var(--muted); }
+.rtSteps li::before { content: counter(rt); position: absolute; left: 0; top: 1px; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--veil-40); font-size: 11px; font-weight: 600; color: var(--text); display: grid; place-items: center; }
+.rtSteps b { display: block; margin-bottom: 1px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.rtSteps sub, .rtSteps sup { font-size: 10px; }
+.pane[data-pane="retarget"].is-on { justify-content: center; }
+.chrNote .mono { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
 

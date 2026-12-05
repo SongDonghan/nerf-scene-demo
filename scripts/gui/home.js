@@ -15,15 +15,16 @@
   function blinkOff() { if (elCaret) elCaret.classList.add("is-typing"); }
   function blinkOn() { if (elCaret) elCaret.classList.remove("is-typing"); }
 
-  /* 打字：t 从 0 到 1，延迟从 104ms 收到 62ms（二次缓出），再加 ±9ms 的呼吸 */
+  /* 打字：t 从 0 到 1，延迟从 150ms 收到 88ms（二次缓出），再加 ±10ms 的呼吸。
+   字放大到两行之后节奏也得跟着放慢，否则一行还没读完就翻页了。 */
   function typeDelay(t) {
     var ease = t * t;
-    return (104 - 42 * ease) + rand(-9, 9);
+    return (150 - 62 * ease) + rand(-10, 10);
   }
 
   /* 删除：从头到尾微微加速，收尾不拖沓 */
   function eraseDelay(t) {
-    return (38 - 12 * t) + rand(-4, 4);
+    return (54 - 16 * t) + rand(-5, 5);
   }
 
   function runTyper() {
@@ -42,7 +43,7 @@
         setTimeout(tickType, typeDelay(text.length / n));
       } else {
         blinkOn();
-        setTimeout(tickErase, rand(1500, 1900) + n * 18);
+        setTimeout(tickErase, rand(2400, 2850) + n * 22);
       }
     }
 
@@ -56,11 +57,11 @@
         blinkOn();
         word = WORDS[idx];
         idx = (idx + 1) % WORDS.length;
-        setTimeout(tickType, 480);
+        setTimeout(tickType, 640);
       }
     }
 
-    setTimeout(tickType, 520);
+    setTimeout(tickType, 620);
   }
 
   if (REDUCE) {

@@ -21,6 +21,7 @@ import mimetypes
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -785,6 +786,69 @@ def pick_subset(data_rel: str, picks: list, name: str) -> tuple:
     return str(out.relative_to(ROOT)).replace("\\", "/"), None
 
 
+CHAR_CACHE = {"at": 0.0, "data": None}
+
+
+def char_info() -> dict:
+    """人物模块的面板数据：Anny 静止骨架的统计 + 磁盘上已经重定向好的 GLB。
+
+    时长不写死在页面里：GLB 的 JSON chunk 里每个动画采样器的 input accessor 有 max，
+    直接读出来，重跑 mixamo-retarget.py 之后这里自动跟着变。
+    """
+    now = time.time()
+    if CHAR_CACHE["data"] and now - CHAR_CACHE["at"] < 5.0:
+        return CHAR_CACHE["data"]
+    out = {"rig": None, "bones": [], "clips": []}
+    rig = ROOT / "data" / "anny" / "rig-rest.npz"
+    if rig.is_file():
+        try:
+            import numpy as np
+            d = np.load(rig, allow_pickle=True)
+            v = d["vertices"]
+            w = d["bone_weights"]
+            lo, hi = v.min(axis=0), v.max(axis=0)
+            out["rig"] = {
+                "bones": int(len(d["labels"])),
+                "verts": int(v.shape[0]),
+                "faces": int(d["faces"].shape[0]),
+                "influences": int(w.shape[1]),
+                "size": [round(float(x), 3) for x in (hi - lo)],
+                "bytes": rig.stat().st_size,
+            }
+            out["bones"] = [str(x) for x in d["labels"].tolist()]
+        except Exception as exc:
+            out["rig_error"] = str(exc)
+    for key, label in (("dance_hiphop", "舞蹈"), ("walk", "走路"), ("idle_fight", "待机")):
+        glb = ROOT / "data" / "anny" / (key + ".glb")
+        if not glb.is_file():
+            continue
+        st = glb.stat()
+        item = {"key": key, "label": label, "glb": glb.name, "bytes": st.st_size,
+                "mtime": int(st.st_mtime), "duration": None, "keys": 0, "channels": 0}
+        try:
+            raw = glb.read_bytes()[: 1 << 20]
+            jlen = struct.unpack("<I", raw[12:16])[0]
+            meta = json.loads(raw[20:20 + jlen])
+            anim = (meta.get("animations") or [{}])[0]
+            spans = set()
+            for smp in anim.get("samplers") or []:
+                acc = meta["accessors"][smp["input"]]
+                if acc.get("max"):
+                    spans.add((round(float(acc["max"][0]), 3), int(acc.get("count") or 0)))
+            if spans:
+                item["duration"], item["keys"] = max(spans)
+            item["channels"] = len(anim.get("channels") or [])
+        except Exception as exc:
+            item["error"] = str(exc)
+        fbx = ROOT / "data" / "mixamo" / (key + "_noskin.fbx")
+        if fbx.is_file():
+            item["fbx"] = fbx.name
+            item["fbx_bytes"] = fbx.stat().st_size
+        out["clips"].append(item)
+    CHAR_CACHE.update(at=now, data=out)
+    return out
+
+
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "ns-gui/2.0"
@@ -1028,6 +1092,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "char.html")
         if u.path == "/char.js":
             return self.send_file(GUI_DIR / "char.js")
+        if u.path == "/char-info.js":
+            # 人物模块的骨架 / 重定向两个页签由它填数（动作页签归 char.js）
+            return self.send_file(GUI_DIR / "char-info.js")
         if u.path.startswith("/fonts/"):
             name = unquote(u.path[len("/fonts/"):]).replace("\\", "/")
             base = (GUI_DIR / "fonts").resolve()
@@ -1148,6 +1215,8 @@ class Handler(BaseHTTPRequestHandler):
             if f is None:
                 return self.send_error(404)
             return self.send_file(f, cache="public, max-age=86400")
+        if u.path == "/api/char/info":
+            return self.send_json(char_info())
         if u.path == "/api/state":
             return self.send_json(self.state_payload())
         if u.path == "/api/log":
