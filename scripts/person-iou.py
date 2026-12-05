@@ -74,14 +74,6 @@ def frame_from(origin: np.ndarray, up: np.ndarray, right: np.ndarray) -> np.ndar
     return np.stack([r, f, u], axis=1)
 
 
-def kabsch(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """求 R 使 a @ R.T ≈ b（两组已去中心的点）。"""
-    h = a.T @ b
-    u, _, vt = np.linalg.svd(h)
-    d = np.sign(np.linalg.det(vt.T @ u.T))
-    return vt.T @ np.diag([1.0, 1.0, d]) @ u.T
-
-
 def rot_between(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """把向量 a 转到 b 的最小旋转。"""
     a = a / (np.linalg.norm(a) + 1e-12)
@@ -141,20 +133,20 @@ def pose_mesh(rig: dict, joints: dict) -> tuple[np.ndarray, np.ndarray, dict]:
         if a in joints and b in joints and bone in idx:
             want[idx[bone]] = j(b) - j(a)
 
+    # 先沿父链把每根骨的世界旋转累乘出来（骨索引保证父在子前），
+    # 再走一遍把骨点摆到父骨变换后的位置。
     n = len(labels)
     Rw = np.zeros((n, 3, 3))
-    ph = np.zeros((n, 3))
     for b in range(n):
         p = int(parents[b])
         Rp = Rg if p < 0 else Rw[p]
-        hp = np.zeros(3) if p < 0 else ph[p]
         Rb = Rp
         if b in want:
             d_rest = tails[b] - heads[b]
             d_cur = Rp @ d_rest
             Rb = rot_between(d_cur, want[b]) @ Rp
         Rw[b] = Rb
-    ph[:] = 0.0
+    ph = np.zeros((n, 3))
     for b in range(n):
         p = int(parents[b])
         Rp = Rg if p < 0 else Rw[p]
