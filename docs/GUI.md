@@ -2,7 +2,7 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`style.css?v=98`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=8`、`char-info.js?v=3`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`style.css?v=99`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=8`、`char-info.js?v=3`。改任何前端文件都要同步升版号，见 §3。
 > 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
@@ -348,6 +348,7 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 
 - **图表容器必须写死高度**：`.card` 是固定高度的 flex 列，`.iouChart{height:140px}` 会被 flex-shrink 压成 1px——改成 `flex: 0 0 140px; min-height: 140px` 才立得住。
 - **同理 `.rtWrap` 要 `flex: 0 0 auto`**，否则围度表被压成 0 高、整块消失。
+- **卡片高度按页面分开**：`.pane[data-pane="eval"].is-on > .card{flex:1 1 auto}` 是场景评测页要的（画布吃满分区），但人物评测的内容（曲线 140 + 叠图 425 + 围度表）本来就超一屏，照搬会让卡片定高、大图从底框漏出去。所以用 `body[data-pane-key="ws.char.pane"]` 把人物页改回「卡片按内容长、整页滚」，场景页不受影响。
 - **叠图区是横向两段**：`.iouViewer{display:flex}`，大图 `.iouBig` 固定 `width:228px`（图是 9:16），缩略图区 `flex:1 1 auto` + `grid-template-columns: repeat(auto-fill, minmax(76px,1fr))`。把大图塞进 grid 的 `1fr` 列会在两侧留大片空白。
 
 ### 16.3 缩略图标签

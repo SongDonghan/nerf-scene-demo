@@ -3406,3 +3406,17 @@ body::-webkit-scrollbar { display: none; }
 }
 
 
+
+/* 人物工作台评测页：曲线 + 叠图 + 围度表，内容本来就比一屏高。
+   场景评测页靠 flex 满高把画布撑起来，这里照搬会让卡片定高、内容从底框漏出去，
+   所以改成「卡片按内容长、整页滚」，和骨架页一个行为。 */
+body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
+  flex: 0 0 auto;
+  display: block;
+}
+
