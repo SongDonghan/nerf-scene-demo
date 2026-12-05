@@ -822,14 +822,27 @@ def char_eval() -> dict:
         try:
             d = json.loads(jf.read_text(encoding="utf-8"))
             vals = [float(x) for x in (d.get("iou") or [])]
+            mean = round(float(d.get("iou_mean") or 0.0), 4)
+            cut_names = [str(x) for x in (d.get("truncated") or [])]
+            cut = []
+            for name in cut_names:
+                stem = name.rsplit(".", 1)[0]
+                if stem.isdigit():
+                    cut.append(int(stem))
+            thickness = d.get("thickness_m") or {}
             out["iou"] = {
                 "file": jf.name,
                 "rig": d.get("rig"),
                 "frames": int(d.get("frames") or len(vals)),
-                "mean": round(float(d.get("iou_mean") or 0.0), 4),
+                "mean": mean,
+                "mean_clean": round(float(d.get("iou_mean_clean") or mean), 4),
+                "clean_frames": int(d.get("clean_frames") or 0),
                 "min": round(float(d.get("iou_min") or 0.0), 4),
                 "max": round(float(d.get("iou_max") or 0.0), 4),
                 "raw_mean": round(float(d.get("iou_raw_mean") or 0.0), 4),
+                "cut": cut,
+                "thickness": {k: round(float(v), 4) for k, v in thickness.items()},
+                "method": d.get("method") or "",
                 "values": vals,
             }
         except Exception as exc:
@@ -845,6 +858,7 @@ def char_eval() -> dict:
             item = {"frame": idx, "file": p.name, "bytes": p.stat().st_size}
             if 1 <= idx <= len(values):
                 item["iou"] = round(values[idx - 1], 4)
+            item["cut"] = idx in set((out["iou"] or {}).get("cut") or [])
             out["overlay"].append(item)
     gf = base / "fit-person2-girth.json"
     if gf.is_file():

@@ -125,8 +125,8 @@
   /* ---- 评测页：逐帧轮廓 IoU（柱子）+ 叠图核验 + 围度网格 ----
      IoU 的柱高按 0.40–0.90 映射（低于 0.40 一律贴底），虚线落在 0.85 判据处；
      数值、图片、网格全部来自 /api/char/info 的 eval 段，脚本没跑过就整块留空。 */
-  var IOU_LO = 0.40;
-  var IOU_HI = 0.90;
+  var IOU_LO = 0.55;
+  var IOU_HI = 0.86;
 
   function iouHeight(v) {
     var t = (Number(v) - IOU_LO) / (IOU_HI - IOU_LO);
@@ -157,14 +157,29 @@
       return;
     }
     var thr = ev.threshold || 0.85;
-    if (elEvalMeta) elEvalMeta.textContent = "data/anny/" + iou.file + " · " + iou.frames + " 帧";
+    var cut = {};
+    (iou.cut || []).forEach(function (n) { cut[n] = true; });
+    var cleanMean = iou.mean_clean == null ? iou.mean : iou.mean_clean;
+    var cleanN = iou.clean_frames || 0;
+    var th = iou.thickness || {};
+    var shell = [th.torso, th.arm, th.leg, th.head]
+      .filter(function (x) { return x != null; })
+      .map(function (x) { return Math.round(x * 1000) + " mm"; })
+      .join(" / ");
+    if (elEvalMeta) {
+      var bits = ["data/anny/" + iou.file, iou.frames + " 帧"];
+      if (cleanN) bits.push("干净 " + cleanN + " 帧");
+      if (shell) bits.push("壳 " + shell);
+      elEvalMeta.textContent = bits.join(" · ");
+    }
     if (elEvalFrames) elEvalFrames.textContent = String(iou.frames);
     elEvalFigs.textContent = "";
-    elEvalFigs.appendChild(fig("均值", iou.mean.toFixed(4)));
+    elEvalFigs.appendChild(fig("均值（干净帧）", cleanMean.toFixed(4)));
+    elEvalFigs.appendChild(fig("全帧均值", iou.mean.toFixed(4)));
     elEvalFigs.appendChild(fig("最好", iou.max.toFixed(4)));
     elEvalFigs.appendChild(fig("最差", iou.min.toFixed(4)));
     elEvalFigs.appendChild(fig("判据（M2）", thr.toFixed(2)));
-    elEvalFigs.appendChild(fig("缺口", (thr - iou.mean).toFixed(4)));
+    elEvalFigs.appendChild(fig("缺口", (thr - cleanMean).toFixed(4)));
 
     if (elIouRule) {
       elIouRule.style.setProperty("--at", iouHeight(thr).toFixed(2) + "%");
@@ -174,9 +189,10 @@
     for (var i = 0; i < vals.length; i++) {
       var v = vals[i];
       var b = document.createElement("i");
-      b.className = "iouBar " + iouBand(v);
+      b.className = "iouBar " + iouBand(v) + (cut[i + 1] ? " is-cut" : "");
       b.style.height = iouHeight(v).toFixed(2) + "%";
-      b.title = "第 " + (i + 1) + " 帧 · " + v.toFixed(4);
+      b.title = "第 " + (i + 1) + " 帧 · " + v.toFixed(4) +
+        (cut[i + 1] ? "（画框裁到，不计入均值）" : "");
       frag.appendChild(b);
     }
     elIouBars.textContent = "";
@@ -201,6 +217,10 @@
       btn.appendChild(img);
       btn.appendChild(idx);
       btn.appendChild(tag);
+      if (item.cut) {
+        btn.classList.add("is-cut");
+        btn.title = "第 " + item.frame + " 帧画框裁到，不计入均值";
+      }
       btn.addEventListener("click", function () { showOverlay(item, btn); });
       elIouThumbs.appendChild(btn);
       if (k === 0) showOverlay(item, btn);

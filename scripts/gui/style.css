@@ -3287,6 +3287,7 @@ body::-webkit-scrollbar { display: none; }
 .iouBar.is-hi { background: var(--accent); opacity: 1; }
 .iouBar.is-mid { background: var(--ink); opacity: .72; }
 .iouBar.is-lo { background: var(--faint); opacity: .6; }
+.iouBar.is-cut { opacity: .3; }
 .iouBar:hover { opacity: 1; }
 
 .iouRule {
@@ -3376,6 +3377,7 @@ body::-webkit-scrollbar { display: none; }
 .iouThumb:hover { border-color: var(--line-strong); }
 .iouThumb:active { transform: translateY(1px) scale(.98); }
 .iouThumb.is-on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.iouThumb.is-cut img { opacity: .55; }
 .iouThumb.is-on span { color: var(--white); }
 .iouThumb em {
   position: absolute;

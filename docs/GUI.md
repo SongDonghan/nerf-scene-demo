@@ -332,13 +332,13 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 
 ## 16. 评测页（轮廓 IoU / 叠图 / 围度网格）
 
-第四页签 `data-ptab="eval"`，把 `person-iou.py` 的三份产物搬上面：120 帧轮廓 IoU 曲线、16 张叠图核验、6×6 围度网格。
+第四页签 `data-ptab="eval"`，把 `person-posefit.py`（逐帧姿态 + 衣服壳，接替早先的 `person-iou.py`）与 `anny-girth.py` 的产物搬上面：120 帧轮廓 IoU 曲线、叠图核验、6×6 围度网格。
 
 ### 16.1 数据来源（都在 `/api/char/info` 的 `eval` 字段里）
 
 | 来源文件 | 内容 | 页面上长成 |
 |---|---|---|
-| `data/anny/iou-person2.json` | `iou` 数组 120 个值 | 均值 0.6795 / 最高 0.8021 / 最低 0.4456 / 缺口 0.1705（判决 0.85 减均值）+ 柱状图 |
+| `data/anny/iou-person2.json` | `iou` 数组 120 个值 + `iou_mean_clean` / `clean_frames` / `truncated` / `thickness_m` | 均值（干净帧）0.7741 / 全帧均值 0.7638 / 最高 0.8402 / 最低 0.5976 / 缺口 0.0759（判据 0.85 减干净帧均值）+ 柱状图，触边帧柱与缩略图都压暗 |
 | `data/anny/iou/*.png` | `--overlay` 输出的叠图（白=mask，黄=模型剪影） | 左侧大图 + 右侧缩略图网格 |
 | `data/anny/fit-person2-girth.json` | `cells`（muscle × weight 36 点）+ `chosen` + `note` | 围度矩阵表 + 高亮选中格 + 两段说明 |
 
@@ -362,5 +362,13 @@ document.querySelectorAll("select").forEach(s => getComputedStyle(s).display) //
 
 ### 16.4 重跑
 
-``.venv/Scripts/python.exe scripts/person-iou.py --overlay data/anny/iou` 之后刷新页面就变；`data/` 在 .gitignore 里，所以仓库里没有叠图，克隆后先跑一次脚本才能看到图（`#iouBig` 的 `src` 是占位的首帧，缺图时 JS 会把它 `display:none`）。
+``.venv/Scripts/python.exe scripts/person-posefit.py --overlay data/anny/iou` 之后刷新页面就变；`data/` 在 .gitignore 里，所以仓库里没有叠图，克隆后先跑一次脚本才能看到图（`#iouBig` 的 `src` 是占位的首帧，缺图时 JS 会把它 `display:none`）。
+
+### 16.5 口径：干净帧均值、衣服壳、截断帧
+
+- **判据看「干净帧均值」，不是全帧均值**。120 帧里 76 帧的 mask 触到画面上/下/左/右边缘（脚或头顶被裁），而 `align_to_mask` 是按 mask 的 bbox 高度归一的，被裁过的帧会系统性错标度。脚本把触边帧记进 `truncated`，页面把它们的柱子和缩略图压暗（`.iouBar.is-cut{opacity:.3}` / `.iouThumb.is-cut img{opacity:.55}`），并把「干净帧均值 + 干净帧数」单独列成第一格。
+- **壳的厚度是扫出来的，不是拍的**：躯干 20 / 手臂 40 / 腿 20 / 头 50 mm。8 帧干净样本上不套壳 0.7341、套壳 0.7798；躯干再厚会掉（`align` 按 mask 高度归一，壳一厚整体被等比压瘦，躯干反而填不满）。
+- **不传 `--thickness` 时走 `DEFAULT_THICKNESS`**，靠 `args.apply_shell` 判断戴不戴壳；只有 `--no-thickness` 是零厚度。曾经把判断写成 `if args.thickness`，结果默认值那次跑出来壳没生效、数字和上一版一模一样。
+- **柱状图的纵向映射**是 `IOU_LO=0.55` / `IOU_HI=0.86`（早先 0.40/0.90 时所有柱子挤在顶部、看不出差异），`is-hi` / `is-mid` / `is-lo` 的分档阈值仍是 0.78 / 0.62。
+
 

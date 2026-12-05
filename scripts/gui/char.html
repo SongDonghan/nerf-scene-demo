@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>人物工作台 · nerf-scene-demo</title>
 <meta name="description" content="人物工作台：Anny 骨架、Mixamo 动作重定向与 GLB 预览。">
-<link rel="stylesheet" href="/style.css?v=99">
+<link rel="stylesheet" href="/style.css?v=101">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -137,7 +137,7 @@
         </div>
         <dl class="rigfigs" id="evalFigs"><div><dt>读取中</dt><dd class="num">--</dd></div></dl>
 
-        <h3 class="chrSub">逐帧轮廓 IoU（<span class="num" id="evalFrames">--</span> 帧 · 虚线是 M2 判据 0.85）</h3>
+        <h3 class="chrSub">逐帧轮廓 IoU（<span class="num" id="evalFrames">--</span> 帧，虚线是 M2 判据 0.85，淡柱是画框裁到的帧，不计入均值）</h3>
         <div class="iouChart">
           <div class="iouBars" id="iouBars"></div>
           <span class="iouRule" aria-hidden="true"><em>0.85</em></span>
@@ -161,10 +161,10 @@
         </div>
         <p class="chrNote" id="iouGirthNote">--</p>
 
-        <p class="chrNote">缺口不在拟合本身：面具是穿羽绒服、留头发的剪影，网格是裸模，
-          加上 120 帧共用同一次三角化出来的单一站姿，侧后视角天然掉到 0.55 以下。
-          所以下一步是 <b>逐帧姿态拟合</b>，而不是继续拧围度。重跑
-          <span class="mono">scripts/person-iou.py --overlay data/anny/iou</span> 后这页自动更新。</p>
+        <p class="chrNote">这一版是<b>逐帧姿态拟合</b>：每帧先整圈 15° 一档找身体朝向，把三角化关节反投影回 3D
+          改写姿态，再沿顶点法线套一层羽绒服厚度的壳（躯干 20 mm、手臂 40 mm、腿 20 mm、头 50 mm）。
+          口径去掉 120 帧里触画面边缘的 76 帧：它们的 mask 被裁了一截，按 bbox 高度归一化会系统性错标度。
+          重跑 <span class="mono">scripts/person-posefit.py --overlay data/anny/iou</span> 后这页自动更新。</p>
       </section>
     </div>
 
@@ -174,7 +174,7 @@
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js?v=2"></script>
 <script src="/glass.js?v=3"></script>
-<script src="/char-info.js?v=3"></script>
+<script src="/char-info.js?v=5"></script>
 <script type="module" src="/char.js?v=8"></script>
 </body>
 </html>
