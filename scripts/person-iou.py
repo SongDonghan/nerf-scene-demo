@@ -42,6 +42,23 @@ def load_rig(path: Path) -> dict:
     }
 
 
+def _load_posefit():
+    """按路径加载 scripts/person-posefit.py（文件名带连字符，不能直接 import）。"""
+    import importlib.util
+    p = Path(__file__).with_name("person-posefit.py")
+    spec = importlib.util.spec_from_file_location("person_posefit", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def shell_offsets(rig: dict, thickness: dict) -> np.ndarray:
+    """沿顶点法线外扩出「衣服壳」的位移量（按主导骨分组给不同厚度）。"""
+    if not any(v for v in thickness.values()):
+        return np.zeros_like(rig["verts"])
+    return _load_posefit().vertex_offsets(rig, thickness)
+
+
 def load_cameras(path: Path) -> dict:
     meta = json.loads(path.read_text(encoding="utf-8"))
     K = np.array([[meta["fl_x"], 0.0, meta["cx"]],
@@ -242,6 +259,10 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=12, help="抽几帧算（0 = 全部 120 帧）")
     ap.add_argument("--out", default="")
     ap.add_argument("--overlay", default="", help="把剪影外缘画到 mask 上存这个目录，肉眼核验用")
+    ap.add_argument("--thickness", default="0,0,0,0",
+                    help="衣服壳厚度 躯干,臂,腿,头（毫米），裸模就传 0,0,0,0")
+    ap.add_argument("--thick-from", default="",
+                    help="从 body-*.json 读厚度（可选 chosen 或 alt）")
     args = ap.parse_args()
 
     data = Path(args.data)
@@ -263,6 +284,15 @@ def main() -> None:
     vp, Rw, diag = pose_mesh(rig, joints)
     idx = diag["idx"]
     ph = diag["posed_heads"]
+
+    thick = dict(zip(("torso", "arm", "leg", "head"),
+                     [float(x) / 1000.0 for x in args.thickness.split(",")]))
+    if args.thick_from:
+        src = json.loads(Path(args.thick_from).read_text(encoding="utf-8"))
+        pick = src.get("chosen") or {}
+        thick = {k: float(v) for k, v in (pick.get("thickness_m") or {}).items()}
+    off = shell_offsets(rig, thick)
+    vp = vp + off
 
     files = sorted(cam["cams"])
     if args.limit and args.limit < len(files):
