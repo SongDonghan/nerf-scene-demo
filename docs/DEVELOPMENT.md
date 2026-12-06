@@ -2797,3 +2797,22 @@ Poisson depth 9 + 6 万面 + Taubin 平滑 8 次后得到 3 万顶点的人头�
 
 ![侧面：能看穿壳体的暗区](images/anny-scanhead-side.png)
 
+
+## 41. A12 修补：贴图版脖子接缝与顶点色丢失（2026-12-06）
+
+用户反馈「GUI 有 bug」。逐页核过 `/char` 五个页签（动作 / 骨架 / 重定向 / 评测 / 新建）、开始页、`/ws` 都正常，问题出在**贴图版（体型「贴图」）的头部**：
+
+| 现象 | 根因 | 修法 |
+| --- | --- | --- |
+| 喉结下面一圈「撕开的边」，缝里能看到身体脖子和空腔 | 身体自带的头在 z=0.75 处切掉，比扫描头的下缘（z≈0.713）高；身体脖子从扫描壳里穿出来，两层壳的切口叠在一起 | `scripts/person-build.py` 的 `--scan-cut` 默认从 0.75 改成 **0.72**，让扫描头的脖子盖住接缝 |
+| 头在 GUI 里变成灰色石膏像（没有肤色 / 头发色） | `scripts/head-fit.py` 补边界环时用 `trimesh.Trimesh(V2, F2)` 重建网格，**没带 vertex_colors**，COLOR_0 在这一步丢掉 | 重建时把 `_cols` 一起传进去（补出来的环心用中位色） |
+
+两个修改都在 `data/anny/person2/*_fit_tex.glb` 上验证过（正面、45°、颈部特写），head1 的头也重新生成，颜色正常。
+
+复现命令（只重建贴图 GLB，约 40 s；不要加 `--force`，那会把 posefit 的 25 分钟一起重跑）：
+
+```powershell
+.venv\Scripts\python.exe scripts\person-build.py --name person2 --skip-masks --scan-head data\anny\head1\head.glb
+```
+
+踩坑提醒：`git checkout HEAD -- scripts/head-fit.py` 在这个仓库会报 `Could not read <sha>`（对象库缺 blob），要改脚本只能手工回退，别指望 checkout。

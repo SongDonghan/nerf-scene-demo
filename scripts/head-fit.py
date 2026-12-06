@@ -287,6 +287,9 @@ def main() -> None:
             nxt[b].append(a)
     V2 = [v for v in out.vertices]
     F2 = [list(f) for f in out.faces]
+    _cols = np.asarray(out.visual.vertex_colors)
+    C2 = [tuple(c) for c in _cols]
+    _med_col = tuple(np.median(_cols, axis=0)) if len(_cols) else (200, 190, 180, 255)
     seen = set()
     loops = 0
     for start in list(nxt.keys()):
@@ -308,10 +311,14 @@ def main() -> None:
         c = np.mean([V2[i] for i in loop], axis=0)
         ci = len(V2)
         V2.append(c)
+        C2.append(_med_col)
         for i in range(len(loop)):
             F2.append([loop[i], loop[(i + 1) % len(loop)], ci])
     print("boundary loops filled: %d, verts %d -> %d, faces -> %d" % (loops, len(out.vertices), len(V2), len(F2)))
-    out = trimesh.Trimesh(np.asarray(V2, np.float64), np.asarray(F2, np.int64), process=False)
+    # 重建 Trimesh 时一定要带上顶点色：这一步之前会把 COLOR_0 丢掉，
+    # 导出的头在 GUI 里变成灰色石膏像（皮肤、头发颜色全没）。
+    out = trimesh.Trimesh(np.asarray(V2, np.float64), np.asarray(F2, np.int64), process=False,
+                          vertex_colors=np.asarray(C2, np.uint8))
 
     # 补小洞：嘴缝、下巴底下这些地方 MVS 没数据，Poisson 出来的壳是漏的
     try:

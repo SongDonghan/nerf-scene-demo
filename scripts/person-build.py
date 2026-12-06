@@ -76,7 +76,9 @@ def main() -> None:
     ap.add_argument("--no-bake", action="store_true", help="跳过 6.5 多视角烘焙（默认开，正面保留照片、侧面用其它帧）")
     ap.add_argument("--bake-views", type=int, default=30, help="烘焙用多少帧")
     ap.add_argument("--scan-head", default="", help="扫描头 GLB（head-build.py 产物）；给了就替换 Anny 自带的头")
-    ap.add_argument("--scan-cut", type=float, default=0.75, help="切掉身体自带头的 z 阈值（米），略高于下巴")
+    ap.add_argument("--scan-cut", type=float, default=0.72,
+                    help="切掉身体自带头的 z 阈值（米）；0.75 会把脖子留在扫描头外面，"
+                         "在下颌下面翘出一圈撕开的边，0.72 让扫描头的脖子盖住接缝")
     ap.add_argument("--skip-masks", action="store_true", help="数据里已经有 masks/，别重跑分割")
     ap.add_argument("--force", action="store_true", help="所有步骤重跑，不看已有产物")
     args = ap.parse_args()
