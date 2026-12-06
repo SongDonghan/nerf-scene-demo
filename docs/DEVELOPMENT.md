@@ -2896,6 +2896,16 @@ person2 从 36 个文件 99 MB 降到 18 个文件 94 MB（体量都在 GLB 上�
 3. 老数据集没有 `raw/`，「收素材」只认 `raw/` 会出现「收素材 待输入 0%」但「抽帧 已生成 100%」的倒挂。
    改成 `has_raw = bool(files) or n_frames > 0`，detail 写「194 帧（data/ns）」。
 
+**排版第二轮（用户反馈「文字间距有问题」）**
+
+- 环节卡原来是 `.card` 零内边距，`h2`、序号、状态、进度条全部贴着卡片圆角边框，而右边日志卡的内边距是 14px，
+  两列看着一列挤一列松。给 `.capRunRow` 里的 `evalhead` / `capSteps` / `logbar` / `pre` 统一 18px 左右内边距。
+- `.capStep` 原来是 `align-items: center`，于是序号、状态、百分比被甩到「名称行 + 说明行」两行文字的中间，
+  名称行与右侧状态不在一条基线上。改成 `align-items: start`，序号/状态/百分比统一 `line-height: 21px`，压在名称那一行。
+- 技术 chip 原来是 `align-items: center` 拉伸到 25.3px，把名称行撑高、名称与说明的间距随 chip 有无而变化。
+  改成 `align-items: baseline` + chip 自己 `line-height: 18px`。
+- 说明文字 `line-height` 1.6 → 1.5（名称 21px / 说明 18.8px，比例一致），名称到说明的间距固定 4px。
+
 **实测**：`360_bicycle` → 场景、50%、3 / 6 步（收素材 / 抽帧 / 相机位姿 100%，稠密点云可运行）；
 `person2` → 人物、88%、7 / 8 步（只有稠密重建没产物）。截图 `.tmp/cap/v6-run.png`。
 
