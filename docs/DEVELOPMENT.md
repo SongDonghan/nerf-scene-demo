@@ -2905,6 +2905,12 @@ person2 从 36 个文件 99 MB 降到 18 个文件 94 MB（体量都在 GLB 上�
 - 技术 chip 原来是 `align-items: center` 拉伸到 25.3px，把名称行撑高、名称与说明的间距随 chip 有无而变化。
   改成 `align-items: baseline` + chip 自己 `line-height: 18px`。
 - 说明文字 `line-height` 1.6 → 1.5（名称 21px / 说明 18.8px，比例一致），名称到说明的间距固定 4px。
+- 最后发现只补左右不够：`环节` 这张卡本来就没有 `.eval` 那种外层内边距，标题距上边框 0px。给这张卡加 `capStepsCard` 类，
+  整卡 `padding: 18px 18px 14px`（标题距边 19px，与日志卡一致）。
+
+**光标光晕「时有时无」**：光晕是 `glass.js` 用事件委托给 `.card` 写 `--spot-x/--spot-y/--spot-a` 并加 `is-spot`/`is-lit`，
+但只有 `char.html` 与 `index.html` 引了它，`cap.html`、`ff.html`、`pick.html`、`pc.html` 都没引 —— 所以同样是卡片，有的页有光晕有的没有。
+四个页面都补上 `<script src="/glass.js?v=3">`。验证：`document.querySelector('.capStepsCard').className` 悬停后应含 `is-spot is-lit`。
 
 **实测**：`360_bicycle` → 场景、50%、3 / 6 步（收素材 / 抽帧 / 相机位姿 100%，稠密点云可运行）；
 `person2` → 人物、88%、7 / 8 步（只有稠密重建没产物）。截图 `.tmp/cap/v6-run.png`。

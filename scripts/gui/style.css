@@ -3648,8 +3648,8 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 .capRunRow { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: var(--s3); align-items: stretch; }
 @media (max-width: 1000px) { .capRunRow { grid-template-columns: 1fr; } }
 .capRunRow > .card { min-width: 0; }
-.capRunRow .card > .evalhead { padding-left: 18px; padding-right: 18px; }
-.capRunRow .capSteps { padding: 2px 18px 10px; }
+/* 环节卡的正文没有 .eval 那样的外层内边距，靠这张卡自己撑开，否则标题会顶着圆角边框 */
+.capStepsCard { padding: 18px 18px 14px; }
 .capRunRow .log { display: flex; flex-direction: column; }
 .capRunRow .log .logbar,
 .capRunRow .log pre { padding-left: 18px; padding-right: 18px; }
