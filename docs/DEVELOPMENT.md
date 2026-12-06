@@ -2816,3 +2816,12 @@ Poisson depth 9 + 6 万面 + Taubin 平滑 8 次后得到 3 万顶点的人头�
 ```
 
 踩坑提醒：`git checkout HEAD -- scripts/head-fit.py` 在这个仓库会报 `Could not read <sha>`（对象库缺 blob），要改脚本只能手工回退，别指望 checkout。
+
+### 41.4 本地对象库损坏与推送通路
+
+- 现象：`git commit` 报 `error: bad tree object HEAD`，`git status` 显示 0 变更但 `git diff --stat` 有变更，`git checkout HEAD -- <file>` 报 `Could not read dce8ced...`。
+- 原因：本地 .git 只留了 1387 个松散对象 + 1 个 64 KB 的 pack，A12 那次提交的 tree 对象 `dce8ced` 丢了；`git fetch` 在本机沙箱里恒失败（schannel `SEC_E_NO_CREDENTIALS`，带 token 的 URL 也一样）。
+- 修法：用 GitHub API 把远端 tip 的**全部可达对象**搬回本地——`GET /git/trees/<sha>?recursive=1` 拿 210 个 blob + 22 个 tree，逐个 `git hash-object -w --stdin` 写回，再用 `git mktree -z` 自底向上重建 22 个 tree（实测重建出的根 tree 与远端 `07193509` 逐字节一致），最后 `git hash-object -t commit -w` 造本地 commit 并 `git update-ref refs/heads/main`。脚本：`.tmp/rebuild_odb.py`（带 5 次退避重试，已存在的对象跳过）。
+- 结果：本地 `0a496c1` 与远端 `2c6f4cb` **tree 相同、sha 不同**（commit 消息编码差异）。`git fsck` 仍会对 27a1775 报一处 broken link（那一版 tree 谁都没有），不影响 add/commit/status。
+- 推送仍走 `.tmp/push4.py`：`GET /git/refs/heads/main` → 逐个 `POST /git/blobs` → `POST /git/trees`（`base_tree` 用远端 tree）→ `POST /git/commits`（`parents=[远端 sha]`）→ `PATCH /git/refs/heads/main`（force）。**不能**用 `git write-tree` 的本地 tree 直接 POST commit：远端没有那些 blob，GitHub 会回 422。
+
