@@ -43,6 +43,10 @@
   var elCount = document.getElementById("capFileCount");
   var elMeta = document.getElementById("capSessionMeta");
   var elKind = document.getElementById("capKind");
+  var elProg = document.getElementById("capProgress");
+  var elProgBar = document.getElementById("capProgressBar");
+  var elProgPct = document.getElementById("capProgressPct");
+  var runTimer = null;
 
   var picked = [];
   var state = null;
@@ -177,11 +181,18 @@
     return (hit && hit.state) || "todo";
   }
 
+  function stepPct(s) {
+    if (!state || !state.stages) return 0;
+    var hit = state.stages[s.key];
+    return hit && typeof hit.pct === "number" ? hit.pct : (hit && hit.state === "done" ? 1 : 0);
+  }
+
   function paintSteps() {
     var list = steps();
     elSteps.textContent = "";
     list.forEach(function (s, i) {
       var st = stepStatus(s);
+      var pct = stepPct(s);
       var li = document.createElement("li");
       li.className = "capStep is-" + st;
       var idx = document.createElement("span");
@@ -202,13 +213,35 @@
       what.className = "capStepWhat";
       what.textContent = s.what;
       body.appendChild(head); body.appendChild(what);
+      var prog = document.createElement("span");
+      prog.className = "capStepProg";
       var mark = document.createElement("span");
       mark.className = "capStepMark";
-      mark.textContent = st === "done" ? "已生成" : (st === "ready" ? "可运行" : "待输入");
-      li.appendChild(idx); li.appendChild(body); li.appendChild(mark);
+      mark.textContent = st === "done" ? "已生成"
+        : (st === "running" ? "运行中" : (st === "ready" ? "可运行" : "待输入"));
+      var pctEl = document.createElement("span");
+      pctEl.className = "capStepPct num";
+      pctEl.textContent = Math.round(pct * 100) + "%";
+      var bar = document.createElement("span");
+      bar.className = "capStepBar";
+      var fill = document.createElement("i");
+      fill.style.width = Math.round(pct * 100) + "%";
+      bar.appendChild(fill);
+      prog.appendChild(pctEl);
+      prog.appendChild(bar);
+      var hit = state && state.stages && state.stages[s.key];
+      if (hit && hit.detail) prog.title = hit.detail;
+      li.appendChild(idx); li.appendChild(body); li.appendChild(mark); li.appendChild(prog);
       elSteps.appendChild(li);
     });
     var doneN = list.filter(function (s) { return stepStatus(s) === "done"; }).length;
+    var overall = state && typeof state.pct === "number"
+      ? state.pct
+      : list.reduce(function (a, s) { return a + stepPct(s); }, 0) / Math.max(1, list.length);
+    var pctTxt = Math.round(overall * 100) + "%";
+    elProgBar.style.width = pctTxt;
+    elProgPct.textContent = pctTxt;
+    elProg.classList.toggle("is-live", !!(state && state.name));
     elStepMeta.textContent = (state && state.name)
       ? (KINDS[state.kind || "person"].label + " · 会话 " + state.name + " · " + doneN + "/" + list.length + " 步完成")
       : "未开始";
@@ -282,6 +315,13 @@
     });
     if (window.history && history.replaceState) history.replaceState(null, "", "#" + key);
     if (key === "sessions") loadSessions();
+    // 运行页每 5 s 重取一次状态，训练/重建跑起来时百分比会自己走
+    if (runTimer) { clearInterval(runTimer); runTimer = null; }
+    if (key === "run") {
+      runTimer = setInterval(function () {
+        loadState(elName.value || (state && state.name) || "");
+      }, 5000);
+    }
     document.dispatchEvent(new CustomEvent("pane:show"));
   }
 

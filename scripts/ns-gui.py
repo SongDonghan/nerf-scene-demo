@@ -1033,14 +1033,68 @@ def cap_sessions() -> dict:
     return {"sessions": out}
 
 
+def _cap_count(d: Path, exts: tuple = (".jpg", ".jpeg", ".png", ".webp")) -> int:
+    """目录里某种后缀的文件数（不递归，够用且快）。"""
+    if not d.is_dir():
+        return 0
+    try:
+        return sum(1 for f in d.iterdir() if f.is_file() and f.suffix.lower() in exts)
+    except OSError:
+        return 0
+
+
+def _cap_registered(*files: Path) -> int:
+    """transforms.json 里的已注册相机数；COLMAP 的 sparse 目录按图片数估不了，返回 0。"""
+    for f in files:
+        try:
+            if f.is_file():
+                data = json.loads(f.read_text(encoding="utf-8"))
+                return len(data.get("frames") or [])
+        except Exception:
+            continue
+    return 0
+
+
+def _cap_train_pct(runs: list[Path]) -> tuple[float | None, str]:
+    """训练进度：优先 outputs/_runs/<会话>/status.json 的 percent / step，取不到就返回 None。"""
+    for d in runs:
+        for fn in ("status.json", "progress.json"):
+            f = d / fn
+            try:
+                if not f.is_file():
+                    continue
+                st = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            pct = st.get("percent")
+            if pct is None and st.get("total"):
+                try:
+                    pct = 100.0 * float(st.get("step") or 0) / float(st["total"])
+                except Exception:
+                    pct = None
+            if pct is not None:
+                try:
+                    p = max(0.0, min(1.0, float(pct) / 100.0))
+                except Exception:
+                    continue
+                step, total = st.get("step"), st.get("total")
+                detail = f"{step}/{total} 步" if total else ""
+                return p, detail
+    return None, ""
+
+
 def cap_state(name: str = "") -> dict:
-    """素材清单 + 流程各步的真实状态（done / ready / todo）。人物与场景两套步骤。"""
+    """素材清单 + 流程各步的真实状态与完成度。人物与场景两套步骤。
+
+    每步给 pct（0..1），能用文件数算的就算：抽帧按帧数/素材数、人脸检测按掩膜数/帧数、
+    重建按已注册相机数/帧数、训练读 status.json 的 percent；算不出来的只有 0 或 1。
+    """
     sessions = cap_sessions()["sessions"]
     if not name:
         name = sessions[0]["name"] if sessions else ""
     name = cap_clean_name(name)
     if not name:
-        return {"name": "", "kind": "person", "files": [], "stages": {}}
+        return {"name": "", "kind": "person", "files": [], "stages": {}, "pct": 0.0}
 
     root = CAPTURE / name
     kind = cap_kind_of(name)
@@ -1058,27 +1112,67 @@ def cap_state(name: str = "") -> dict:
     runs = _cap_runs(name)
     stages = {}
 
-    def mark(key: str, done: bool, ready: bool) -> None:
-        stages[key] = {"state": "done" if done else ("ready" if ready else "todo")}
+    n_raw_img = sum(1 for f in files if f["kind"] == "image")
+    n_raw_vid = len(files) - n_raw_img
+    n_frames = _cap_count(root / "frames") or _cap_count(ns / "images")
+    n_masks = _cap_count(root / "masks") or _cap_count(ns / "masks")
+    n_reg = _cap_registered(root / "transforms.json", ns / "transforms.json")
+    train_p, train_detail = _cap_train_pct(runs)
+
+    def mark(key: str, done: bool, ready: bool, pct: float | None = None,
+             detail: str = "") -> None:
+        if pct is None:
+            pct = 1.0 if done else 0.0
+        pct = round(max(0.0, min(1.0, float(pct))), 4)
+        # 产物在长出来但还没齐（比如训练到 42%）就是「运行中」，别还挂着「待输入」
+        if done:
+            state = "done"
+        elif 0.0 < pct < 1.0:
+            state = "running"
+        else:
+            state = "ready" if ready else "todo"
+        stages[key] = {"state": state, "pct": pct, "detail": detail}
 
     has_raw = bool(files)
-    mark("intake", has_raw, False)
+    mark("intake", has_raw, False, 1.0 if has_raw else 0.0,
+         f"{n_raw_img} 图 / {n_raw_vid} 视频")
+
     done_frames = _cap_has(root, "frames") or _cap_has(ns, "images", "frames")
-    mark("frames", done_frames, has_raw)
+    frame_target = n_raw_img or 0
+    frames_pct = None
+    if done_frames:
+        frames_pct = min(1.0, n_frames / frame_target) if frame_target else 1.0
+    # 帧数比素材多时（从视频抽出来的）只报帧数，别写成「120/3 帧」那种看不懂的比例
+    frame_detail = ""
+    if n_frames:
+        frame_detail = (f"{n_frames}/{frame_target} 帧" if frame_target and n_frames <= frame_target
+                        else f"{n_frames} 帧")
+    mark("frames", done_frames, has_raw, frames_pct, frame_detail)
+
     done_sfm = (_cap_has(root, "sparse") or _cap_has(ns, "sparse")
                 or _cap_has(root, "transforms.json") or _cap_has(ns, "transforms.json"))
-    mark("sfm", done_sfm, done_frames or has_raw)
+    sfm_pct = None
+    if done_sfm:
+        sfm_pct = min(1.0, n_reg / n_frames) if (n_reg and n_frames) else 1.0
+    mark("sfm", done_sfm, done_frames or has_raw, sfm_pct,
+         (f"{n_reg}/{n_frames} 相机" if (n_reg and n_frames) else ""))
 
     if kind == "scene":
         done_dense = _cap_has(root, "dense", "points3d.ply") or _cap_has(ns, "dense", "points3d.ply")
         mark("dense", done_dense, done_sfm)
-        done_train = any(_cap_has(d, ".", "point_cloud") for d in runs) or _cap_has(ns, "point_cloud")
-        mark("train", done_train, done_dense)
+        # 只认 runs 下真的有点云的目录；以前写 _cap_has(d, ".", "point_cloud")，d/"." 恒为非空目录，会把刚建目录当成训完了
+        done_train = any((d / "point_cloud").is_dir() and any((d / "point_cloud").iterdir())
+                         for d in runs) or _cap_has(ns, "point_cloud")
+        mark("train", done_train, done_dense, (1.0 if done_train else (train_p or 0.0)), train_detail)
         done_preview = bool(runs) and any(_cap_has(d, "preview") for d in runs)
         mark("preview", done_preview, done_train)
     else:
         done_detect = _cap_has(root, "masks", "keypoints.json") or _cap_has(ns, "masks", "joints3d.json")
-        mark("detect", done_detect, done_frames or has_raw)
+        detect_pct = None
+        if done_detect:
+            detect_pct = min(1.0, n_masks / n_frames) if (n_masks and n_frames) else 1.0
+        mark("detect", done_detect, done_frames or has_raw, detect_pct,
+             (f"{n_masks}/{n_frames} 帧" if (n_masks and n_frames) else ""))
         done_dense = _cap_has(root, "dense", "fused.ply") or _cap_has(ns, "dense", "fused.ply")
         mark("dense", done_dense, done_sfm)
         done_clean = _cap_has(root, "head.glb", "mesh-clean.ply") or _cap_has(anny, "scan-head.glb", "head.glb")
@@ -1088,7 +1182,9 @@ def cap_state(name: str = "") -> dict:
         done_fit = _cap_has(root, "head-fit.json", "scan-head.glb") or _cap_has(anny, "rig.npz", "scan-head.glb")
         mark("fit", done_fit, done_clean)
 
-    return {"name": name, "kind": kind, "files": files, "stages": stages}
+    overall = sum(v["pct"] for v in stages.values()) / max(1, len(stages))
+    return {"name": name, "kind": kind, "files": files, "stages": stages,
+            "pct": round(overall, 4)}
 
 
 def char_datasets() -> dict:
