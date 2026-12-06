@@ -2,7 +2,7 @@
 
 > 适用对象：任何要改 `scripts/gui/` 的人或 agent。
 > 这份文档是**规则前置**（写之前先读，照着做就不会踩）；事故复盘在 [DEVELOPMENT.md](DEVELOPMENT.md) 的坑 44–61，两边对应关系在文末「坑对照表」。
-> 现状版本：`style.css?v=99`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=8`、`char-info.js?v=3`。改任何前端文件都要同步升版号，见 §3。
+> 现状版本：`style.css?v=113`、`app.js?v=66`、`source.js?v=13`、`panes.js?v=4`、`dock.js?v=2`、`glass.js?v=3`、`pointcloud.js?v=30`、`splat-view.js?v=11`、`home.js?v=3`、`char.js?v=15`、`char-info.js?v=13`。改任何前端文件都要同步升版号，见 §3。
 > 间距与回弹规则见 §6.3 / §6.4（2026-12-05 统一：卡片 20/24、节奏 16、按钮 .94 + 420ms 回弹）。
 
 ---
@@ -566,4 +566,26 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 以前点了会白跑一遍分割、几分钟后才空手回来。
 
 验收：`node <hallmark>/scripts/sloplint.mjs scripts/gui/char.html scripts/gui/style.css`，0 FAIL / 111 REFLEX / 26 WARN。
+
+
+## 24. 新建页「打开」只给真正建成的人
+
+**症状**：新建页里 head1 那行有「打开」，点进去是黑画布 + 顶栏一句
+`加载失败：fetch for "http://127.0.0.1:8501/anny/head1/dance_hiphop_fit_tex.glb" responded with 404`。
+
+**根因**：`char_datasets()` 过去只看 `data/anny/<名字>/ 有没有 *.glb`。head1 是「只把手机扫描头装到骨架上」的中间产物，
+目录里有 `head.glb` / `head-anat.glb` / `preview-fit.glb` / `scan-head.glb` 四个网格，但**没有 rig、没有动作片**；
+播放页 `char.js` 按 `<clip>_fit_tex.glb` 取名，自然 404。
+
+**修法**（三处）：
+1. 后端 `char_datasets()` 每行多给一个 `person: bool(reg.get(name))` —— 只有 `data/anny/people.json` 里登记过的人
+   （即 `person-build.py` 跑到第 5 步、有 `rig.npz` 与动作片）才算「建成」；
+2. `char-info.js`（§19 的表格）把「打开」的条件从 `glbs.length` 收紧成 `glbs.length && person`，
+   只剩网格的行改成灰色提示「只有网格，无骨架」（`.newHint`，样式在 style.css）；
+3. `char.js` 启动时先 `fetch('/api/char/datasets')` 核对本人是否建成：没建成就不发 GLB 请求，
+   顶栏直接写「『head1』还没有人物模型（缺骨架）：到「新建」页点「生成」，或先跑 scripts/person-build.py --name head1」，
+   并把动作/体型/播放按钮禁掉。`.tab` 不是 `.btn`，禁用态要单写一条 `.tab:disabled`。
+
+**顺带的经验**：`.btn:disabled` 的 0.4 透明度**不会**覆盖 `.tab`（动作页的「舞蹈/走路/待机」「标准/本人/贴图」都是 `.tab`），
+只加 `.btn` 规则会出现「按钮看着能点、点了没反应」。
 

@@ -569,7 +569,7 @@ if (elEvalSum) {
       else if (!r.transforms) go.title = "缺 transforms.json，三角化要 COLMAP 相机";
       go.addEventListener("click", function () { startBuild(r.name); });
       tdOp.appendChild(go);
-      if ((r.glbs || []).length) {
+      if ((r.glbs || []).length && r.person) {
         var open = document.createElement("a");
         open.className = "btn solid quiet";
         // 带上 #clips：panes.js 会记住上次停在哪一页，不指定的话可能落在「新建」上。
@@ -578,6 +578,13 @@ if (elEvalSum) {
         open.style.marginLeft = "6px";
         open.style.textDecoration = "none";
         tdOp.appendChild(open);
+      }
+      if ((r.glbs || []).length && !r.person) {
+        var hint = document.createElement("span");
+        hint.className = "newHint";
+        hint.textContent = "只有网格，无骨架";
+        hint.title = "这个数据集还没有建成人物（缺 rig），播放页打不开";
+        tdOp.appendChild(hint);
       }
       tr.appendChild(tdOp);
       elNewBody.appendChild(tr);

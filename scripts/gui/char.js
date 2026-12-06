@@ -291,7 +291,30 @@ function tick() {
 }
 
 resize();
-load("dance_hiphop").catch((err) => {
-  elMeta.textContent = "加载失败：" + err.message;
-});
+// 先问后端这个人到底建成了没有：head1 这种只重建了扫描头的数据集，data/anny/head1/
+// 下只有 head.glb / preview-fit.glb，没有 *_fit_tex.glb，直接 load 会甩一句
+// 「fetch ... 404」。没有 rig 的就地给出可操作的提示，别让人对着黑画布猜。
+function bootPeek() {
+  fetch("/api/char/datasets", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((d) => {
+      const row = (d.datasets || []).find((x) => x.name === PERSON);
+      if (row && row.person) {
+        load("dance_hiphop").catch((err) => {
+          elMeta.textContent = "加载失败：" + err.message;
+        });
+        return;
+      }
+      elMeta.textContent = "「" + PERSON + "」还没有人物模型（缺骨架）：到「新建」页点「生成」，" +
+        "或先跑 scripts/person-build.py --name " + PERSON;
+      for (const b of document.querySelectorAll("[data-body], [data-clip], #chrPlay")) b.disabled = true;
+    })
+    .catch(() => {
+      // 后端没起来（比如只开了静态服务）时退回老行为，至少能试一把
+      load("dance_hiphop").catch((err) => {
+        elMeta.textContent = "加载失败：" + err.message;
+      });
+    });
+}
+bootPeek();
 tick();

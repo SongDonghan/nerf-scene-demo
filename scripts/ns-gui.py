@@ -987,6 +987,10 @@ def char_datasets() -> dict:
                 "joints3d": (d / "joints3d.json").is_file(),
                 "built": reg.get(d.name),
                 "glbs": glbs,
+                # 只有 people.json 里登记过的人才真有骨架和动作片（person-build 第 5 步之后）。
+                # head1 这种只重建了扫描头的数据集也会有一堆 *.glb，点「打开」会去要
+                # dance_hiphop_fit_tex.glb 然后 404，所以前端要靠这个字段判断能不能进播放页。
+                "person": bool(reg.get(d.name)),
             })
     # 人物数据集排在前面：data/ns 里还躺着 360_* 这类场景数据集，它们也有人像图数量但没人，
     # 点「生成」会白跑一遍分割。已经有 mask/关节/3D 或建过的人先出。
