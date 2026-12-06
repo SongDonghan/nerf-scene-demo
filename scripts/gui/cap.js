@@ -168,7 +168,7 @@
       elSteps.appendChild(li);
     });
     var doneN = STEPS.filter(function (s) { return stepStatus(s) === "done"; }).length;
-    elStepMeta.textContent = state
+    elStepMeta.textContent = (state && state.name)
       ? ("会话 " + state.name + " · " + doneN + "/" + STEPS.length + " 步完成")
       : "未开始";
   }
