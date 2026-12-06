@@ -1,4 +1,4 @@
-# 启动训练控制台（零依赖本地网页服务，替代旧的 Streamlit 版）
+﻿# 启动训练控制台（零依赖本地网页服务，替代旧的 Streamlit 版）
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root

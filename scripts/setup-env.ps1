@@ -1,4 +1,4 @@
-# setup-env.ps1 - 可复现的 Python 侧环境搭建（无需管理员）
+﻿# setup-env.ps1 - 可复现的 Python 侧环境搭建（无需管理员）
 # 用法：在 nerf-scene-demo 目录下打开 PowerShell：
 #   powershell -ExecutionPolicy Bypass -File scripts\setup-env.ps1
 $ErrorActionPreference = 'Stop'

@@ -1,4 +1,4 @@
-# 人体系环境（Anny / warp / Blender-MPFB2）—— 用前先 dot-source：
+﻿# 人体系环境（Anny / warp / Blender-MPFB2）—— 用前先 dot-source：
 #   . ./scripts/anny-env.ps1
 $root = Split-Path -Parent $PSScriptRoot
 $env:ANNY_CACHE_DIR = Join-Path $root ".tools/anny-cache"

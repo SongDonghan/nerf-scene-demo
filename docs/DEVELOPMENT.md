@@ -2514,3 +2514,42 @@ hair   = head & ~ear & ((front < -0.35) | (hv >= hairline_h))
 - 为每个指标再加一张 GUI 卡片（§23 已把三件事收进一屏，继续加只会稀释重点）
 
 
+
+
+## 37. 脚本编码：PowerShell 5.1 读 .ps1 只认 BOM（2026-12-06 修的）
+
+README 的快速开始第一条就是 `powershell -File scripts\start-gui.ps1`，但这条命令在本机直接报了
+`ParserError: The string is missing the terminator: '`。原因不是脚本写错，是**编码**：
+
+- 这些 `.ps1` 文件是 UTF-8 **无 BOM** 保存的，里面又有中文提示文案；
+- Windows PowerShell 5.1 读 `.ps1` 时若没有 BOM，会按系统 ANSI（本机 GBK/936）解码；
+- 中文字符的字节被拆错，末尾的引号被吞进多字节序列里，于是「字符串没结束」。
+
+实测（`[Parser]::ParseFile` 逐个解析）：
+
+| 文件 | 修前 | 修后 |
+| --- | --- | --- |
+| `scripts/start-gui.ps1` | FAIL string is missing the terminator | OK |
+| `scripts/setup-admin.ps1` | FAIL unexpected token 'Python' | OK |
+| `scripts/research-run-e2.ps1` | FAIL string is missing the terminator | OK |
+| `scripts/setup-env.ps1` | OK（中文少，恰好没踩中） | OK |
+| `scripts/anny-env.ps1` | OK | OK |
+
+修法：给全部含非 ASCII 的 `.ps1` 加上 UTF-8 BOM（用 `utf-8-sig` 写回）：
+
+```bash
+.venv/Scripts/python.exe -c "
+import glob
+for f in glob.glob('scripts/*.ps1'):
+    b = open(f,'rb').read()
+    if not b.startswith(b'\xef\xbb\xbf') and any(c > 127 for c in b):
+        open(f,'wb').write(b'\xef\xbb\xbf' + b); print('bom added', f)
+"
+```
+
+规矩（**以后新增 `.ps1` 一律遵守**）：
+
+1. 只要文件里有中文（注释、Write-Host、字符串），必须带 BOM；纯 ASCII 的加不加都行。
+2. 写文件时用 `utf-8-sig`，不要用 `utf-8`；跨平台工具（Node、部分编辑器）默认写无 BOM，容易埋雷。
+3. 改完用解析器验一遍，比「跑一下试试」快：`powershell -NoProfile -Command "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts\x.ps1), [ref]$null, [ref]$e); $e.Count"` —— 输出 `0` 才算过。
+4. PowerShell 7（pwsh）默认按 UTF-8 读，不受影响；但用户双击或 `-File` 走的是 5.1，所以不能只测 pwsh。

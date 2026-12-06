@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
   setup-admin.ps1 - 需要以管理员身份运行一次
   安装：VS Build Tools 2022 (VCTools) + CMake + Ninja + CUDA Toolkit 12.8

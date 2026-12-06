@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   覆盖度曲线（E2）：对 data\subsets\sweep_XX 逐个训练 splatfacto，再用统一 120 视角网格评测。
 
