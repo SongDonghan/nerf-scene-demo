@@ -3,7 +3,7 @@
    右侧两张卡不进 JS——它们就是链接，动效由 CSS 与视图转场负责。 */
 (function () {
   var REDUCE = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var WORDS = ["3D Gaussian Splatting", "TripoSR", "Gsplat", "Anny", "Mixamo", "Marching Cubes"];
+  var WORDS = ["3D Gaussian Splatting", "COLMAP SfM", "Poisson Reconstruction", "YuNet", "Umeyama + ICP", "TripoSR", "Gsplat", "Anny", "Mixamo", "Marching Cubes"];
 
   var elWord = document.getElementById("typeWord");
   var elCaret = document.getElementById("typeCaret");

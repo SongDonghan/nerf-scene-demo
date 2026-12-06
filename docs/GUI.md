@@ -615,3 +615,51 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
    不要在 JS 里改 `textContent` —— 轮询 `/api/char` 的回调随后又会把它写回去。
 
 验收：`node <hallmark>/scripts/sloplint.mjs scripts/gui/char.html scripts/gui/style.css`。
+
+
+## 26. 采集页：把手机拍的东西收进来
+
+开始页右侧第三张卡片「采集」→ `/cap`。页面壳（topbar + dock 胶囊 + card 刻度）直接复用人物页，只有两个页签：**采集** / **素材**。
+
+**做什么**：把图片和视频拖进来（`input[type=file] multiple accept="image/*,video/*"`），填一个会话名，点「上传并归档」。
+每个文件单独一次 `POST /api/cap/upload?name=<会话>&file=<文件名>`，**请求体就是文件原始字节**，
+服务端写到 `data/capture/<会话>/raw/`。之后「素材」页签列出所有会话（图片数 / 视频数 / 体积），点一行载入到采集页。
+
+**流程怎么展示**：八步固定清单，每步写清「这一步在干什么」和「用什么技术」：
+
+| 步骤 | 技术 |
+| --- | --- |
+| 收素材 | 本地归档 |
+| 抽帧筛选 | ffmpeg + 拉普拉斯方差 |
+| 人脸检测 | YuNet |
+| 稀疏重建 | COLMAP 增量式 SfM |
+| 稠密重建 | OpenMVS + Poisson |
+| 网格清理 | Taubin 平滑 + 连通块过滤 |
+| 上色 | 多视角投影 + 顶点色 |
+| 对齐绑骨 | Umeyama + ICP / Anny |
+
+状态只有三种，全部来自**磁盘上真实存在的产物**（`/api/cap/state` 每次现算），不画假进度：
+
+- `已生成`：产物在了（比如 `sparse/`、`head.glb`）；
+- `可运行`：输入齐了，等跑；
+- `待输入`：上游还没产物。
+
+产物位置会同时看三处：`data/capture/<会话>/`、`data/ns/<会话>/`、`data/anny/<会话>/` —— 所以老数据集（比如 `person2`）
+在采集页里也能直接看到它已经走到第几步。
+
+**接口**（都在 `scripts/ns-gui.py`）：
+
+- `POST /api/cap/upload?name=&file=` —— 原始字节落地，返回 `{ok, name, file, bytes}`；
+- `GET /api/cap/state?name=` —— `{name, files[], stages{}}`，`stages[key].state` 是 done/ready/todo；
+- `GET /api/cap/sessions` —— 有 `raw/` 的会话列表。
+
+**两个坑**：
+
+1. `do_POST` 开头原来无条件 `body = self.body_json()`，它会把请求体读空；上传必须放在它**之前** return，
+   否则 `rfile.read(n)` 拿到 0 字节，写出一堆 0 字节文件。
+2. Windows 上 `ThreadingHTTPServer` 默认 `allow_reuse_address = True`，端口被旧进程占着时新进程也能"绑定成功"，
+   于是 8501 上堆了 7 个不同版本的进程，请求轮流落到旧代码上（表现：`/cap` 有时 200 有时 404、上传永远超时、
+   `taskkill` 还报 Access denied）。已改成 `allow_reuse_address = False`，冲突会直接抛错；清理时按 `job_kill` 杀后台任务，
+   别只信 `taskkill`。
+
+开始页的打字动画（`home.js` 的 `WORDS`）加了采集链路里的技术名：`COLMAP SfM`、`Poisson Reconstruction`、`YuNet`、`Umeyama + ICP`。

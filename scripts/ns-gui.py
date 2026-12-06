@@ -44,6 +44,7 @@ LIVE_ENABLED = True
 JOB: dict = {}                              # 长任务（渲染视频）状态
 GPU_CACHE = {"at": 0.0, "data": None}
 SAFE_NAME = re.compile(r"^[\w.\-]+$")
+CAPTURE = ROOT / "data" / "capture"          # 采集页的落地目录（原始素材先收在这里）
 
 # 真值点云只有一份：results/pointcloud_scene/gt.bin 与 run 里的 preview/live/gt.bin
 # 都是从 data/eval_grid_120（合成球场景）的深度反投影出来的。只有在同一场景上
@@ -961,6 +962,99 @@ def char_eval() -> dict:
 CHAR_BUILD: dict = {}
 
 
+
+# ---- 采集页（cap.html）：素材落地 + 按真实产物点亮流程
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
+
+
+def cap_clean_name(s: str) -> str:
+    """只留安全字符：会话名与文件名都不许带路径分隔符。"""
+    s = str(s or "").strip().replace("\\", "/").split("/")[-1]
+    s = re.sub(r"[^\w.\-\u4e00-\u9fff ]+", "_", s)
+    return s[:120]
+
+
+def _cap_has(root: Path, *rel: str) -> bool:
+    """任一候选路径存在（文件非空 / 目录非空）就算有。"""
+    for r in rel:
+        p = root / r
+        try:
+            if p.is_file() and p.stat().st_size > 0:
+                return True
+            if p.is_dir() and any(p.iterdir()):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def cap_sessions() -> dict:
+    out = []
+    if CAPTURE.is_dir():
+        for d in sorted(CAPTURE.iterdir(), key=lambda x: x.stat().st_mtime if x.exists() else 0,
+                        reverse=True):
+            raw = d / "raw"
+            if not d.is_dir() or not raw.is_dir():
+                continue
+            imgs = vids = 0
+            total = 0
+            for f in raw.iterdir():
+                if not f.is_file():
+                    continue
+                total += f.stat().st_size
+                if f.suffix.lower() in VIDEO_EXT:
+                    vids += 1
+                else:
+                    imgs += 1
+            if imgs or vids:
+                out.append({"name": d.name, "images": imgs, "videos": vids, "bytes": total})
+    return {"sessions": out}
+
+
+def cap_state(name: str = "") -> dict:
+    """素材清单 + 八步流程各自的真实状态（done / ready / todo）。"""
+    sessions = cap_sessions()["sessions"]
+    if not name:
+        name = sessions[0]["name"] if sessions else ""
+    name = cap_clean_name(name)
+    if not name:
+        return {"name": "", "files": [], "stages": {}}
+
+    root = CAPTURE / name
+    raw = root / "raw"
+    files = []
+    if raw.is_dir():
+        for f in sorted(raw.iterdir()):
+            if f.is_file():
+                files.append({"name": f.name,
+                              "kind": "video" if f.suffix.lower() in VIDEO_EXT else "image",
+                              "bytes": f.stat().st_size})
+    # 后续步骤的产物既可能在采集目录里，也可能已经在 data/ns|data/anny 的数据集里
+    other = [root, ROOT / "data" / "ns" / name, ROOT / "data" / "anny" / name]
+    stages = {}
+
+    def mark(key: str, done: bool, ready: bool) -> None:
+        stages[key] = {"state": "done" if done else ("ready" if ready else "todo")}
+
+    has_raw = bool(files)
+    mark("intake", has_raw, False)
+    done_frames = any(_cap_has(r, "frames", "images") for r in other)
+    mark("frames", done_frames, has_raw)
+    done_detect = any(_cap_has(r, "masks", "keypoints.json", "joints3d.json") for r in other)
+    mark("detect", done_detect, done_frames or has_raw)
+    done_sfm = any(_cap_has(r, "sparse", "transforms.json", "cameras.bin") for r in other)
+    mark("sfm", done_sfm, done_frames or has_raw)
+    done_dense = any(_cap_has(r, "dense", "fused.ply", "points3d.ply") for r in other)
+    mark("dense", done_dense, done_sfm)
+    done_clean = any(_cap_has(r, "head.glb", "preview-fit.glb", "mesh-clean.ply") for r in other)
+    mark("clean", done_clean, done_dense)
+    done_paint = any(_cap_has(r, "head.colors.npy", "head.json") for r in other)
+    mark("paint", done_paint, done_clean)
+    done_fit = any(_cap_has(r, "head-fit.json", "scan-head.glb", "rig.npz") for r in other)
+    mark("fit", done_fit, done_clean)
+    return {"name": name, "files": files, "stages": stages}
+
+
 def char_datasets() -> dict:
     """新建页：data/ns 下每个目录做到哪一步、data/anny 下已建成的人。"""
     ns = ROOT / "data" / "ns"
@@ -1162,6 +1256,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
+
+    def cap_upload(self, u) -> dict:
+        """原始字节落到 data/capture/<会话>/raw/<文件名>；请求体就是文件本身。"""
+        q = parse_qs(u.query)
+        name = cap_clean_name((q.get("name") or [""])[0])
+        fname = cap_clean_name((q.get("file") or [""])[0])
+        if not name or not fname:
+            return {"error": "会话名与文件名都必填"}
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0:
+            return {"error": "空文件"}
+        raw = self.rfile.read(n)
+        d = CAPTURE / name / "raw"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / fname).write_bytes(raw)
+        return {"ok": True, "name": name, "file": fname, "bytes": len(raw)}
 
     def body_json(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
@@ -1376,6 +1486,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/char-info.js":
             # 人物模块的骨架 / 重定向两个页签由它填数（动作页签归 char.js）
             return self.send_file(GUI_DIR / "char-info.js")
+        if u.path == "/cap":
+            # 采集页：把手机拍的图/视频收进来，按「真实产物」点亮流程步骤
+            return self.send_file(GUI_DIR / "cap.html")
+        if u.path == "/cap.js":
+            return self.send_file(GUI_DIR / "cap.js")
         if u.path.startswith("/fonts/"):
             name = unquote(u.path[len("/fonts/"):]).replace("\\", "/")
             base = (GUI_DIR / "fonts").resolve()
@@ -1510,6 +1625,10 @@ class Handler(BaseHTTPRequestHandler):
             if f is None:
                 return self.send_error(404)
             return self.send_file(f, cache="public, max-age=86400")
+        if u.path == "/api/cap/state":
+            return self.send_json(cap_state((q.get("name") or [""])[0]))
+        if u.path == "/api/cap/sessions":
+            return self.send_json(cap_sessions())
         if u.path == "/api/char/info":
             return self.send_json(char_info())
         if u.path == "/api/char/datasets":
@@ -1593,6 +1712,9 @@ class Handler(BaseHTTPRequestHandler):
     # ---- POST
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/api/cap/upload":
+            # 请求体就是文件原始字节，必须先走这里：body_json() 会把 body 读空
+            return self.send_json(self.cap_upload(u))
         body = self.body_json()
         if u.path == "/api/start":
             return self.send_json(self.do_start(body))
@@ -2033,7 +2155,12 @@ def main() -> int:
     args = ap.parse_args()
 
     threading.Thread(target=watcher, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    # Windows 的 http.server 默认允许 SO_REUSEADDR，端口被旧进程占着时新进程会「静默绑定成功」，
+    # 于是同一个端口上堆了好几个版本，请求轮流落到旧代码上。关掉它，冲突就直接报错。
+    class OneServer(ThreadingHTTPServer):
+        allow_reuse_address = False
+
+    srv = OneServer(("127.0.0.1", args.port), Handler)
     url = "http://127.0.0.1:%d" % args.port
     print("[GUI] %s（Ctrl+C 退出；训练在独立进程里跑，关掉页面不中断）" % url)
     if not args.no_browser:
