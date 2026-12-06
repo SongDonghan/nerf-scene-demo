@@ -580,11 +580,15 @@ if (elEvalSum) {
         tdOp.appendChild(open);
       }
       if ((r.glbs || []).length && !r.person) {
-        var hint = document.createElement("span");
-        hint.className = "newHint";
-        hint.textContent = "只有网格，无骨架";
-        hint.title = "这个数据集还没有建成人物（缺 rig），播放页打不开";
-        tdOp.appendChild(hint);
+        // 只有网格（比如只装了个扫描头）：动作播不了，但网格本身能转着看
+        var peek = document.createElement("a");
+        peek.className = "btn solid quiet";
+        peek.href = "/char?head=" + encodeURIComponent(r.name) + "#clips";
+        peek.textContent = "看头部";
+        peek.style.marginLeft = "6px";
+        peek.style.textDecoration = "none";
+        peek.title = "这个数据集还没有骨架，只能预览头部网格";
+        tdOp.appendChild(peek);
       }
       tr.appendChild(tdOp);
       elNewBody.appendChild(tr);

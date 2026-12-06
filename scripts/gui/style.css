@@ -3254,6 +3254,9 @@ body::-webkit-scrollbar { display: none; }
 /* 动作页的「舞蹈/走路/待机」「标准/本人/贴图」都是 .tab 不是 .btn，禁用态得单独给一条，
    否则人物没建成时按钮看着还能点 */
 .tab:disabled { opacity: .42; cursor: not-allowed; }
+/* 头部预览模式（?head=xxx）：动作片相关的 HUD 都拿掉，只留看的那块 */
+body.headMode #charClipCount,
+body.headMode #chrClipName { display: none; }
 
 .rtSteps { margin: var(--s3-5) 0 0; padding: 0; list-style: none; counter-reset: rt; display: grid; gap: var(--s2-5); max-width: 92ch; }
 .rtSteps li { position: relative; padding-left: 34px; counter-increment: rt; font-size: 12.5px; line-height: 1.75; color: var(--muted); }

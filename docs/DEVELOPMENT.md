@@ -2825,3 +2825,23 @@ Poisson depth 9 + 6 万面 + Taubin 平滑 8 次后得到 3 万顶点的人头�
 - 结果：本地 `0a496c1` 与远端 `2c6f4cb` **tree 相同、sha 不同**（commit 消息编码差异）。`git fsck` 仍会对 27a1775 报一处 broken link（那一版 tree 谁都没有），不影响 add/commit/status。
 - 推送仍走 `.tmp/push4.py`：`GET /git/refs/heads/main` → 逐个 `POST /git/blobs` → `POST /git/trees`（`base_tree` 用远端 tree）→ `POST /git/commits`（`parents=[远端 sha]`）→ `PATCH /git/refs/heads/main`（force）。**不能**用 `git write-tree` 的本地 tree 直接 POST commit：远端没有那些 blob，GitHub 会回 422。
 
+
+
+## 42. 脸部贴图资产清理（2026-12-07）
+
+脸现在由手机扫描头（§40/§41）提供，person2 目录里原来那套「单帧投影 / 多视角烘焙」的中间产物已经没有消费方，删掉：
+
+| 删掉 | 原来是什么 |
+| --- | --- |
+| `person2/face-atlas.png`、`face-atlas-lm.png`、`face-atlas-lm2.png`、`face-atlas-mv.png` | 贴图图集（单帧投影版 / 关键点版 / 多视角烘焙版） |
+| `person2/face-uv.npz`、`face-uv-lm.npz`、`face-uv-lm2.npz` | 逐顶点 UV 与 hair/hair_w 标记 |
+| `person2/face-mv.json`、`face-preview-lm.glb` | 多视角烘焙的统计与预览 |
+| `person2/rig-head.npz`、`rig-hair.npz`、`rig-hair-lm.npz` | 头/头发几何外扩版 rig |
+| `person2/head-aff.json`、`head-lap.json`、`head-lm.json`、`rig-aff.npz`、`rig-lap.npz`、`rig-lm.npz` | A9 头形变实验（仿射/拉普拉斯/关键点）的负结果产物 |
+
+person2 从 36 个文件 99 MB 降到 18 个文件 94 MB（体量都在 GLB 上）。
+
+**注意两点**：
+
+1. `person-build.py` 第 6 步（`person-face-tex.py`）与 6.5 步（`person-face-multiview.py`）仍会重新生成 `face-uv.npz` / `face-atlas*.png` / `rig-hair.npz` —— 贴图版身体那圈肤色条还靠它，所以「删文件」不等于「删管线」；要彻底去掉得先让身体改用 Anny 自带贴图。
+2. `data/anny` 根下的 `face-score.json` / `face-score-base.json` **没删**：评测页（`ns-gui.py:884-916`）读这两个文件填「脸」那一格（余弦 0.4906、同一人判据 0.363）。文件缺失时页面只是把那格显示成 `--`，但那是历史指标记录，留着比删掉好。根下还有 `face-preview-v4..v13.glb` 等调试预览，属同一批，需要时可以一起清。

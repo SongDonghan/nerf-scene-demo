@@ -589,3 +589,29 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 **顺带的经验**：`.btn:disabled` 的 0.4 透明度**不会**覆盖 `.tab`（动作页的「舞蹈/走路/待机」「标准/本人/贴图」都是 `.tab`），
 只加 `.btn` 规则会出现「按钮看着能点、点了没反应」。
 
+
+
+## 25. 只有网格的数据集：头部预览
+
+新建页里 head1 那种「只把手机扫描头装上去、没有骨架和动作片」的目录，现在点「看头部」进
+`/char?head=head1#clips`，只看这一颗头。
+
+实现（`scripts/gui/char.js`）：
+
+- 识别：`QS.get("head")` 有值就进 HEAD 模式，`HEAD_FILES = ["head.glb", "scan-head.glb", "preview-fit.glb"]` 按顺序试，谁先加载成功用谁；
+- 界面：`body.headMode` 下隐藏动作片一排、体型一排、速度/播放/骨架按钮和底部「舞蹈 · 4.5s」信息条，标题改成「头部预览」，
+  右上角标注「扫描头预览 · 顶点色」；HUD 只剩「拖拽旋转 · 滚轮缩放」和「head1 · head.glb · 30,303 顶点 · 60,590 面」；
+- 材质：扫描头是顶点色 + 三角面朝向不一致，必须 `side = THREE.DoubleSide`，否则背面整块消失；
+- 取景：扫描头导出时脸朝 **+Z**，默认相机在 +X+Z 会看到后脑 3/4；`enterHeadMode()` 里按包围盒把相机摆到正前方
+  （`camera.position = center + (0, size.y*0.05, size.y*1.9)`，`controls.target = center`），进页面就是正脸。
+
+入口在 `char-info.js`：`glbs.length && !person` 的行把「只有网格，无骨架」换成可点的「看头部」。
+
+**踩了两个坑**：
+
+1. 只改 `char.js` 不升 `char.html` 里的 `?v=` 号，浏览器会用缓存里的旧脚本，
+   `document.body.className` 为空就是证据；改脚本必须同步升版号（当前 `char.js?v=18`、`char-info.js?v=14`、`style.css?v=114`）。
+2. 隐藏 HUD 用 CSS 就够（`body.headMode #charClipCount, body.headMode #chrClipName { display:none }`），
+   不要在 JS 里改 `textContent` —— 轮询 `/api/char` 的回调随后又会把它写回去。
+
+验收：`node <hallmark>/scripts/sloplint.mjs scripts/gui/char.html scripts/gui/style.css`。

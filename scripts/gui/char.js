@@ -12,8 +12,13 @@ const CLIPS = {
 
 // 人物工作台默认放 data/anny 根目录那套（person2）。新建页会带 ?person=<名字> 过来，
 // 那套产物在 data/anny/<名字>/ 下，且只有 fit 与 fit_tex 两档（没有裸模），所以锁死贴图版。
-const PERSON = new URLSearchParams(location.search).get("person") || "person2";
+const QS = new URLSearchParams(location.search);
+const PERSON = QS.get("person") || "person2";
 const PERSON_DIR = PERSON === "person2" ? "" : PERSON + "/";
+// 只有网格、还没建成人的数据集（比如只把手机扫描头装上去的 head1）走单独的头部预览：
+// 这类目录里没有 rig、没有动作片，播不了动作，但头本身是可以转着看的。
+const HEAD = QS.get("head") || "";
+const HEAD_FILES = ["head.glb", "scan-head.glb", "preview-fit.glb"];
 
 const stage = document.getElementById("chrStage");
 const elClipName = document.getElementById("chrClipName");
@@ -294,6 +299,62 @@ resize();
 // 先问后端这个人到底建成了没有：head1 这种只重建了扫描头的数据集，data/anny/head1/
 // 下只有 head.glb / preview-fit.glb，没有 *_fit_tex.glb，直接 load 会甩一句
 // 「fetch ... 404」。没有 rig 的就地给出可操作的提示，别让人对着黑画布猜。
+// 头部预览：一个静态网格 + 轨道相机，动作/体型/速度/播放这些控件全部藏掉。
+function enterHeadMode() {
+  document.body.classList.add("headMode");
+  const title = document.querySelector("#pane-clips .evalhead h2");
+  if (title) title.textContent = "头部预览";
+  const count = document.getElementById("charClipCount");
+  if (count) count.textContent = "—";
+  const hide = [];
+  for (const el of [elClips, elBody, elSpeed, elPlay, elSkel]) {
+    if (el && el.parentElement) hide.push(el.parentElement);
+  }
+  for (const g of hide) g.style.display = "none";
+  elMeta.textContent = "加载中…";
+  const loader = new GLTFLoader();
+  const tryNext = (i) => {
+    if (i >= HEAD_FILES.length) {
+      elMeta.textContent = "「" + HEAD + "」目录里没有可预览的头部网格（找过 " +
+        HEAD_FILES.join(" / ") + "）";
+      return;
+    }
+    loader.loadAsync("/anny/" + HEAD + "/" + HEAD_FILES[i])
+      .then((gltf) => {
+        model = gltf.scene;
+        let tris = 0;
+        let vtx = 0;
+        model.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = true;
+          o.receiveShadow = false;
+          o.frustumCulled = false;
+          // 扫描网格是双面材质，three 侧也放宽，免得局部法线朝内看成一个个洞
+          if (o.material) o.material.side = THREE.DoubleSide;
+          const g = o.geometry;
+          vtx += g.attributes.position ? g.attributes.position.count : 0;
+          tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+        });
+        scene.add(model);
+        frameModel();
+        // 扫描头导出时脸朝 +Z，默认相机在 +X+Z 会看到后脑 3/4；预览就直接摆到正脸
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const dist = Math.max(size.y, 0.2) * 1.9;
+        controls.target.set(center.x, center.y, center.z);
+        camera.position.set(center.x, center.y + size.y * 0.05, center.z + dist);
+        controls.update();
+        const elHead = document.getElementById("chrHeadMeta");
+        if (elHead) elHead.textContent = "扫描头预览 · 顶点色";
+        elMeta.textContent = HEAD + " · " + HEAD_FILES[i] + " · " +
+          vtx.toLocaleString("en-US") + " 顶点 · " + Math.round(tris).toLocaleString("en-US") + " 面";
+      })
+      .catch(() => tryNext(i + 1));
+  };
+  tryNext(0);
+}
+
 function bootPeek() {
   fetch("/api/char/datasets", { cache: "no-store" })
     .then((r) => r.json())
@@ -316,5 +377,6 @@ function bootPeek() {
       });
     });
 }
-bootPeek();
+if (HEAD) enterHeadMode();
+else bootPeek();
 tick();
