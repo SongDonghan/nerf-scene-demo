@@ -228,6 +228,41 @@ def proxy_iou(uv: np.ndarray, mask: np.ndarray, h: int, w: int, radius: int = 5)
     return piou._iou(img, mask)
 
 
+def refine_similarity(vpa, anchor, c2w, K, mask, mask_bbox, P, rig, cam,
+                      ks=(0.96, 0.98, 1.0, 1.02, 1.04),
+                      ds=(-0.02, -0.01, 0.0, 0.01, 0.02), top=6):
+    """align_to_mask 只按包围盒高度定标度，残留的缩放/平移再按 IoU 精修一遍。
+
+    精修的是 2D 投影上的相似变换（绕锚点缩放 + 相机平面平移），不改 3D 形状：
+    包围盒高度归一化对「头大/腿短/手张开」这类比例差很敏感，几帧的 k 会差 ±4%。
+    """
+    hgt = max(float(mask_bbox[3] - mask_bbox[1]), 1.0)
+    depth = float(np.linalg.norm(anchor - c2w[:3, 3]))
+    ux = c2w[:3, 0] * (hgt * depth / K[0, 0])
+    uy = c2w[:3, 1] * (-hgt * depth / K[1, 1])
+
+    def moved(k, dx, dy):
+        return anchor + (vpa - anchor) * k + ux * dx + uy * dy
+
+    base_sil = piou.silhouette(P, vpa, rig["faces"], cam["w"], cam["h"])
+    base = piou._iou(base_sil, mask)
+    best = (base, base_sil, 1.0, 0.0, 0.0)
+
+    cands = []
+    for k in ks:
+        for dx in ds:
+            for dy in ds:
+                uv, _ = piou.project(P, moved(k, dx, dy))
+                cands.append((proxy_iou(uv, mask, cam["h"], cam["w"]), k, dx, dy))
+    cands.sort(key=lambda t: -t[0])
+    for _, k, dx, dy in cands[:top]:
+        sil = piou.silhouette(P, moved(k, dx, dy), rig["faces"], cam["w"], cam["h"])
+        s = piou._iou(sil, mask)
+        if s > best[0]:
+            best = (s, sil, k, dx, dy)
+    return best, base
+
+
 def fit_frame(rig, cam, cam_name, joints_static, kp, P, vp_static, anchor_static, mask, args, scale=1.0):  # noqa: C901
     """单帧：抬 3D 关节 → 摆姿态 → 搜 yaw → 加衣服壳 → 全分辨率渲染算 IoU。"""
     _, depth_static = piou.project(P, np.array(list(joints_static.values())))
@@ -300,8 +335,13 @@ def fit_frame(rig, cam, cam_name, joints_static, kp, P, vp_static, anchor_static
         sil = piou.silhouette(P, vpa, rig["faces"], cam["w"], cam["h"])
         score = piou._iou(sil, mask)
         if out is None or score > out[0]:
-            out = (score, ang, sil)
-    return out[0], float(np.rad2deg(out[1])), out[2]
+            out = (score, ang, sil, vpa, anc)
+    score, ang, sil, vpa, anc = out
+    raw = score
+    if args.refine:
+        (score, sil, k, dx, dy), raw = refine_similarity(
+            vpa, anc, cam["cams"][cam_name], cam["K"], mask, mask_bbox, P, rig, cam)
+    return score, float(np.rad2deg(ang)), sil, raw
 
 
 def main() -> None:
@@ -318,9 +358,12 @@ def main() -> None:
     ap.add_argument("--shell", default="", help="逐顶点厚度场 npz（person-shell.py 产物），优先于等厚壳")
     ap.add_argument("--jointfix", type=float, default=JOINTFIX_STRENGTH,
                     help="骨点对三角化关节的修正强度，0 关闭（默认 0.5）")
+    ap.add_argument("--no-refine", action="store_true",
+                    help="关掉逐帧 (k, dx, dy) 相似变换精修（默认开）")
     ap.add_argument("--align", choices=("mask", "kp", "auto"), default="mask",
                     help="对齐方式：mask 包围盒高度（默认）或 2D 关键点相似变换")
     args = ap.parse_args()
+    args.refine = not args.no_refine
 
     data = Path(args.data)
     rig = piou.load_rig(Path(args.rig))
@@ -371,16 +414,17 @@ def main() -> None:
         pick = {int(v) for v in args.frames.split(",")}
         files = [f for i, f in enumerate(order, 1) if i in pick]
     kp_of = dict(zip(order, kps))
-    ious, yaws = [], []
+    ious, raws, yaws = [], [], []
     for i, name in enumerate(files):
         mask = cv2.imread(str(data / "masks" / Path(name).with_suffix(".png").name), cv2.IMREAD_GRAYSCALE)
         mask = (mask > 127).astype(np.uint8) * 255
         if mask is None:
             continue
         P = piou.proj_matrix(cam["cams"][name], cam["K"])
-        iou, yaw, sil = fit_frame(rig, cam, name, joints_static, kp_of[name], P, vp_static,
-                                  anchor_static, mask, args, s)
+        iou, yaw, sil, raw = fit_frame(rig, cam, name, joints_static, kp_of[name], P, vp_static,
+                                       anchor_static, mask, args, s)
         ious.append(round(float(iou), 4))
+        raws.append(round(float(raw), 4))
         yaws.append(round(yaw, 1))
         if args.overlay:
             ov = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
@@ -392,12 +436,16 @@ def main() -> None:
         print("%s iou %.4f yaw %6.1f" % (name, iou, yaw), flush=True)
 
     clean = [v for n, v in zip(files, ious) if n not in truncated]
+    clean_raw = [v for n, v in zip(files, raws) if n not in truncated]
     out = {
         "rig": str(args.rig),
         "frames": len(ious),
         "iou": ious,
+        "iou_raw": raws,
         "iou_mean": round(float(np.mean(ious)), 4) if ious else None,
         "iou_mean_clean": round(float(np.mean(clean)), 4) if clean else None,
+        "iou_raw_mean": round(float(np.mean(raws)), 4) if raws else None,
+        "iou_raw_mean_clean": round(float(np.mean(clean_raw)), 4) if clean_raw else None,
         "iou_min": round(float(np.min(ious)), 4) if ious else None,
         "iou_max": round(float(np.max(ious)), 4) if ious else None,
         "clean_frames": len(clean),
@@ -406,7 +454,10 @@ def main() -> None:
         "thickness_m": thickness,
         "jointfix": args.jointfix,
         "note": ("逐帧 yaw + 抬高后的 3D 关节 + 骨骼点对关节修正（jointfix）"
-                 "+ 衣服厚度壳；iou_mean_clean 只统计没被画框裁到的帧"),
+                 "+ 衣服厚度壳 + 逐帧 (k, dx, dy) 相似变换精修；"
+                 "iou_mean_clean 只统计没被画框裁到的帧"),
+        "refine": bool(getattr(args, "refine", False)),
+        "method": "yaw+jointfix+shell+refine" if getattr(args, "refine", False) else "yaw+jointfix+shell",
     }
     print(json.dumps({k: out[k] for k in ("frames", "iou_mean", "iou_mean_clean", "clean_frames")},
                      ensure_ascii=False, indent=1))

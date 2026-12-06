@@ -73,6 +73,8 @@ def main() -> None:
     ap.add_argument("--head-scale", default="1.03,1.06",
                     help="头部形状（sx,sz），空字符串＝不动头；A6 定的默认值是目视核过的")
     ap.add_argument("--no-tex", action="store_true", help="只出无贴图的 GLB")
+    ap.add_argument("--no-bake", action="store_true", help="跳过 6.5 多视角烘焙（默认开，正面保留照片、侧面用其它帧）")
+    ap.add_argument("--bake-views", type=int, default=30, help="烘焙用多少帧")
     ap.add_argument("--skip-masks", action="store_true", help="数据里已经有 masks/，别重跑分割")
     ap.add_argument("--force", action="store_true", help="所有步骤重跑，不看已有产物")
     args = ap.parse_args()
@@ -147,6 +149,20 @@ def main() -> None:
     else:
         say("face: 已有，跳过")
 
+    # 6.5 多视角烘焙：正面保留照片，侧面/耳朵/后脑用其它帧里真实看到的颜色
+    atlas_tex = atlas
+    atlas_mv = out / "face-atlas-mv.png"
+    if args.no_tex:
+        pass
+    elif args.no_bake:
+        say("bake: --no-bake，直接用单帧图集")
+    elif need(atlas_mv, args.force) and rig_hair.is_file():
+        run([PY, py("person-face-multiview.py"), "--data", data, "--rig", rig_hair, "--uv", uv,
+             "--atlas", atlas, "--out", atlas_mv, "--out-json", out / "face-mv.json",
+             "--iou", out.parent / f"iou-{name}.json", "--views", str(args.bake_views)], "bake")
+    if atlas_mv.is_file():
+        atlas_tex = atlas_mv
+
     # 7 GLB
     blends = [[BLENDER, "-b", "--factory-startup", "--python", py("anny-build-rig.py"), "--"]]
     clips = [c.strip() for c in args.clips.split(",") if c.strip()]
@@ -171,7 +187,7 @@ def main() -> None:
             cmd = [BLENDER, "-b", "--factory-startup", "--python", py("mixamo-retarget.py"), "--",
                    "--npz", rig, "--fbx", fbx, "--out", target]
         if body != "std":
-            cmd += ["--uv", uv, "--tex", atlas]
+            cmd += ["--uv", uv, "--tex", atlas_tex]
         if body == "tex" and rig_hair.is_file():
             # 贴图版用「捏过的头 + 头发外扩」的那份 rig：头发体积是几何，不是贴图，
             # 所以必须在建面之前就改顶点；没生成成功就退回 rig-head

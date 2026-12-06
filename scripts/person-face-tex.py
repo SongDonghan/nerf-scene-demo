@@ -265,14 +265,40 @@ def main() -> None:
     if use.any() and float(np.median(frontness[use])) < 0:
         fwd0 = -fwd0
         frontness = -frontness
-    hairline_h = eye_h + 0.22 * head_h
-    hair = head & (~ear) & ((frontness < -0.35) | (hv >= hairline_h))
+    hairline_h = eye_h + 0.14 * head_h
+    # 耳朵按几何位置单独圈出来：它在头的侧面、眼高附近，按「背面 = 头发」会被涂成深色团
+    zmin_head = float(hv[head].min()) if head.any() else 0.0
+    hh = max(float(hv[head].max()) - zmin_head, 1e-6) if head.any() else 1.0
+    ax = np.abs(vpa[:, 0] - head_cv[0])
+    half_w = float(np.percentile(ax[head], 99)) if head.any() else 1.0
+    ear_like = (head & (ax > 0.62 * half_w) & (hv > eye_h - 0.14 * hh)
+                & (hv < eye_h + 0.10 * hh) & (frontness > -0.55))
+    # 后脑要一直盖到脖子根，否则会露出大片「秃后脑」的肤色
+    back_low = (frontness < -0.05) & (hv > zmin_head + 0.05 * hh)
+    hair = head & (~ear) & (~ear_like) & ((frontness < -0.15) | (hv >= hairline_h) | back_low)
     print("DBG use", int(use.sum()), "head", int(head.sum()), "front>0 among use",
           int((frontness[use] > 0).sum()), "back-branch", int(((frontness < -0.15) & head & ~ear).sum()),
           "high-branch", int(((hv >= hairline_h) & head & ~ear).sum()),
           "hairline_h", round(float(hairline_h), 3), "hv head range",
           round(float(hv[head].min()), 3), round(float(hv[head].max()), 3))
-    use = use & (~hair)
+    # 发际线外再吃一圈顶点：交界三角面原本采的是照片里的浅色皮肤，会在额头上拉出一条
+    # 亮锯齿；把这一圈也算成头发，接缝就落进头发色里，看不见了。
+    _f = np.asarray(rig["faces"])
+    _e = np.concatenate([_f[:, [0, 1]], _f[:, [1, 2]], _f[:, [2, 0]]], axis=0)
+    _near = np.zeros(len(vpa), bool)
+    np.logical_or.at(_near, _e[:, 0], hair[_e[:, 1]])
+    np.logical_or.at(_near, _e[:, 1], hair[_e[:, 0]])
+    rim = use & head & (~hair) & (~ear_like) & _near & (frontness < 0.45)
+    # 第二圈：交界三角形在屏幕上是拉宽的一整片，只做一圈盖不住，露出来的那块采到照片里
+    # 额头最亮的像素，就成了一条浅色锯齿带
+    _near2 = np.zeros(len(vpa), bool)
+    np.logical_or.at(_near2, _e[:, 0], (hair | rim)[_e[:, 1]])
+    np.logical_or.at(_near2, _e[:, 1], (hair | rim)[_e[:, 0]])
+    rim2 = use & head & (~hair) & (~rim) & (~ear_like) & _near2 & (frontness < 0.45)
+    rim = rim | rim2
+    hair_tex = hair | rim
+    print("DBG hair", int(hair.sum()), "rim", int(rim.sum()), "ear_like", int(ear_like.sum()))
+    use = use & (~hair_tex)
 
     def _face_edges(faces):
         a = np.asarray(faces)
@@ -301,7 +327,8 @@ def main() -> None:
     near_use = np.zeros(len(vpa), bool)
     np.logical_or.at(near_use, edges[:, 0], use[edges[:, 1]])
     np.logical_or.at(near_use, edges[:, 1], use[edges[:, 0]])
-    ring = head & (~use) & near_use
+    # 环带会把照片边缘的浅色像素画成一圈亮锯齿（实测比硬边更出戏），先关掉
+    ring = np.zeros(len(vpa), bool)
     ring_ids = np.where(ring)[0]
     ring_cell = 4
     ring_cols = max(strip // ring_cell, 1)
@@ -352,10 +379,9 @@ def main() -> None:
     atlas[:, strip:strip + tex_w] = photo_small
     # 头发条做成上下渐变：底部接肤色、往上 40% 到纯头发色。
     # 头发是按高度整顶点分类的，边界在网格上必然是锯齿；让它落在渐变里就看不出来。
-    grad = np.linspace(0.0, 1.0, tex_h)[:, None, None]
-    grad = np.clip(grad / 0.4, 0.0, 1.0)
-    strand = skin[None, None, :] * (1.0 - grad) + hair_col[None, None, :] * grad
-    atlas[:, strip + tex_w:strip + tex_w + strip] = strand.astype(np.uint8)
+    # 发条整条做成纯发色：glTF 导出时 v 会被翻转，带渐变的条子在任何一端都可能采到
+    # 肤色端，反而描出一圈浅色亮边；素色条无论 v 怎么翻都是发色。
+    atlas[:, strip + tex_w:strip + tex_w + strip] = np.clip(hair_col, 0, 255).astype(np.uint8)
     px0 = strip + tex_w + strip
     for k, vid in enumerate(ring_ids):
         cx = px0 + int(ring_col[vid])
@@ -372,13 +398,17 @@ def main() -> None:
     uv[:, 1] = 0.5
     uv[use, 0] = strip / total + u[use] * tex_w / total
     uv[use, 1] = v[use]
-    uv[hair, 0] = (strip + tex_w + 0.5 * strip) / total
+    uv[hair_tex, 0] = (strip + tex_w + 0.5 * strip) / total
     # 头发条渐变按两个因素取大者：越高越「实」，越靠后脑越「实」。
     # 只用高度会让后脑下半截（低于发际线）退回肤色，看起来像剃了个平头。
     span = max(head_h * 0.15, 1e-6)
-    t_h = np.clip((hv[hair] - hairline_h) / span, 0.0, 1.0)
-    t_b = np.clip(-frontness[hair], 0.0, 1.0)
-    uv[hair, 1] = 1.0 - np.maximum(t_h, t_b) * 0.55
+    t_h = np.clip((hv[hair_tex] - hairline_h) / span, 0.0, 1.0)
+    t_b = np.clip(-frontness[hair_tex], 0.0, 1.0)
+    uv[hair_tex, 1] = 1.0 - np.maximum(t_h, t_b) * 0.55
+    # 交界那一圈直接给纯发色，否则它们会采到渐变的肤色端，反而描出一圈浅色亮边
+    if rim.any():
+        # 图集导出给 glTF 时 v 会被翻一次（trimesh 的约定），所以这里要取发色那一端
+        uv[rim, 1] = 0.96
     if len(ring_ids):
         uv[ring_ids, 0] = (px0 + ring_col[ring_ids]) / total
         uv[ring_ids, 1] = 1.0 - ring_row[ring_ids] / tex_h
@@ -393,7 +423,8 @@ def main() -> None:
                         head=use.astype(np.uint8), hair=hair.astype(np.uint8),
                         hair_w=hair_w.astype(np.float32),
                         faces=rig["faces"].astype(np.int32),
-                        vertices=vpa.astype(np.float32), scale=np.float64(mt))
+                        vertices=vpa.astype(np.float32), scale=np.float64(mt),
+                        hair_bgr=hair_col.astype(np.float32))
     print("head verts %d / %d, uv -> %s, atlas -> %s" % (int(use.sum()), len(uv), uv_path, tex_path))
 
     # ---- 带头发体积的静止网格：Blender 那边按 vertices 建面，所以改这一份就等于换模型 ----

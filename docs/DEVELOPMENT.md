@@ -2553,3 +2553,91 @@ for f in glob.glob('scripts/*.ps1'):
 2. 写文件时用 `utf-8-sig`，不要用 `utf-8`；跨平台工具（Node、部分编辑器）默认写无 BOM，容易埋雷。
 3. 改完用解析器验一遍，比「跑一下试试」快：`powershell -NoProfile -Command "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts\x.ps1), [ref]$null, [ref]$e); $e.Count"` —— 输出 `0` 才算过。
 4. PowerShell 7（pwsh）默认按 UTF-8 读，不受影响；但用户双击或 `-File` 走的是 5.1，所以不能只测 pwsh。
+
+
+## 38. A10：剪影逐帧精修 +0.012，脸换「头发独立材质 + 多视角烘焙」（2026-12-06）
+
+### 38.1 剪影：逐帧相似变换精修（`scripts/person-posefit.py`）
+
+`align_to_mask` 只按 mask 包围盒高度归一，头偏大 / 腿偏短 / 手张开都会让整帧标度差 ±4%。
+新增 `refine_similarity(vpa, anchor, c2w, K, mask, mask_bbox, P, rig, cam, ks=(0.96,0.98,1.0,1.02,1.04), ds=(-0.02,-0.01,0,0.01,0.02), top=6)`：
+先用 proxy IoU 粗扫 5×5×5=125 个 (k, dx, dy) 候选，再对前 6 个做全分辨率剪影复核，返回 `(best, base)`。
+
+| 指标 | 精修前 | 精修后 |
+| --- | --- | --- |
+| `iou_mean`（全部 120 帧） | 0.7810 | **0.7937** |
+| `iou_mean_clean`（干净帧 44） | 0.7992 | **0.8110** |
+| `iou_min` / `iou_max` | — | 0.6964 / 0.8679 |
+
+json 里同时写 `iou_raw_mean` / `iou_raw_mean_clean`（`--no-refine` 口径）和 `method: "yaw+jointfix+shell+refine"`，
+GUI 评测页据此多出一格「未精修（只对齐包围盒）」，能直接看到精修贡献。
+`scripts/ns-gui.py` 读的键是 `iou_mean_clean` / `iou_raw_mean` / `method`，改名会导致那一格空白。
+
+单帧精修约 1.6 s，120 帧约 25 分钟。
+
+**离 0.85 还差 0.039，两个负结果已排除**：
+
+- 各向异性整体缩放（`.tmp/shapescan.py`，6 帧扫 su/sv 1.05–1.20）：全部更差（0.7985 → 0.724~0.785）。
+  说明 IoU 的损失是**形状/衣服**，不是模型比 mask 胖瘦。
+- 逐帧肢体刚体旋转（`.tmp/limbrefine.py`，upperarm01/upperleg01 四条链 ±5/10/20°）：8 帧 0.7719 → 0.7730，
+  只有 0038 一帧 +0.009。说明**姿态基本已经对了**，继续拧关节没有收益。
+
+### 38.2 脸：头发从「贴图里画的一片」变成独立材质
+
+`scripts/person-face-tex.py` 现在输出 `hair_bgr`，`scripts/anny-build-rig.py` 与 `scripts/mixamo-retarget.py` 的
+`add_hair_material()` 把它做成第二个 Principled BSDF（Roughness 0.72、Metallic 0），
+「三个顶点都是 hair」的 polygon 指到该材质。GLB 里因此有两个 material：`AnnySkin`、`AnnyHair`。
+
+### 38.3 脸：多视角烘焙（`scripts/person-face-multiview.py`）
+
+UV 布局完全不动，只重写图集里**头部三角形覆盖的像素**：正面保留 0001 照片，侧面/耳/后脑用多帧真实颜色。
+
+- `rasterize(uv_px, faces, head, W, H)` 在 UV 画布上光栅化，得 `sel/tri_map/bary_map`；
+- 每个纹素的三维位置 = `einsum("nk,nkc->nc", bary, vpa[fverts])`；
+- 逐帧（默认 `--views 30`）走完整 pose 流程，投影采样，权 `cos²`，要求落在 mask 内；
+- 0001 帧的前景度 `cos0 > --photo-cut 0.55` 的纹素保留照片，过渡带宽 0.20；
+- 残余空洞 `cv2.inpaint` 补。
+
+实测：texels 9232 / photo_kept 6330 / baked 2902 / uncovered 16，耗时约 7 s。
+`scripts/person-build.py` 新增 6.5 步自动跑它（`--no-bake` 可跳、`--bake-views` 调视角数），贴图版 GLB 用 `face-atlas-mv.png`。
+
+### 38.4 发际线接缝：三次试错才定位到「v 翻转」
+
+症状：深色发帽和照片之间总有一条浅色锯齿带。
+
+1. **环带排布**（把交界顶点各自颜色排成一条环带）：会把照片边缘的浅色像素画成一圈亮锯齿，比硬边更出戏 → 关掉。
+2. **交界圈 rim**：只改 UV 不改几何（改几何会让后脑出现 M 形缺口）。取「紧贴头发的一圈 face 顶点」两圈，
+   让它们的 UV 指向发色条。这一步在 numpy 渲染（`scripts/render-head.py`）里是干净的。
+3. **根因**：`trimesh` 导出 glTF 时**把 v 翻了一次**，所以 npz 里 `v=0.04`（发条一端）到了 GLB 里采到的是
+   另一端的**肤色**；渐变发条（下肤色→上发色）在任何一端都可能出错。改成**素色发条**后彻底消失。
+
+结果（`data/anny/person2/dance_hiphop_fit_tex.glb`，四角度对照）：正面发际线不再有亮带，头发自然过渡到额头；
+45° 侧面发际线连续；后脑有实发色。**残留**：耳周还有一块深色团（没有 ear 骨，耳朵被 frontness 判成头发），
+后脑发际线在脖颈处是水平截断——那是 `head` 顶点组的边界（脖子属于 neck 骨），不是分类阈值能解决的。
+
+### 38.5 踩过的坑（本轮新增）
+
+- `scripts/person-build.py --skip-masks` 会**跳过已有产物**：改了 `person-face-tex.py` 必须删掉
+  `face-uv.npz / face-atlas.png / face-atlas-mv.png / rig-hair.npz` 和 `*_fit_tex.glb` 再跑，否则看到的是旧结果
+  （本轮因此白跑了两轮，两次渲染的 PNG sha256 完全相同就是证据）。
+- `face-view.html` 会缓存 GLB：同一个 URL 重渲染得到逐字节相同的图，**必须换 `?t=` 参数或改文件名**。
+- `cv2.imwrite` 需要带扩展名的路径，写成 `.tmp/mv-front` 会报 `could not find a writer for the specified extension`。
+- `person-face-tex.py` 默认 `--rig data/anny/rig-fit.npz`；在 `person2` 上单跑必须显式
+  `--rig data/anny/person2/rig-head.npz`（写成 `rig-fit-head.npz` 会 FileNotFoundError）。
+- 单位：`vpa` 已被 `align_to_mask` 缩放到 COLMAP 尺度（头高 hv ≈ 2.84–4.11），而 `joints3d` 是米制（≈0.85）。
+  拿米制的眼睛高度去比 hv 会把整个头判成「发际线以上」。眼睛高度要从 `vpa` 上眼球顶点取。
+
+### 38.6 复现命令
+
+```bash
+# 整条人物流水线（含头发材质 + 多视角烘焙）
+.venv/Scripts/python.exe scripts/person-build.py --name person2 --skip-masks
+
+# 只重算剪影 IoU（约 25 分钟）
+.venv/Scripts/python.exe scripts/person-posefit.py --out data/anny/iou-person2.json --overlay data/anny/iou
+
+# 不进 Blender 快速看头部（--hair-flat 用纯色画头发面）
+.venv/Scripts/python.exe scripts/render-head.py --rig data/anny/person2/rig-hair.npz \
+  --uv data/anny/person2/face-uv.npz --atlas data/anny/person2/face-atlas-mv.png --yaw 0 --size 512x640 --out .tmp/h.png
+```
+

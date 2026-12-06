@@ -204,10 +204,12 @@ if (elEvalSum) {
       .filter(function (x) { return x != null; })
       .map(function (x) { return Math.round(x * 1000) + " mm"; })
       .join(" / ");
+    var rawClean = iou.raw_clean == null ? (iou.raw_mean || 0) : iou.raw_clean;
     if (elEvalMeta) {
       var bits = ["data/anny/" + iou.file, iou.frames + " 帧"];
       if (cleanN) bits.push("干净 " + cleanN + " 帧");
       if (shell) bits.push("壳 " + shell);
+      if (rawClean) bits.push("逐帧精修 +" + (cleanMean - rawClean).toFixed(4));
       elEvalMeta.textContent = bits.join(" · ");
     }
     if (elEvalFrames) elEvalFrames.textContent = String(iou.frames);
@@ -223,6 +225,7 @@ if (elEvalSum) {
     elEvalFigs.appendChild(fig("最差", iou.min.toFixed(4)));
     elEvalFigs.appendChild(fig("判据（M2）", thr.toFixed(2)));
     elEvalFigs.appendChild(fig("缺口", (thr - cleanMean).toFixed(4)));
+    if (rawClean) elEvalFigs.appendChild(fig("未精修（只对齐包围盒）", rawClean.toFixed(4)));
 
     if (elIouRule) {
       elIouRule.style.setProperty("--at", iouHeight(thr).toFixed(2) + "%");

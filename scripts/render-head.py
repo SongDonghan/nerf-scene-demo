@@ -22,11 +22,11 @@ def load_rest(rig_path):
     return v.astype(np.float64)
 
 
-def rasterize(v2, depth, uv2, faces, w, h, atlas):
+def rasterize(v2, depth, uv2, faces, w, h, atlas, flat_tri=None, flat_col=None):
     img = np.zeros((h, w, 3), np.float64)
     zbuf = np.full((h, w), 1e9)
     ah, aw = atlas.shape[:2]
-    for tri in faces:
+    for fi, tri in enumerate(faces):
         p = v2[tri]
         x0, y0 = p.min(0)
         x1, y1 = p.max(0)
@@ -63,6 +63,8 @@ def rasterize(v2, depth, uv2, faces, w, h, atlas):
         tx = np.clip((u * aw).astype(int), 0, aw - 1)
         ty = np.clip(((1 - v) * ah).astype(int), 0, ah - 1)
         img[ys[yy], xs[xx]] = atlas[ty, tx]
+        if flat_tri is not None and flat_tri[fi]:
+            img[ys[yy], xs[xx]] = flat_col
     return img, zbuf
 
 
@@ -90,6 +92,7 @@ def main():
     ap.add_argument("--zoom", type=float, default=1.0)
     ap.add_argument("--bg", type=float, default=0.0)
     ap.add_argument("--flat", action="store_true", help="不贴图，只用肤色 + 假法线，用来看几何")
+    ap.add_argument("--hair-flat", action="store_true", help="头发三角面用纯色（替代贴图），验证「头发独立材质」的效果")
     args = ap.parse_args()
 
     w, h = [int(x) for x in args.size.lower().split("x")]
@@ -125,7 +128,15 @@ def main():
     v2 = np.stack([w * 0.5 - v[:, 0] * scale, h * 0.5 - v[:, 2] * scale], -1)
     depth = v[:, 1]
 
-    img, zbuf = rasterize(v2, depth, uv, faces, w, h, atlas)
+    flat_tri = None
+    flat_col = None
+    if args.hair_flat and "hair" in d:
+        hm = d["hair"].astype(bool)
+        flat_tri = hm[faces].all(axis=1)
+        strip = 48
+        hairband = atlas[:, strip + 768:strip + 768 + strip] if atlas.shape[1] > strip + 768 + 8 else None
+        flat_col = hairband.reshape(-1, 3).mean(axis=0) if hairband is not None else np.array([80.0, 74.0, 56.0])
+    img, zbuf = rasterize(v2, depth, uv, faces, w, h, atlas, flat_tri, flat_col)
     if args.flat:
         img[:] = np.array([158.0, 173.0, 198.0])
     mask = (zbuf < 1e8).astype(np.float64)

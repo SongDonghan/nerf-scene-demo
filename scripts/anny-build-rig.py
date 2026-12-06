@@ -22,6 +22,35 @@ def parse_args():
     return ap.parse_args(argv)
 
 
+
+def add_hair_material(mesh_obj, data):
+    """头发单独一个材质：几何边界代替贴图上的锯齿发际线，顺手把耳周的贴图拉伸藏掉。"""
+    if "hair" not in data:
+        return 0
+    hm = data["hair"].astype(bool)
+    col = data.get("hair_bgr")
+    if col is None:
+        col = np.array([58.0, 54.0, 52.0])
+    b, g, r = [float(x) / 255.0 for x in col]
+    def lin(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    mat = bpy.data.materials.new("AnnyHair")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (lin(r), lin(g), lin(b), 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.72
+    bsdf.inputs["Metallic"].default_value = 0.0
+    mesh = mesh_obj.data
+    mesh.materials.append(mat)
+    hidx = len(mesh.materials) - 1
+    n = 0
+    for poly in mesh.polygons:
+        if all(hm[v] for v in poly.vertices):
+            poly.material_index = hidx
+            n += 1
+    print("HAIR_FACES", n, "of", len(mesh.polygons))
+    return n
+
 def apply_uv_texture(body, uv_npz, tex_png):
     """把逐顶点 UV 写进网格并挂一张贴图：导出 GLB 后才有脸。"""
     data = np.load(uv_npz, allow_pickle=True)
@@ -42,6 +71,7 @@ def apply_uv_texture(body, uv_npz, tex_png):
     bsdf.inputs["Roughness"].default_value = 0.85
     bsdf.inputs["Metallic"].default_value = 0.0
     mesh.materials.append(mat)
+    add_hair_material(body, data)
     print("UV_LAYER", len(uv), "TEXTURE", tex_png)
 
 
