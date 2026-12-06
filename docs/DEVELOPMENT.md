@@ -2791,3 +2791,9 @@ Poisson depth 9 + 6 万面 + Taubin 平滑 8 次后得到 3 万顶点的人头�
 
 `/char` → 体型「贴图」：头顶是重建头（深色短发、耳廓清晰、真人肤色），身体是 Anny，104 骨驱动，舞蹈/走路/待机三套动作都能正常播。
 
+![GUI 贴图版带扫描头](images/anny-scanhead-gui.png)
+
+![正面特写](images/anny-scanhead-front.png)
+
+![侧面：能看穿壳体的暗区](images/anny-scanhead-side.png)
+
