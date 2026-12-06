@@ -43,10 +43,14 @@
   var elCount = document.getElementById("capFileCount");
   var elMeta = document.getElementById("capSessionMeta");
   var elKind = document.getElementById("capKind");
-  var elProg = document.getElementById("capProgress");
-  var elProgBar = document.getElementById("capProgressBar");
-  var elProgPct = document.getElementById("capProgressPct");
+  var elPct = document.getElementById("capPct");
+  var elRail = document.getElementById("capRailFill");
+  var elExpName = document.getElementById("capExpName");
+  var elDoneText = document.getElementById("capDoneText");
+  var elLog = document.getElementById("capLog");
+  var elLogRun = document.getElementById("capLogRun");
   var runTimer = null;
+  var logTimer = null;
 
   var picked = [];
   var state = null;
@@ -238,12 +242,15 @@
     var overall = state && typeof state.pct === "number"
       ? state.pct
       : list.reduce(function (a, s) { return a + stepPct(s); }, 0) / Math.max(1, list.length);
-    var pctTxt = Math.round(overall * 100) + "%";
-    elProgBar.style.width = pctTxt;
-    elProgPct.textContent = pctTxt;
-    elProg.classList.toggle("is-live", !!(state && state.name));
+    var whole = Math.round(overall * 100);
+    elPct.textContent = String(whole);
+    elRail.style.transform = "scaleX(" + (overall || 0) + ")";
+    elExpName.textContent = (state && state.name)
+      ? (KINDS[state.kind || "person"].label + " · " + state.name)
+      : "未开始";
+    elDoneText.textContent = (state && state.name) ? (doneN + " / " + list.length + " 步") : "--";
     elStepMeta.textContent = (state && state.name)
-      ? (KINDS[state.kind || "person"].label + " · 会话 " + state.name + " · " + doneN + "/" + list.length + " 步完成")
+      ? (doneN + "/" + list.length + " 步完成")
       : "未开始";
   }
 
@@ -295,6 +302,27 @@
       });
   }
 
+  function loadLog(name) {
+    if (!name) {
+      elLog.textContent = "没有日志：这个数据集不是从「新建」上传跑起来的";
+      elLogRun.textContent = "";
+      return;
+    }
+    return fetch("/api/cap/log?name=" + encodeURIComponent(name), { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var text = (d && d.text) || "";
+        var atBottom = elLog.scrollTop + elLog.clientHeight >= elLog.scrollHeight - 24;
+        const empty = "没有日志：这个数据集不是从「新建」上传跑起来的";
+        if (elLog.textContent !== (text || empty)) {
+          elLog.textContent = text || empty;
+          if (atBottom) elLog.scrollTop = elLog.scrollHeight;
+        }
+        elLogRun.textContent = (d && d.source) ? d.source : "";
+      })
+      .catch(function () {});
+  }
+
   function loadSessions() {
     return fetch("/api/cap/sessions", { cache: "no-store" })
       .then(function (r) { return r.json(); })
@@ -315,12 +343,14 @@
     });
     if (window.history && history.replaceState) history.replaceState(null, "", "#" + key);
     if (key === "sessions") loadSessions();
-    // 运行页每 5 s 重取一次状态，训练/重建跑起来时百分比会自己走
+    // 运行页定时重取状态与日志：训练/重建跑起来时百分比和终端输出都会自己走
     if (runTimer) { clearInterval(runTimer); runTimer = null; }
+    if (logTimer) { clearInterval(logTimer); logTimer = null; }
     if (key === "run") {
-      runTimer = setInterval(function () {
-        loadState(elName.value || (state && state.name) || "");
-      }, 5000);
+      var cur = function () { return elName.value || (state && state.name) || ""; };
+      loadLog(cur());
+      runTimer = setInterval(function () { loadState(cur()); }, 5000);
+      logTimer = setInterval(function () { loadLog(cur()); }, 4000);
     }
     document.dispatchEvent(new CustomEvent("pane:show"));
   }

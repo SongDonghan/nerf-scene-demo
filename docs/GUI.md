@@ -619,8 +619,6 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 
 ## 26. 采集页：把手机拍的东西收进来
 
-## 26. 采集页：把手机拍的东西收进来
-
 开始页右侧第三张卡片「采集」→ `/cap`。页面壳（topbar + dock 胶囊 + card 刻度）复用人物页，三个页签：
 **新建** / **运行** / **素材**（`#new` / `#run` / `#sessions`）。
 
@@ -658,7 +656,21 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 产物同时看三处：`data/capture/<会话>/`、`data/ns/<会话>/`、`data/anny/<会话>/`，场景训练还看 `outputs/_runs/<含会话名的目录>` ——
 所以老数据集（比如 `person2`）进来也能直接看到它走到第几步。
 
-**百分比与进度条**：卡片标题下一条总进度条 + 百分比，每行右侧再有一个自己的小条 + 百分比。每一格都不是估的：
+**运行页的版面**照场景页的运行抄：上面一张 hero（`.capHero`）——小字「当前采集」、一个很大的百分比、一条总进度条，
+ 左下会话名和「N / M 步」；下面 `.capRunRow` 两列，左列是环节清单（每行：序号、名字、技术 chip、一句在干什么、状态、百分比、小条），
+ 右列是「命令行输出」面板（绿点 + 日志文件相对路径 + `pre` 里最后 240 行，贴日志时保持滚动位置）。
+ 1000 px 以下自动变单列。日志走 `GET /api/cap/log?name=`：服务端在 `data/capture/<会话>/run.log`、`logs/*.log`、
+ `data/ns/<会话>/{run,build,train}.log`、`outputs/_runs/<会话>/{train,run}.log` 里挑 mtime 最新的一份，截最后 240 行
+ 加上 `{source, size, mtime}` 一起返回；没有日志就明说「这个数据集不是从「新建」上传跑起来的」，不拿空白糊弄。
+ 运行页每 5 s 取一次 state、每 4 s 取一次 log，切走页签就清定时器。
+
+**判定口径统一**：同一件事只认同一组路径，且写成元组 `any_of(...)` 免得两处代码各判一套。
+帧=`data/ns/<会话>/images` 或 `frames/`；掩膜=`masks/`；相机=`transforms.json`；
+清理=`anny/<会话>/scan-head.glb` 或 `head.glb`；上色=`face-atlas.png` / `face-atlas-mv.png` /
+`head.colors.npy`，或者干脆已经有 `*_fit_tex.glb`（贴图进了 GLB 也算上色完成）。
+所以同一个人物会话，人物页与采集页看到的是同一个进度。
+
+**百分比与进度条**：hero 里一条总条 + 大百分比，每行右侧再有一个自己的小条 + 百分比。每一格都不是估的：
 
 | 步骤 | 百分比来源 |
 | --- | --- |
@@ -675,13 +687,17 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 状态判定里的一个坑：判断训练完成原来写成 `_cap_has(d, ".", "point_cloud")`，`d/"."` 恒为非空目录，
 于是刚建目录就被判成训完了（百分比直接 100%）。改成显式看 `(d/"point_cloud").is_dir() and any(...)`。
 
-**素材**：列 `data/capture/` 下有 `raw/` 的会话（张数 / 段数 / 体积 / 类型），点一行载回「运行」。
+**素材**：两处一起列 —— `data/capture/` 下有 `raw/` 的会话，加上 `data/ns/` 里已经有 `images/` 的老数据集
+ （同名以 capture 为准，因为那份才是原始素材）。行上给类型 chip、张数、段数、体积，点一行载回「运行」。
+ 不这样做的话，运行页对 `person2`、`360_*` 这些已经在跑的数据集永远是空的。老数据集没有 `kind.txt`，
+ 按名字前缀判类型：`360_*` 是场景，其余当人物；它们也没有 `raw/`，「收素材」按 `images/` 里的帧数算已完成。
 
 **接口**（都在 `scripts/ns-gui.py`）：
 
 - `POST /api/cap/upload?name=&kind=&file=` —— 原始字节落地 + 写 `kind.txt`，返回 `{ok, name, file, bytes}`；
 - `GET /api/cap/state?name=` —— `{name, kind, files[], stages{}}`，`stages[key].state` 是 done/ready/todo；
-- `GET /api/cap/sessions` —— `{sessions:[{name, kind, images, videos, bytes}]}`。
+- `GET /api/cap/sessions` —— `{sessions:[{name, kind, images, videos, bytes, src}]}`，`src` 是 `capture` 或 `ns`；
+- `GET /api/cap/log?name=` —— `{source, size, mtime, lines[]}` 或 `{source:null}`。
 
 **五个坑**：
 
@@ -696,5 +712,13 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
    会串到采集页把卡片拉满整屏。采集页的 pane key 加了前缀（`cap-new` / `cap-run` / `cap-sessions`），`#hash` 仍是短名。
 5. 改 `cap.js` 必须升 `cap.js?v=`、改 `style.css` 必须升各页 `style.css?v=`；`ego_navigate` 也会吃 HTML 缓存，
    验证时带个 `?t=99` 之类的查询串强制刷新。
+
+6. `data/ns` 里的数据集没有 `kind.txt`，最初 `cap_state` 一律当人物，于是 `360_bicycle` 在会话列表里写着「场景」、
+   运行页顶上却写「人物 · 360_bicycle」，两处打架。现在 `kind` 也走同一个兜底：没有 kind.txt 就按名字前缀判。
+7. 老数据集没有 `raw/`，而「收素材」第一版只认 `raw/`，于是 `360_bicycle` 出现「收素材 待输入 0%」但
+   「抽帧筛选 已生成 100%」这种倒挂。改成 `has_raw = bool(files) or n_frames > 0`，detail 写「194 帧（data/ns）」。
+
+验收：`/cap?t=99#run` 上 `360_bicycle` 应是「场景 · 360_bicycle、50%、3 / 6 步」，收素材 / 抽帧 / 相机位姿三行 100%，
+稠密点云可运行，右侧日志写「这个数据集不是从「新建」上传跑起来的」；`person2` 应是 88%、7 / 8 步。
 
 开始页的打字动画（`home.js` 的 `WORDS`）加了采集链路里的技术名：`COLMAP SfM`、`Poisson Reconstruction`、`YuNet`、`Umeyama + ICP`。

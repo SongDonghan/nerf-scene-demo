@@ -2869,3 +2869,33 @@ person2 从 36 个文件 99 MB 降到 18 个文件 94 MB（体量都在 GLB 上�
 - 内衬别整颗塞，前脸必须 100% 用扫描头。
 
 复现：`python scripts/head-fit.py` 后重建贴图版 GLB（约 40 s）。
+
+## 44. 采集页运行面板：大百分比 + 环节清单 + 命令行输出（2026-12-07）
+
+采集页（`/cap`）的「运行」页从一张竖排列表改成场景页运行的同款版面：上面 hero（大百分比 + 总进度条 + 会话名 + N/M 步），
+下面两列 —— 左环节清单（序号 / 名字 / 技术 chip / 一句说明 / 状态 / 百分比 / 小条），右命令行输出。
+
+**后端**（`scripts/ns-gui.py`）
+
+- `cap_state()` 每步返回 `{state, pct, detail}`，总进度取各步平均；`0 < pct < 1` 时状态给 `running`（前端显示「运行中」）。
+- 判定路径统一成元组 + `any_of(...)`：帧 `data/ns/<会话>/images` 或 `frames/`；掩膜 `masks/`；相机 `transforms.json`；
+  清理 `anny/<会话>/scan-head.glb` 或 `head.glb`；上色 `face-atlas.png` / `face-atlas-mv.png` / `head.colors.npy`，
+  或已经存在 `*_fit_tex.glb`（贴图进了 GLB 也算完成）。人物页与采集页因此看同一个进度。
+- 新增 `cap_log(name)` + `GET /api/cap/log?name=`：在 `data/capture/<会话>/run.log`、`logs/*.log`、
+  `data/ns/<会话>/{run,build,train}.log`、`outputs/_runs/<会话>/{train,run}.log` 里挑 mtime 最新的一份，
+  返回最后 240 行与 `{source,size,mtime}`；没有就是没有，不造假。
+- `cap_sessions()` 现在也列 `data/ns/` 里已有 `images/` 的老数据集（`src="ns"`，同名以 capture 为准），
+  否则运行页对 `person2` / `360_*` 永远是空的。
+
+**三个坑**
+
+1. 判断训练完成原来写 `_cap_has(d, ".", "point_cloud")`，`d/"."` 恒是非空目录，刚建目录就被判 100%。
+   改成 `(d/"point_cloud").is_dir() and any((d/"point_cloud").iterdir())`。
+2. 老数据集没有 `kind.txt`，`cap_state` 一律当人物，于是 `360_bicycle` 会话列表写「场景」、运行页写「人物」。
+   两处统一走 `cap_ns_kind()`：`360_*` 是场景，其余人物。
+3. 老数据集没有 `raw/`，「收素材」只认 `raw/` 会出现「收素材 待输入 0%」但「抽帧 已生成 100%」的倒挂。
+   改成 `has_raw = bool(files) or n_frames > 0`，detail 写「194 帧（data/ns）」。
+
+**实测**：`360_bicycle` → 场景、50%、3 / 6 步（收素材 / 抽帧 / 相机位姿 100%，稠密点云可运行）；
+`person2` → 人物、88%、7 / 8 步（只有稠密重建没产物）。截图 `.tmp/cap/v6-run.png`。
+

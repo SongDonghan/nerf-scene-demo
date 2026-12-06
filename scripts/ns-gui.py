@@ -1009,7 +1009,13 @@ def _cap_runs(name: str) -> list[Path]:
     return out
 
 
+def cap_ns_kind(name: str) -> str:
+    """老数据集没有 kind.txt：360_* 是场景，其余当人物。"""
+    return "scene" if name.startswith("360_") else "person"
+
+
 def cap_sessions() -> dict:
+    """采集会话 + data/ns 里已有的数据集。两处同名的以 data/capture 为准（那份是原始素材）。"""
     out = []
     if CAPTURE.is_dir():
         for d in sorted(CAPTURE.iterdir(), key=lambda x: x.stat().st_mtime if x.exists() else 0,
@@ -1029,7 +1035,29 @@ def cap_sessions() -> dict:
                     imgs += 1
             if imgs or vids:
                 out.append({"name": d.name, "kind": cap_kind_of(d.name),
-                            "images": imgs, "videos": vids, "bytes": total})
+                            "images": imgs, "videos": vids, "bytes": total, "src": "capture"})
+
+    # data/ns 里已经跑过一截的数据集也列出来，否则运行页对老数据永远是空的
+    seen = set(x["name"] for x in out)
+    ns_root = ROOT / "data" / "ns"
+    if ns_root.is_dir():
+        for d in ns_root.iterdir():
+            if not d.is_dir() or d.name.startswith(".") or d.name in seen:
+                continue
+            imgs_dir = d / "images"
+            if not imgs_dir.is_dir():
+                continue
+            n = _cap_count(imgs_dir)
+            if not n:
+                continue
+            total = 0
+            for f in imgs_dir.iterdir():
+                try:
+                    total += f.stat().st_size
+                except OSError:
+                    pass
+            out.append({"name": d.name, "kind": cap_ns_kind(d.name),
+                        "images": n, "videos": 0, "bytes": total, "src": "ns"})
     return {"sessions": out}
 
 
@@ -1097,7 +1125,8 @@ def cap_state(name: str = "") -> dict:
         return {"name": "", "kind": "person", "files": [], "stages": {}, "pct": 0.0}
 
     root = CAPTURE / name
-    kind = cap_kind_of(name)
+    # 没有 kind.txt 的老数据集按 360_ 前缀判断
+    kind = cap_kind_of(name) if (root / "kind.txt").is_file() else cap_ns_kind(name)
     raw = root / "raw"
     files = []
     if raw.is_dir():
@@ -1111,6 +1140,22 @@ def cap_state(name: str = "") -> dict:
     anny = ROOT / "data" / "anny" / name
     runs = _cap_runs(name)
     stages = {}
+
+    # ---- 判定口径统一：每步只认一组固定产物，capture/ns/anny 三处任一命中即算完成
+    p_frames = (ns / "images", root / "frames")
+    p_masks = (ns / "masks", root / "masks")
+    p_sfm = (ns / "transforms.json", root / "transforms.json")
+    p_dense = (ns / "dense", root / "dense")
+    p_fused = (ns / "dense" / "fused.ply", root / "dense" / "fused.ply")
+    p_clean = (anny / "scan-head.glb", root / "head.glb")
+    p_paint = (anny / "face-atlas.png", anny / "face-atlas-mv.png", root / "head.colors.npy",
+               root / "face-atlas.png")
+    p_fit = (anny / "rig.npz", anny / "fit.json", root / "head-fit.json")
+    p_texglb = tuple(sorted(anny.glob("*_fit_tex.glb"))) if anny.is_dir() else ()
+
+    def any_of(paths) -> bool:
+        return any((x.is_file() and x.stat().st_size > 0) or (x.is_dir() and any(x.iterdir()))
+                   for x in paths if x.exists())
 
     n_raw_img = sum(1 for f in files if f["kind"] == "image")
     n_raw_vid = len(files) - n_raw_img
@@ -1133,11 +1178,12 @@ def cap_state(name: str = "") -> dict:
             state = "ready" if ready else "todo"
         stages[key] = {"state": state, "pct": pct, "detail": detail}
 
-    has_raw = bool(files)
+    # data/ns 里的老数据集素材在 ns/images，没有 raw/ 也算收过素材
+    has_raw = bool(files) or n_frames > 0
     mark("intake", has_raw, False, 1.0 if has_raw else 0.0,
-         f"{n_raw_img} 图 / {n_raw_vid} 视频")
+         (f"{n_raw_img} 图 / {n_raw_vid} 视频" if files else (f"{n_frames} 帧（data/ns）" if n_frames else "")))
 
-    done_frames = _cap_has(root, "frames") or _cap_has(ns, "images", "frames")
+    done_frames = any_of(p_frames)
     frame_target = n_raw_img or 0
     frames_pct = None
     if done_frames:
@@ -1149,8 +1195,7 @@ def cap_state(name: str = "") -> dict:
                         else f"{n_frames} 帧")
     mark("frames", done_frames, has_raw, frames_pct, frame_detail)
 
-    done_sfm = (_cap_has(root, "sparse") or _cap_has(ns, "sparse")
-                or _cap_has(root, "transforms.json") or _cap_has(ns, "transforms.json"))
+    done_sfm = any_of(p_sfm)
     sfm_pct = None
     if done_sfm:
         sfm_pct = min(1.0, n_reg / n_frames) if (n_reg and n_frames) else 1.0
@@ -1158,7 +1203,7 @@ def cap_state(name: str = "") -> dict:
          (f"{n_reg}/{n_frames} 相机" if (n_reg and n_frames) else ""))
 
     if kind == "scene":
-        done_dense = _cap_has(root, "dense", "points3d.ply") or _cap_has(ns, "dense", "points3d.ply")
+        done_dense = any_of(p_dense) or any_of((ns / "dense" / "points3d.ply", root / "dense" / "points3d.ply"))
         mark("dense", done_dense, done_sfm)
         # 只认 runs 下真的有点云的目录；以前写 _cap_has(d, ".", "point_cloud")，d/"." 恒为非空目录，会把刚建目录当成训完了
         done_train = any((d / "point_cloud").is_dir() and any((d / "point_cloud").iterdir())
@@ -1167,24 +1212,62 @@ def cap_state(name: str = "") -> dict:
         done_preview = bool(runs) and any(_cap_has(d, "preview") for d in runs)
         mark("preview", done_preview, done_train)
     else:
-        done_detect = _cap_has(root, "masks", "keypoints.json") or _cap_has(ns, "masks", "joints3d.json")
+        done_detect = any_of(p_masks)
         detect_pct = None
         if done_detect:
             detect_pct = min(1.0, n_masks / n_frames) if (n_masks and n_frames) else 1.0
         mark("detect", done_detect, done_frames or has_raw, detect_pct,
              (f"{n_masks}/{n_frames} 帧" if (n_masks and n_frames) else ""))
-        done_dense = _cap_has(root, "dense", "fused.ply") or _cap_has(ns, "dense", "fused.ply")
+        done_dense = any_of(p_fused) or any_of(p_dense)
         mark("dense", done_dense, done_sfm)
-        done_clean = _cap_has(root, "head.glb", "mesh-clean.ply") or _cap_has(anny, "scan-head.glb", "head.glb")
+        done_clean = any_of(p_clean)
         mark("clean", done_clean, done_dense)
-        done_paint = _cap_has(root, "head.colors.npy", "head.json") or _cap_has(anny, "head.json")
+        # 上色有两条路：烘焙出顶点色，或者贴图图集/贴图版 GLB
+        done_paint = any_of(p_paint) or bool(p_texglb)
         mark("paint", done_paint, done_clean)
-        done_fit = _cap_has(root, "head-fit.json", "scan-head.glb") or _cap_has(anny, "rig.npz", "scan-head.glb")
+        done_fit = any_of(p_fit)
         mark("fit", done_fit, done_clean)
 
     overall = sum(v["pct"] for v in stages.values()) / max(1, len(stages))
     return {"name": name, "kind": kind, "files": files, "stages": stages,
             "pct": round(overall, 4)}
+
+
+def cap_log(name: str = "") -> dict:
+    """运行页的命令行输出：取这个会话最新改动的一个日志文件，返回尾部若干行。"""
+    name = cap_clean_name(name)
+    if not name:
+        return {"text": "", "source": "", "size": 0, "mtime": 0}
+    root = CAPTURE / name
+    ns = ROOT / "data" / "ns" / name
+    cands: list[Path] = []
+    for base in (root, ns):
+        if not base.is_dir():
+            continue
+        for fn in ("run.log", "build.log", "train.log"):
+            f = base / fn
+            if f.is_file():
+                cands.append(f)
+        logs = base / "logs"
+        if logs.is_dir():
+            cands.extend(x for x in logs.iterdir() if x.is_file() and x.suffix == ".log")
+    for d in _cap_runs(name):
+        for fn in ("train.log", "run.log"):
+            f = d / fn
+            if f.is_file():
+                cands.append(f)
+    if not cands:
+        return {"text": "", "source": "", "size": 0, "mtime": 0}
+    best = max(cands, key=lambda x: x.stat().st_mtime)
+    try:
+        st = best.stat()
+        with best.open("r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()[-240:]
+        rel = str(best.relative_to(ROOT)).replace("\\", "/")
+        return {"text": "".join(lines), "source": rel, "size": st.st_size,
+                "mtime": int(st.st_mtime)}
+    except OSError as e:
+        return {"text": "", "source": "", "size": 0, "mtime": 0, "error": str(e)}
 
 
 def char_datasets() -> dict:
@@ -1768,6 +1851,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(cap_state((q.get("name") or [""])[0]))
         if u.path == "/api/cap/sessions":
             return self.send_json(cap_sessions())
+        if u.path == "/api/cap/log":
+            return self.send_json(cap_log((q.get("name") or [""])[0]))
         if u.path == "/api/char/info":
             return self.send_json(char_info())
         if u.path == "/api/char/datasets":

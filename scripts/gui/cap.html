@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>采集工作台 · nerf-scene-demo</title>
 <meta name="description" content="采集工作台：把手机拍的图片与视频收进来，跑 SfM、稠密重建与训练。">
-<link rel="stylesheet" href="/style.css?v=119">
+<link rel="stylesheet" href="/style.css?v=120">
 </head>
 <body data-pane-key="ws.cap.pane">
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -71,24 +71,43 @@
     </div>
 
     <div class="pane" data-pane="cap-run" id="pane-run">
-      <section class="card" aria-label="流程">
-        <div class="evalhead">
-          <h2>流程</h2>
-          <span class="evalmeta" id="capStepMeta">未开始</span>
+      <section class="hero card capHero" aria-label="采集进度">
+        <div class="herogrid">
+          <div class="heroleft">
+            <p class="label">当前采集</p>
+            <div class="pctline"><b class="pct" id="capPct">0</b><span class="pctsign">%</span></div>
+            <div class="bar" aria-hidden="true"><i id="capRailFill"></i></div>
+            <div class="barmeta">
+              <span id="capExpName">未开始</span>
+              <span class="num" id="capDoneText">--</span>
+            </div>
+          </div>
         </div>
-        <div class="capProgress" id="capProgress" aria-hidden="true">
-          <span class="track"><i id="capProgressBar"></i></span>
-          <span class="capProgressPct num" id="capProgressPct">0%</span>
-        </div>
-        <ol class="capSteps" id="capSteps"></ol>
       </section>
+      <div class="capRunRow">
+        <section class="card" aria-label="环节">
+          <div class="evalhead">
+            <h2>环节</h2>
+            <span class="evalmeta" id="capStepMeta">未开始</span>
+          </div>
+          <ol class="capSteps" id="capSteps"></ol>
+        </section>
+        <section class="log card" aria-label="命令行输出">
+          <div class="logbar">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="logtitle">命令行输出</span>
+            <span class="num logrun" id="capLogRun"></span>
+          </div>
+          <pre id="capLog">还没有日志</pre>
+        </section>
+      </div>
     </div>
 
     <div class="pane" data-pane="cap-sessions" id="pane-sessions">
       <section class="card" aria-label="已采集">
         <div class="evalhead">
           <h2>已采集</h2>
-          <span class="evalmeta num" id="capSessMeta">data/capture/</span>
+          <span class="evalmeta num" id="capSessMeta">data/capture/ + data/ns/</span>
         </div>
         <div class="capSess" id="capSess"></div>
       </section>
@@ -98,6 +117,6 @@
 </div>
 
 <script src="/dock.js"></script>
-<script src="/cap.js?v=9"></script>
+<script src="/cap.js?v=12"></script>
 </body>
 </html>
