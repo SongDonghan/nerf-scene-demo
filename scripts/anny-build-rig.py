@@ -12,6 +12,56 @@ import bpy
 import numpy as np
 
 
+def drop_body_head(body, arm_obj, labels, z_cut):
+    """删掉 Anny 自带的头（head 骨主导、且在 z_cut 以上），给扫描头让位。"""
+    gi = labels.index("head")
+    vg = body.vertex_groups[gi]
+    mesh = body.data
+    # 纯按高度切：只按 head 骨权重切会漏掉眼睛/下颌这些别的骨控制的部件，
+    # 切完会在脸中间留一对「黑眼窝」。脖子整体在 z_cut 以下，切的都是要替换的部分。
+    drop_set = set()
+    for poly in mesh.polygons:
+        if all(mesh.vertices[vi].co.z > z_cut for vi in poly.vertices):
+            drop_set.add(poly.index)
+    bpy.context.view_layer.objects.active = body
+    body.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for poly in mesh.polygons:
+        poly.select = poly.index in drop_set
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.delete(type="FACE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    print("DROP_BODY_HEAD dropped", len(drop_set), "faces_left", len(body.data.polygons))
+
+
+def attach_extra_head(glb_path, arm_obj, bone_name="head"):
+    """把扫描头作为一个独立物体挂到同一根骨架上（整块刚性绑定到 head 骨）。"""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    out = []
+    for ob in new:
+        vg = ob.vertex_groups.new(name=bone_name)
+        vg.add([v.index for v in ob.data.vertices], 1.0, "REPLACE")
+        ob.parent = arm_obj
+        mod = ob.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm_obj
+        # 扫描网格的三角形朝向局部不一致，关掉背面剔除（glTF 里就是 doubleSided）
+        if ob.data.materials:
+            for mat in ob.data.materials:
+                if mat is not None:
+                    mat.use_backface_culling = False
+                    mat.use_nodes = True
+        out.append(ob)
+    # 【已弃用】试过用包围盒 0.82 倍的实心椭球当内芯堵「看穿头部」的洞：
+    # 扫描壳比包围盒薄得多（后脑本来就没扫到），椭球会直接从脸上顶出来，见 .tmp/head1/ds4-front.png。
+    # 结论：这层壳只能靠修重建本身（多圈几圈视频/补拍后脑），塞内芯这条路不通。
+    print("EXTRA_HEAD", [o.name for o in out], "verts", sum(len(o.data.vertices) for o in out))
+    return out
+
+
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
@@ -19,6 +69,9 @@ def parse_args():
     ap.add_argument("--out", default="data/anny/anny-rest.glb")
     ap.add_argument("--uv", default="", help="face-uv.npz：逐顶点 UV（与 npz 顶点同序）")
     ap.add_argument("--tex", default="", help="贴图 png（face-atlas.png）")
+    ap.add_argument("--extra-head", default="", help="额外的扫描头 GLB（整个物体刚性绑到 --extra-bone）")
+    ap.add_argument("--extra-bone", default="head", help="扫描头绑定的骨骼名")
+    ap.add_argument("--cut-z", default=None, help="删掉身体自带头的 z 高度阈值（米）；不传则不删")
     return ap.parse_args(argv)
 
 
@@ -142,6 +195,10 @@ def main():
     arm_obj, body, labels, unweighted, verts = build(args.npz)
     if args.uv and args.tex:
         apply_uv_texture(body, args.uv, args.tex)
+    if args.extra_head:
+        if args.cut_z is not None:
+            drop_body_head(body, arm_obj, labels, float(args.cut_z))
+        attach_extra_head(os.path.abspath(args.extra_head), arm_obj)
     print("BONES", len(labels), "VERTS", len(verts), "UNWEIGHTED", unweighted)
     print("ARMATURE_HEIGHT", round(float(verts[:, 2].max() - verts[:, 2].min()), 4))
     out = os.path.abspath(args.out)

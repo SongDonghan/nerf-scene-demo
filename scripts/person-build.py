@@ -75,6 +75,8 @@ def main() -> None:
     ap.add_argument("--no-tex", action="store_true", help="只出无贴图的 GLB")
     ap.add_argument("--no-bake", action="store_true", help="跳过 6.5 多视角烘焙（默认开，正面保留照片、侧面用其它帧）")
     ap.add_argument("--bake-views", type=int, default=30, help="烘焙用多少帧")
+    ap.add_argument("--scan-head", default="", help="扫描头 GLB（head-build.py 产物）；给了就替换 Anny 自带的头")
+    ap.add_argument("--scan-cut", type=float, default=0.75, help="切掉身体自带头的 z 阈值（米），略高于下巴")
     ap.add_argument("--skip-masks", action="store_true", help="数据里已经有 masks/，别重跑分割")
     ap.add_argument("--force", action="store_true", help="所有步骤重跑，不看已有产物")
     args = ap.parse_args()
@@ -163,6 +165,16 @@ def main() -> None:
     if atlas_mv.is_file():
         atlas_tex = atlas_mv
 
+    # 6.7 扫描头：手机绕头视频重建的头，对齐后作为独立物体绑到 head 骨
+    scan_head = out / "scan-head.glb"
+    if args.scan_head:
+        src = ROOT / args.scan_head if not Path(args.scan_head).is_absolute() else Path(args.scan_head)
+        if src.is_file():
+            run([PY, py("head-fit.py"), "--head", str(src), "--rig", str(rig),
+                 "--out", str(scan_head)], "scan-head")
+        else:
+            say(f"scan-head: 缺 {src}，跳过")
+
     # 7 GLB
     blends = [[BLENDER, "-b", "--factory-startup", "--python", py("anny-build-rig.py"), "--"]]
     clips = [c.strip() for c in args.clips.split(",") if c.strip()]
@@ -188,6 +200,8 @@ def main() -> None:
                    "--npz", rig, "--fbx", fbx, "--out", target]
         if body != "std":
             cmd += ["--uv", uv, "--tex", atlas_tex]
+        if body == "tex" and scan_head.is_file():
+            cmd += ["--extra-head", scan_head, "--cut-z", str(args.scan_cut)]
         if body == "tex" and rig_hair.is_file():
             # 贴图版用「捏过的头 + 头发外扩」的那份 rig：头发体积是几何，不是贴图，
             # 所以必须在建面之前就改顶点；没生成成功就退回 rig-head

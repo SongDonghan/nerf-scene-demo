@@ -75,12 +75,29 @@ def make_mesh(pcd_path: Path, depth: int, target_tris: int, margin: float):
     size = hi - lo
     print("bbox size (m)", np.round(size, 3))
 
+    # 掩膜是「人脸椭圆」放大出来的，背景墙/天花板仍然留了一部分点，
+    # Poisson 会把它们和头发连成一片片薄翅。这里用迭代球裁把背景剔掉：
+    # 从全体中位数出发，反复「以当前中心取 90 分位半径」，最后收敛到头的包围球。
+    P = np.asarray(pcd.points)
+    c = np.median(P, 0)
+    rad = 1.0
+    for _ in range(6):
+        d = np.linalg.norm(P - c, axis=1)
+        sel = d < rad
+        c = P[sel].mean(0)
+        rad = float(np.percentile(d[sel], 90)) * 1.15
+    d = np.linalg.norm(P - c, axis=1)
+    keep_sphere = d < rad
+    print("sphere crop: %d / %d points (r %.2f)" % (int(keep_sphere.sum()), len(P), rad))
+    pcd = pcd.select_by_index(np.nonzero(keep_sphere)[0])
+    pcd, _ = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
+
     pcd.estimate_normals(search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=size.max() * 0.03, max_nn=60))
     pcd.orient_normals_consistent_tangent_plane(30)
 
     mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(pcd, depth=depth, scale=1.05)
     dens = np.asarray(densities)
-    keep = dens > np.quantile(dens, 0.03)
+    keep = dens > np.quantile(dens, 0.01)
     mesh.remove_vertices_by_mask(~keep)
     mesh = mesh.crop(aabb.scale(1.0 + margin, aabb.get_center()))
     mesh.remove_degenerate_triangles()
@@ -97,7 +114,7 @@ def make_mesh(pcd_path: Path, depth: int, target_tris: int, margin: float):
         mesh.remove_unreferenced_vertices()
 
     # 扫描点云噪声大，Taubin 平滑一下再抽面（否则表面全是小疙瘩）
-    mesh = mesh.filter_smooth_taubin(8)
+    mesh = mesh.filter_smooth_taubin(15)
     mesh.compute_vertex_normals()
 
     tris = len(mesh.triangles)
@@ -256,6 +273,51 @@ def bake_vertex_colors(verts, normals, cams, images, images_dir, max_views):
     print("vertex colors: covered %d / %d" % (int(got.sum()), len(verts)))
     return out, got
 
+def fill_boundaries(tm, max_loop=4000):
+    """把每条边界环用扇形封到环心。扫描数据在头发背面/嘴缝处常留洞，透空比平面更难看出戏。"""
+    import open3d as o3d
+    from collections import defaultdict
+    faces = np.asarray(tm.triangles, np.int64)
+    verts0 = np.asarray(tm.vertices, np.float64)
+    edges = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    cnt = {}
+    for a, b in edges:
+        k = (int(a), int(b)) if a < b else (int(b), int(a))
+        cnt[k] = cnt.get(k, 0) + 1
+    adj = defaultdict(list)
+    for (a, b), c in cnt.items():
+        if c == 1:
+            adj[a].append(b)
+            adj[b].append(a)
+    V = [v for v in verts0]
+    F = [list(f) for f in faces]
+    seen, loops = set(), 0
+    for start in list(adj.keys()):
+        if start in seen or not adj[start]:
+            continue
+        loop, cur = [start], start
+        seen.add(start)
+        while True:
+            cand = [x for x in adj[cur] if x not in seen]
+            if not cand:
+                break
+            cur = cand[0]
+            seen.add(cur)
+            loop.append(cur)
+        if len(loop) < 3 or len(loop) > max_loop:
+            continue
+        loops += 1
+        ci = len(V)
+        V.append(np.mean([V[i] for i in loop], axis=0))
+        for i in range(len(loop)):
+            F.append([loop[i], loop[(i + 1) % len(loop)], ci])
+    print("fill_boundaries: %d loops, verts %d -> %d" % (loops, len(tm.vertices), len(V)))
+    out = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(np.asarray(V, np.float64)),
+                                    o3d.utility.Vector3iVector(np.asarray(F, np.int32)))
+    out.remove_degenerate_triangles()
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dense", default="data/ns/head1/dense/fused.ply")
@@ -275,6 +337,9 @@ def main() -> None:
 
     dense = ROOT / args.dense
     mesh = make_mesh(dense, args.poisson_depth, args.target_tris, args.margin)
+    # 先补边界洞再烘焙：补出来的环心顶点也能拿到投影颜色
+    mesh = fill_boundaries(mesh)
+    mesh.compute_vertex_normals()
 
     # 烘焙必须用 COLMAP 原始坐标系（相机位姿在那一套里），导出时再翻成 Y 上
     verts_orig = np.asarray(mesh.vertices, np.float64)
@@ -286,9 +351,12 @@ def main() -> None:
         rgb, got = bake_vertex_colors(verts_orig, normals, cams, images, ROOT / args.images, args.max_views)
         c = (verts_orig.max(0) + verts_orig.min(0)) * 0.5
         verts = (verts_orig - c) * np.array([1.0, -1.0, -1.0])
-        verts[:, 1] -= verts[:, 1].min()
+        y_shift = float(verts[:, 1].min())
+        verts[:, 1] -= y_shift
         import trimesh
         vcol = np.hstack([rgb, np.full((len(rgb), 1), 255, np.uint8)])
+        # 存一份顶点色 sidecar：从 GLB 反读时 trimesh 会走 TextureVisuals 分支，颜色拿不到
+        np.save(str(ROOT / args.out).replace(".glb", ".colors.npy"), vcol)
         tm = trimesh.Trimesh(verts, np.asarray(mesh.triangles), process=False, vertex_colors=vcol)
         # 扫描网格的三角形朝向不保证一致，双面渲染避免侧面整块被剔除
         from trimesh.visual.material import PBRMaterial
@@ -301,6 +369,7 @@ def main() -> None:
         (ROOT / args.out).with_suffix(".json").write_text(
             json.dumps({"verts": int(len(tm.vertices)), "faces": int(len(tm.faces)),
                         "mode": "vertex-color", "covered": int(got.sum()),
+                        "center": np.round(c, 6).tolist(), "y_shift": y_shift,
                         "bbox_m": np.round(verts.max(0) - verts.min(0), 3).tolist()},
                        ensure_ascii=False, indent=1), encoding="utf-8")
         return
@@ -407,4 +476,5 @@ def main() -> None:
                    ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-main()
+if __name__ == "__main__":
+    main()

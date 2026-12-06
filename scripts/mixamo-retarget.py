@@ -77,6 +77,8 @@ def parse_args():
     ap.add_argument("--joints", action="store_true", help="打印两副骨架的关节位置对照")
     ap.add_argument("--uv", default="", help="face-uv.npz：逐顶点 UV")
     ap.add_argument("--tex", default="", help="贴图 png")
+    ap.add_argument("--extra-head", default="", help="额外的扫描头 GLB（整个物体刚性绑到 head 骨）")
+    ap.add_argument("--cut-z", default=None, help="删掉身体自带头的 z 高度阈值（米）")
     ap.add_argument("--mode", default="hybrid", choices=["hybrid", "aim", "absolute", "delta"],
                     help="aim=只对齐骨头指向（A-pose 与 T-pose 混用最稳，默认）；"
                          "absolute=直接对齐世界朝向（两副骨架骨骼轴向一致时才准）；"
@@ -242,6 +244,17 @@ def main():
     arm_obj, body, labels, parents = build_anny(args.npz)
     if args.uv and args.tex:
         apply_uv_texture(body, args.uv, args.tex)
+    extra = []
+    if args.extra_head:
+        # 复用 anny-build-rig.py 里的两个助手（文件带连字符，用 importlib 载入）
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "abr", os.path.join(os.path.dirname(os.path.abspath(__file__)), "anny-build-rig.py"))
+        abr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(abr)
+        if args.cut_z is not None:
+            abr.drop_body_head(body, arm_obj, labels, float(args.cut_z))
+        extra = abr.attach_extra_head(os.path.abspath(args.extra_head), arm_obj)
 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.fbx(filepath=args.fbx)
@@ -369,7 +382,7 @@ def main():
         out = os.path.abspath(args.out)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         bpy.ops.object.select_all(action="DESELECT")
-        for obj in (arm_obj, body):
+        for obj in [arm_obj, body] + list(extra):
             obj.select_set(True)
         bpy.context.view_layer.objects.active = arm_obj
         bpy.ops.export_scene.gltf(

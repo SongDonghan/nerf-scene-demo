@@ -2716,3 +2716,78 @@ Poisson depth 9 + 6 万面 + Taubin 平滑 8 次后得到 3 万顶点的人头�
 
 下一步：①按眼球/耳廓把重建头缩放对齐到 Anny 头部；②颈部刚性绑到 `head`/`neck` 骨；
 ③替换身体上的人头并接回人物流水线（`person-build.py`）。
+
+## 40. A12：把手机重建的人头装到 Anny 骨架上（2026-12-06）
+
+§39 只做到「用 26 段绕头视频重建出一个能认出来的头」，但那个头是独立的 GLB，没骨架、没跟身体接上。这一节把它变成可动的角色头。
+
+### 40.1 四步流水线
+
+```powershell
+# 1 重建头（§39 的脚本，COLMAP 已跑过 dense 的话只跑这一步）
+.venv\Scripts\python.exe scripts/head-build.py ^
+  --dense data/ns/head1s/dense/fused.ply ^
+  --model data/ns/head1s/dense/model-txt ^
+  --images data/ns/head1s/dense/images ^
+  --out data/anny/head1/head.glb
+
+# 2 对齐 + 切脖子（输出 Anny 坐标系的 head-anat.glb）
+.venv\Scripts\python.exe scripts/head-fit.py
+
+# 3 走人物流水线，贴图版 GLB 会自动带上扫描头
+.venv\Scripts\python.exe scripts/person-build.py --name person2 --skip-masks
+
+# 4 GUI 看：http://127.0.0.1:8501/char → 体型「贴图」
+```
+
+产物：
+
+| 文件 | 内容 |
+| --- | --- |
+| `data/anny/head1/head.glb` | 重建头（COLMAP 坐标系、逐顶点色） |
+| `data/anny/head1/head.json` | center / y_shift / bbox，供 head-fit 反推 |
+| `data/anny/head1/head.colors.npy` | 顶点色 sidecar（trimesh 从 GLB 反读会走 TextureVisuals，颜色丢） |
+| `data/anny/head1/head-anat.glb` | 对齐到 Anny 骨架、切掉脖子以下 |
+| `data/anny/head1/head-fit.json` | scale / R / t / 重投影误差 / 头包围盒 |
+| `data/anny/person2/scan-head.glb` | 同上，person-build 用的那份 |
+| `data/anny/person2/*_fit_tex.glb` | 身体（Anny）+ 扫描头两个物体、共用一套 104 骨骨架 |
+
+### 40.2 对齐：五点只做初值，ICP 才收得紧
+
+- 五点（双眼/鼻尖/双嘴角）在 26 帧上用 DLT 三角化，重投影误差 4.5–11.6 px，**只能当初值**。
+- 用「眼睛→头顶高度」定尺度（crown_anny = 0.9872、eye_z = 0.8705）得 scale ≈ 0.0609；单靠这个比例，头的宽高比明显不对（第一次直接用了瞳距比 0.0934，头大一圈）。
+- 真正的收敛靠 `refine_icp()`：把重建头顶点和 Anny 头部顶点（`dom == head` 的 4354 个）做最近邻对应 + Umeyama（带尺度），12 轮、每轮丢掉最远 30%。收敛后 scale = 0.0655、中位距离 0.0098 m。
+- 坐标系三件套必须一次换对：重建头在 COLMAP 系（z 朝上、y 朝下），Anny 在 z-up 米制，GLB 导出又要 Y-up。head-fit 里先换回 COLMAP 系再对齐（用 head.json 的 center/y_shift），导出时套 `Ty = [[1,0,0,0],[0,0,1,0],[0,-1,0,0],[0,0,0,1]]`，少一次就出现「头躺倒 / 眼睛浮在脖子上方」。
+
+### 40.3 绑骨：整块刚性权重 + Blender 里换头
+
+- `scripts/anny-build-rig.py` 新增：
+  - `drop_body_head(body, arm_obj, labels, z_cut)`：按**几何**把 z > cut 的面全删。只按 head 骨权重删会漏掉眼睛/下颌这些小部件，脸中间留一对黑眼窝。
+  - `attach_extra_head(glb_path, arm_obj, bone_name="head")`：导入扫描头 → 建 weight=1.0 的 `head` 顶点组 → parent 到 armature + ARMATURE 修改器 → 把材质 `use_backface_culling = False`（glTF 里就是 doubleSided；扫描网格朝向局部不一致，单面渲染会看成一个个洞）。
+- 验证方式（比看截图硬）：在 Blender 里转 head 骨 0.6 rad，取扫描头顶点质心，位移 0.056 m → 说明确实跟 head 骨动。
+- `mixamo-retarget.py` 同步支持 `--extra-head/--cut-z`：用 `importlib.util.spec_from_file_location("abr", .../anny-build-rig.py)` 把助手导进来（文件名带连字符没法直接 import），导出时把 extra 物体一起 select。
+
+### 40.4 person-build 接线
+
+- 新增步骤 6.7：`--scan-head <glb>` 非空时跑 `head-fit.py` 生成 `out/scan-head.glb`。
+- GLB 循环里当 `body == "tex"` 且有 scan-head 时追加 `--extra-head ... --cut-z <--scan-cut，默认 0.75>`。
+- `--force` 会连 posefit 一起重算（25 分钟），只重建贴图 GLB 时别用它，改成先 `rm -f data/anny/person2/*_fit_tex.glb` 再跑（一条命令约 30 s）。
+
+### 40.5 清理噪点：三个开关，按代价排序
+
+1. **球裁**：从点云中位数出发反复「取半径内点 → 重算中心 → 半径 = p90 × 1.15」共 6 次，228925 → 117331 点。这是效果最大的一步：Poisson 出来的「竖直薄片」根因是掩膜没删净背景墙，球裁把外圈全砍掉后自然消失。
+2. **统计滤波**：`remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)`，去掉残留的浮空碎块（用户说的「浮空碎块」到这里基本没了）。
+3. **Taubin 平滑**：`filter_smooth_taubin(15)`。注意 open3d 0.20 只认位置参数，`filter_smooth_taubin(number_of_iterations=8, lambda_f=..., mu=...)` 会报参数错。
+4. **补边界环**：`fill_boundaries()` 把每条边界环扇形封到环心（这次只封到 3 条环，最大的一条是脖子切口 591 条边，不用封，藏在脖子里面）。补的时候要在**烘焙之前**做，补出来的环心顶点才能拿到投影颜色。
+
+### 40.6 已知限制（别当 bug 修）
+
+- **头是「薄壳」**：手机视频没拍到后脑下半截，Poisson 出的壳在 45°/侧视时能看穿到头内部（一块暗区）。试过塞实心椭球内芯堵洞（半径取包围盒 0.82 倍），结果椭球直接从脸上顶出来——包围盒比实际壳体厚得多，见 `.tmp/head1/ds4-front.png`。要真解决只能补拍后脑或改用参数化头模（FLAME 系）。
+- **头发是扫描出来的糊块**，没有发丝；远看可以，特写不行。
+- 脸上没有表情骨（head 骨是整块刚性），说话/眨眼都做不到。
+- 贴图版身体仍然是肤色条 + 头顶贴脸（§38 的 atlas），只有头是真照片重建。
+
+### 40.7 GUI 核对
+
+`/char` → 体型「贴图」：头顶是重建头（深色短发、耳廓清晰、真人肤色），身体是 Anny，104 骨驱动，舞蹈/走路/待机三套动作都能正常播。
+
