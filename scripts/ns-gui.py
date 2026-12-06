@@ -965,6 +965,7 @@ CHAR_BUILD: dict = {}
 
 # ---- 采集页（cap.html）：素材落地 + 按真实产物点亮流程
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
+CAP_KINDS = ("person", "scene")
 
 
 def cap_clean_name(s: str) -> str:
@@ -972,6 +973,15 @@ def cap_clean_name(s: str) -> str:
     s = str(s or "").strip().replace("\\", "/").split("/")[-1]
     s = re.sub(r"[^\w.\-\u4e00-\u9fff ]+", "_", s)
     return s[:120]
+
+
+def cap_kind_of(name: str) -> str:
+    f = CAPTURE / name / "kind.txt"
+    try:
+        k = f.read_text(encoding="utf-8").strip()
+    except OSError:
+        return "person"
+    return k if k in CAP_KINDS else "person"
 
 
 def _cap_has(root: Path, *rel: str) -> bool:
@@ -986,6 +996,17 @@ def _cap_has(root: Path, *rel: str) -> bool:
         except OSError:
             pass
     return False
+
+
+def _cap_runs(name: str) -> list[Path]:
+    """outputs/_runs 里名字含会话名的训练目录（场景训练走这条）。"""
+    out = []
+    base = ROOT / "outputs" / "_runs"
+    if base.is_dir() and name:
+        for d in base.iterdir():
+            if d.is_dir() and name.lower() in d.name.lower():
+                out.append(d)
+    return out
 
 
 def cap_sessions() -> dict:
@@ -1007,20 +1028,22 @@ def cap_sessions() -> dict:
                 else:
                     imgs += 1
             if imgs or vids:
-                out.append({"name": d.name, "images": imgs, "videos": vids, "bytes": total})
+                out.append({"name": d.name, "kind": cap_kind_of(d.name),
+                            "images": imgs, "videos": vids, "bytes": total})
     return {"sessions": out}
 
 
 def cap_state(name: str = "") -> dict:
-    """素材清单 + 八步流程各自的真实状态（done / ready / todo）。"""
+    """素材清单 + 流程各步的真实状态（done / ready / todo）。人物与场景两套步骤。"""
     sessions = cap_sessions()["sessions"]
     if not name:
         name = sessions[0]["name"] if sessions else ""
     name = cap_clean_name(name)
     if not name:
-        return {"name": "", "files": [], "stages": {}}
+        return {"name": "", "kind": "person", "files": [], "stages": {}}
 
     root = CAPTURE / name
+    kind = cap_kind_of(name)
     raw = root / "raw"
     files = []
     if raw.is_dir():
@@ -1029,8 +1052,10 @@ def cap_state(name: str = "") -> dict:
                 files.append({"name": f.name,
                               "kind": "video" if f.suffix.lower() in VIDEO_EXT else "image",
                               "bytes": f.stat().st_size})
-    # 后续步骤的产物既可能在采集目录里，也可能已经在 data/ns|data/anny 的数据集里
-    other = [root, ROOT / "data" / "ns" / name, ROOT / "data" / "anny" / name]
+
+    ns = ROOT / "data" / "ns" / name
+    anny = ROOT / "data" / "anny" / name
+    runs = _cap_runs(name)
     stages = {}
 
     def mark(key: str, done: bool, ready: bool) -> None:
@@ -1038,21 +1063,32 @@ def cap_state(name: str = "") -> dict:
 
     has_raw = bool(files)
     mark("intake", has_raw, False)
-    done_frames = any(_cap_has(r, "frames", "images") for r in other)
+    done_frames = _cap_has(root, "frames") or _cap_has(ns, "images", "frames")
     mark("frames", done_frames, has_raw)
-    done_detect = any(_cap_has(r, "masks", "keypoints.json", "joints3d.json") for r in other)
-    mark("detect", done_detect, done_frames or has_raw)
-    done_sfm = any(_cap_has(r, "sparse", "transforms.json", "cameras.bin") for r in other)
+    done_sfm = (_cap_has(root, "sparse") or _cap_has(ns, "sparse")
+                or _cap_has(root, "transforms.json") or _cap_has(ns, "transforms.json"))
     mark("sfm", done_sfm, done_frames or has_raw)
-    done_dense = any(_cap_has(r, "dense", "fused.ply", "points3d.ply") for r in other)
-    mark("dense", done_dense, done_sfm)
-    done_clean = any(_cap_has(r, "head.glb", "preview-fit.glb", "mesh-clean.ply") for r in other)
-    mark("clean", done_clean, done_dense)
-    done_paint = any(_cap_has(r, "head.colors.npy", "head.json") for r in other)
-    mark("paint", done_paint, done_clean)
-    done_fit = any(_cap_has(r, "head-fit.json", "scan-head.glb", "rig.npz") for r in other)
-    mark("fit", done_fit, done_clean)
-    return {"name": name, "files": files, "stages": stages}
+
+    if kind == "scene":
+        done_dense = _cap_has(root, "dense", "points3d.ply") or _cap_has(ns, "dense", "points3d.ply")
+        mark("dense", done_dense, done_sfm)
+        done_train = any(_cap_has(d, ".", "point_cloud") for d in runs) or _cap_has(ns, "point_cloud")
+        mark("train", done_train, done_dense)
+        done_preview = bool(runs) and any(_cap_has(d, "preview") for d in runs)
+        mark("preview", done_preview, done_train)
+    else:
+        done_detect = _cap_has(root, "masks", "keypoints.json") or _cap_has(ns, "masks", "joints3d.json")
+        mark("detect", done_detect, done_frames or has_raw)
+        done_dense = _cap_has(root, "dense", "fused.ply") or _cap_has(ns, "dense", "fused.ply")
+        mark("dense", done_dense, done_sfm)
+        done_clean = _cap_has(root, "head.glb", "mesh-clean.ply") or _cap_has(anny, "scan-head.glb", "head.glb")
+        mark("clean", done_clean, done_dense)
+        done_paint = _cap_has(root, "head.colors.npy", "head.json") or _cap_has(anny, "head.json")
+        mark("paint", done_paint, done_clean)
+        done_fit = _cap_has(root, "head-fit.json", "scan-head.glb") or _cap_has(anny, "rig.npz", "scan-head.glb")
+        mark("fit", done_fit, done_clean)
+
+    return {"name": name, "kind": kind, "files": files, "stages": stages}
 
 
 def char_datasets() -> dict:
@@ -1271,6 +1307,13 @@ class Handler(BaseHTTPRequestHandler):
         d = CAPTURE / name / "raw"
         d.mkdir(parents=True, exist_ok=True)
         (d / fname).write_bytes(raw)
+        # 会话类型只在第一次（或显式带 kind 时）定下来，后面上传沿用
+        kind = ((q.get("kind") or [""])[0] or "").strip()
+        kf = CAPTURE / name / "kind.txt"
+        if kind in CAP_KINDS:
+            kf.write_text(kind, encoding="utf-8")
+        elif not kf.exists():
+            kf.write_text("person", encoding="utf-8")
         return {"ok": True, "name": name, "file": fname, "bytes": len(raw)}
 
     def body_json(self) -> dict:

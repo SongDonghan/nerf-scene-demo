@@ -619,13 +619,17 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 
 ## 26. 采集页：把手机拍的东西收进来
 
-开始页右侧第三张卡片「采集」→ `/cap`。页面壳（topbar + dock 胶囊 + card 刻度）直接复用人物页，只有两个页签：**采集** / **素材**。
+## 26. 采集页：把手机拍的东西收进来
 
-**做什么**：把图片和视频拖进来（`input[type=file] multiple accept="image/*,video/*"`），填一个会话名，点「上传并归档」。
-每个文件单独一次 `POST /api/cap/upload?name=<会话>&file=<文件名>`，**请求体就是文件原始字节**，
-服务端写到 `data/capture/<会话>/raw/`。之后「素材」页签列出所有会话（图片数 / 视频数 / 体积），点一行载入到采集页。
+开始页右侧第三张卡片「采集」→ `/cap`。页面壳（topbar + dock 胶囊 + card 刻度）复用人物页，三个页签：
+**新建** / **运行** / **素材**（`#new` / `#run` / `#sessions`）。
 
-**流程怎么展示**：八步固定清单，每步写清「这一步在干什么」和「用什么技术」：
+**新建**：上面一行分段控件选 **人物** 还是 **场景**，下面是圆角虚线拖拽区（`input[type=file] multiple accept="image/*,video/*"`），
+右边填会话名 + 「上传并归档」。每个文件单独一次 `POST /api/cap/upload?name=&kind=&file=`，**请求体就是文件原始字节**，
+服务端写到 `data/capture/<会话>/raw/`，会话类型写进 `data/capture/<会话>/kind.txt`（第一次上传时定下来）。
+上传完自动跳到「运行」。
+
+**运行**：按会话类型展示两套步骤，每步写「在干什么」和「用什么技术」。人物（八步）：
 
 | 步骤 | 技术 |
 | --- | --- |
@@ -638,28 +642,42 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 | 上色 | 多视角投影 + 顶点色 |
 | 对齐绑骨 | Umeyama + ICP / Anny |
 
+场景（六步，训练那步换成高斯场）：
+
+| 步骤 | 技术 |
+| --- | --- |
+| 收素材 | 本地归档 |
+| 抽帧筛选 | ffmpeg + 拉普拉斯方差 |
+| 相机位姿 | COLMAP 增量式 SfM |
+| 稠密点云 | OpenMVS / 深度图融合 |
+| 训练 | 3D Gaussian Splatting |
+| 预览 | Gsplat 实时渲染 |
+
 状态只有三种，全部来自**磁盘上真实存在的产物**（`/api/cap/state` 每次现算），不画假进度：
+`已生成`（产物在了，比如 `sparse/`、`head.glb`、`point_cloud/`）／`可运行`（输入齐了等跑）／`待输入`（上游还没产物）。
+产物同时看三处：`data/capture/<会话>/`、`data/ns/<会话>/`、`data/anny/<会话>/`，场景训练还看 `outputs/_runs/<含会话名的目录>` ——
+所以老数据集（比如 `person2`）进来也能直接看到它走到第几步。
 
-- `已生成`：产物在了（比如 `sparse/`、`head.glb`）；
-- `可运行`：输入齐了，等跑；
-- `待输入`：上游还没产物。
-
-产物位置会同时看三处：`data/capture/<会话>/`、`data/ns/<会话>/`、`data/anny/<会话>/` —— 所以老数据集（比如 `person2`）
-在采集页里也能直接看到它已经走到第几步。
+**素材**：列 `data/capture/` 下有 `raw/` 的会话（张数 / 段数 / 体积 / 类型），点一行载回「运行」。
 
 **接口**（都在 `scripts/ns-gui.py`）：
 
-- `POST /api/cap/upload?name=&file=` —— 原始字节落地，返回 `{ok, name, file, bytes}`；
-- `GET /api/cap/state?name=` —— `{name, files[], stages{}}`，`stages[key].state` 是 done/ready/todo；
-- `GET /api/cap/sessions` —— 有 `raw/` 的会话列表。
+- `POST /api/cap/upload?name=&kind=&file=` —— 原始字节落地 + 写 `kind.txt`，返回 `{ok, name, file, bytes}`；
+- `GET /api/cap/state?name=` —— `{name, kind, files[], stages{}}`，`stages[key].state` 是 done/ready/todo；
+- `GET /api/cap/sessions` —— `{sessions:[{name, kind, images, videos, bytes}]}`。
 
-**两个坑**：
+**五个坑**：
 
 1. `do_POST` 开头原来无条件 `body = self.body_json()`，它会把请求体读空；上传必须放在它**之前** return，
    否则 `rfile.read(n)` 拿到 0 字节，写出一堆 0 字节文件。
 2. Windows 上 `ThreadingHTTPServer` 默认 `allow_reuse_address = True`，端口被旧进程占着时新进程也能"绑定成功"，
    于是 8501 上堆了 7 个不同版本的进程，请求轮流落到旧代码上（表现：`/cap` 有时 200 有时 404、上传永远超时、
-   `taskkill` 还报 Access denied）。已改成 `allow_reuse_address = False`，冲突会直接抛错；清理时按 `job_kill` 杀后台任务，
-   别只信 `taskkill`。
+   `taskkill` 还报 Access denied）。已改成 `allow_reuse_address = False`，冲突会直接抛错；清理时按 `job_kill` 杀后台任务。
+3. 页签的胶囊底（`.tabpill`）靠 `/dock.js` 量宽度写 `--pill-w`。**cap.html 漏引 dock.js 时，胶囊只用默认宽度**，
+   表现就是那圈白底明显偏窄、和页签对不上（用户截图里的"胶囊溢出"）。人物页一直有这行，新页面照抄时别漏。
+4. 页签 `data-pane` 不能直接用 `new` / `run` / `sessions`：人物页有 `.pane[data-pane="new"] > .card` 那一串 flex 规则，
+   会串到采集页把卡片拉满整屏。采集页的 pane key 加了前缀（`cap-new` / `cap-run` / `cap-sessions`），`#hash` 仍是短名。
+5. 改 `cap.js` 必须升 `cap.js?v=`、改 `style.css` 必须升各页 `style.css?v=`；`ego_navigate` 也会吃 HTML 缓存，
+   验证时带个 `?t=99` 之类的查询串强制刷新。
 
 开始页的打字动画（`home.js` 的 `WORDS`）加了采集链路里的技术名：`COLMAP SfM`、`Poisson Reconstruction`、`YuNet`、`Umeyama + ICP`。

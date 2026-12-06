@@ -1,19 +1,39 @@
-/* 采集页：文件先落到 data/capture/<会话>/raw/，再按真实存在的目录点亮流程步骤。
-   这里不做假进度：步骤状态只有三种 —— 已生成（产物在）、可运行（输入齐了）、待输入（缺输入）。 */
+/* 采集页：新建 / 运行 / 素材 三页。
+   新建负责收素材（图片或视频，人物或场景），运行页按会话类型展示真实的步骤状态，
+   素材页列出 data/capture/ 下已归档的会话。状态全部来自服务端扫描到的产物，不画假进度。 */
 (function () {
-  var STEPS = [
-    { key: "intake",  name: "收素材",   tech: "本地归档",       what: "把手机拍的图/视频落到 data/capture/<会话>/raw/" },
-    { key: "frames",  name: "抽帧筛选", tech: "ffmpeg + 拉普拉斯方差", what: "视频按固定间隔抽帧，糊帧按清晰度剔掉" },
-    { key: "detect",  name: "人脸检测", tech: "YuNet",          what: "找出每帧的人脸框与五点，用于后面的对齐尺度" },
-    { key: "sfm",     name: "稀疏重建", tech: "COLMAP 增量式 SfM", what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
-    { key: "dense",   name: "稠密重建", tech: "OpenMVS + Poisson",  what: "多视角深度图融合，泊松表面重建出封闭网格" },
-    { key: "clean",   name: "网格清理", tech: "Taubin 平滑 + 连通块过滤", what: "去掉扫描噪点与浮空碎块，只留最大连通块" },
-    { key: "paint",   name: "上色",     tech: "多视角投影 + 顶点色", what: "按相机可见性与余弦权重，把照片颜色烘到顶点上" },
-    { key: "fit",     name: "对齐绑骨", tech: "Umeyama + ICP / Anny", what: "五官对齐到 Anny 骨架，刚性绑到 head 骨，导出 GLB" }
-  ];
+  var KINDS = {
+    person: {
+      label: "人物",
+      hint: "手机绕人物一圈拍 20–30 张，或拍一段环绕视频；支持 JPG/PNG/MP4/MOV",
+      steps: [
+        { key: "intake", name: "收素材",   tech: "本地归档",           what: "把手机拍的图/视频落到 data/capture/<会话>/raw/" },
+        { key: "frames", name: "抽帧筛选", tech: "ffmpeg + 拉普拉斯方差", what: "视频按固定间隔抽帧，糊帧按清晰度剔掉" },
+        { key: "detect", name: "人脸检测", tech: "YuNet",              what: "找出每帧的人脸框与五点，用于后面的对齐尺度" },
+        { key: "sfm",    name: "稀疏重建", tech: "COLMAP 增量式 SfM",   what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
+        { key: "dense",  name: "稠密重建", tech: "OpenMVS + Poisson",   what: "多视角深度图融合，泊松表面重建出封闭网格" },
+        { key: "clean",  name: "网格清理", tech: "Taubin 平滑 + 连通块过滤", what: "去掉扫描噪点与浮空碎块，只留最大连通块" },
+        { key: "paint",  name: "上色",     tech: "多视角投影 + 顶点色",   what: "按相机可见性与余弦权重，把照片颜色烘到顶点上" },
+        { key: "fit",    name: "对齐绑骨", tech: "Umeyama + ICP / Anny", what: "五官对齐到 Anny 骨架，刚性绑到 head 骨，导出 GLB" }
+      ]
+    },
+    scene: {
+      label: "场景",
+      hint: "绕着场景走一圈拍 30–80 张，或拍一段环绕视频；支持 JPG/PNG/MP4/MOV",
+      steps: [
+        { key: "intake",  name: "收素材",   tech: "本地归档",             what: "把手机拍的图/视频落到 data/capture/<会话>/raw/" },
+        { key: "frames",  name: "抽帧筛选", tech: "ffmpeg + 拉普拉斯方差", what: "视频按固定间隔抽帧，糊帧按清晰度剔掉" },
+        { key: "sfm",     name: "相机位姿", tech: "COLMAP 增量式 SfM",     what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
+        { key: "dense",   name: "稠密点云", tech: "OpenMVS / 深度图融合",  what: "多视角深度图融合出稠密点云，作为训练初始点" },
+        { key: "train",   name: "训练",     tech: "3D Gaussian Splatting", what: "用点云与位姿训练高斯场，迭代中做致密化与剪枝" },
+        { key: "preview", name: "预览",     tech: "Gsplat 实时渲染",       what: "导出 ply，页面里直接转着看，检查有没有漏拍" }
+      ]
+    }
+  };
 
   var elPick = document.getElementById("capPick");
   var elDrop = document.getElementById("capDrop");
+  var elHint = document.getElementById("capDropHint");
   var elList = document.getElementById("capList");
   var elName = document.getElementById("capName");
   var elSend = document.getElementById("capSend");
@@ -22,9 +42,11 @@
   var elSess = document.getElementById("capSess");
   var elCount = document.getElementById("capFileCount");
   var elMeta = document.getElementById("capSessionMeta");
+  var elKind = document.getElementById("capKind");
 
   var picked = [];
   var state = null;
+  var kind = "person";
 
   function fmtSize(n) {
     if (!n) return "0 B";
@@ -38,6 +60,18 @@
     if (t.indexOf("video") === 0) return "video";
     if (t.indexOf("image") === 0) return "image";
     return /\.(mp4|mov|m4v|avi|mkv)$/i.test(f.name) ? "video" : "image";
+  }
+
+  function setKind(k) {
+    kind = KINDS[k] ? k : "person";
+    Array.prototype.forEach.call(elKind.children, function (b) {
+      if (!b.dataset.kind) return;
+      var on = b.dataset.kind === kind;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    elHint.textContent = KINDS[kind].hint;
+    paintSteps();
   }
 
   function paintPicked() {
@@ -77,7 +111,7 @@
     } else {
       elMeta.textContent = "未指定会话";
     }
-    if (elCount) elCount.textContent = String(state ? state.files.length : picked.length);
+    if (!state) elCount.textContent = String(picked.length);
   }
 
   function addFiles(list) {
@@ -96,8 +130,14 @@
     if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
   });
 
+  Array.prototype.forEach.call(elKind.children, function (b) {
+    if (!b.dataset.kind) return;
+    b.addEventListener("click", function () { setKind(b.dataset.kind); });
+  });
+
   function postFile(name, file) {
-    var url = "/api/cap/upload?name=" + encodeURIComponent(name) + "&file=" + encodeURIComponent(file.name);
+    var url = "/api/cap/upload?name=" + encodeURIComponent(name) +
+      "&kind=" + encodeURIComponent(kind) + "&file=" + encodeURIComponent(file.name);
     return fetch(url, { method: "POST", body: file }).then(function (r) { return r.json(); });
   }
 
@@ -122,24 +162,25 @@
       picked = [];
       paintPicked();
       elSend.disabled = false;
-      return loadState(name);
+      return loadState(name).then(function () { show("run"); });
     }).catch(function (err) {
       elSend.disabled = false;
       elStepMeta.textContent = "上传失败：" + (err && err.message ? err.message : "未知错误");
     });
   });
 
+  function steps() { return (KINDS[(state && state.kind) || kind] || KINDS.person).steps; }
+
   function stepStatus(s) {
     if (!state) return "todo";
-    if (s.key === "intake") return state.files.length ? "done" : "todo";
     var hit = state.stages && state.stages[s.key];
-    if (!hit) return state.files.length ? "todo" : "todo";
-    return hit.state || "todo";
+    return (hit && hit.state) || "todo";
   }
 
   function paintSteps() {
+    var list = steps();
     elSteps.textContent = "";
-    STEPS.forEach(function (s, i) {
+    list.forEach(function (s, i) {
       var st = stepStatus(s);
       var li = document.createElement("li");
       li.className = "capStep is-" + st;
@@ -167,9 +208,9 @@
       li.appendChild(idx); li.appendChild(body); li.appendChild(mark);
       elSteps.appendChild(li);
     });
-    var doneN = STEPS.filter(function (s) { return stepStatus(s) === "done"; }).length;
+    var doneN = list.filter(function (s) { return stepStatus(s) === "done"; }).length;
     elStepMeta.textContent = (state && state.name)
-      ? ("会话 " + state.name + " · " + doneN + "/" + STEPS.length + " 步完成")
+      ? (KINDS[state.kind || "person"].label + " · 会话 " + state.name + " · " + doneN + "/" + list.length + " 步完成")
       : "未开始";
   }
 
@@ -189,11 +230,18 @@
       var nm = document.createElement("span");
       nm.className = "capSessName";
       nm.textContent = s.name;
+      var tag = document.createElement("span");
+      tag.className = "chip";
+      tag.textContent = KINDS[s.kind] ? KINDS[s.kind].label : "人物";
       var meta = document.createElement("span");
       meta.className = "capSessMeta";
       meta.textContent = s.images + " 张图 · " + s.videos + " 段视频 · " + fmtSize(s.bytes);
-      row.appendChild(nm); row.appendChild(meta);
-      row.addEventListener("click", function () { elName.value = s.name; loadState(s.name); show("intake"); });
+      row.appendChild(nm); row.appendChild(tag); row.appendChild(meta);
+      row.addEventListener("click", function () {
+        elName.value = s.name;
+        setKind(s.kind || "person");
+        loadState(s.name).then(function () { show("run"); });
+      });
       elSess.appendChild(row);
     });
   }
@@ -203,10 +251,11 @@
     return fetch("/api/cap/state" + q, { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (s) {
-        state = s && !s.error ? s : null;
-        if (state && elName && !elName.value) elName.value = state.name;
-        if (state && state.name) {
-          elMeta.textContent = "会话 " + state.name + " · " + state.files.length + " 个文件";
+        state = s && !s.error && s.name ? s : null;
+        if (state) {
+          if (elName && !elName.value) elName.value = state.name;
+          setKind(state.kind || "person");
+          elCount.textContent = String(state.files.length);
         }
         paintSteps();
         paintPicked();
@@ -219,11 +268,12 @@
       .then(function (d) { paintSessions((d && d.sessions) || []); });
   }
 
-  /* 页签：和人物/场景两页同一套 dock 胶囊 */
   function show(key) {
-    var panes = document.querySelectorAll(".pane");
-    Array.prototype.forEach.call(panes, function (p) {
-      p.classList.toggle("is-on", p.getAttribute("data-pane") === key);
+    // 页签名沿用 #new/#run/#sessions，但 pane 的 data-pane 加 cap- 前缀，
+    // 免得撞上人物页 .pane[data-pane="new"] 那套 flex 规则。
+    var paneKey = "cap-" + key;
+    Array.prototype.forEach.call(document.querySelectorAll(".pane"), function (p) {
+      p.classList.toggle("is-on", p.getAttribute("data-pane") === paneKey);
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-ptab]"), function (a) {
       var on = a.getAttribute("data-ptab") === key;
@@ -232,6 +282,7 @@
     });
     if (window.history && history.replaceState) history.replaceState(null, "", "#" + key);
     if (key === "sessions") loadSessions();
+    document.dispatchEvent(new CustomEvent("pane:show"));
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-ptab]"), function (a) {
@@ -256,11 +307,10 @@
   }
 
   var hash = (location.hash || "").replace("#", "");
-  show(hash === "sessions" ? "sessions" : "intake");
-  paintSteps();
+  show(["new", "run", "sessions"].indexOf(hash) >= 0 ? hash : "new");
+  setKind("person");
   paintPicked();
   loadState("");
-  loadSessions();
   paintGpu();
   setInterval(paintGpu, 15000);
 })();

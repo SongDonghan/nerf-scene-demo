@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>采集工作台 · nerf-scene-demo</title>
-<meta name="description" content="采集工作台：把手机拍的图片与视频收进来，跑 SfM、稠密重建与贴图。">
-<link rel="stylesheet" href="/style.css?v=115">
+<meta name="description" content="采集工作台：把手机拍的图片与视频收进来，跑 SfM、稠密重建与训练。">
+<link rel="stylesheet" href="/style.css?v=117">
 </head>
 <body data-pane-key="ws.cap.pane">
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -18,7 +18,8 @@
     </a>
     <nav class="topnav dock" aria-label="采集分区" role="tablist">
       <span class="tabpill" aria-hidden="true"></span>
-      <a href="#intake" data-ptab="intake" role="tab" class="is-on" aria-selected="true" aria-current="page">采集</a>
+      <a href="#new" data-ptab="new" role="tab" class="is-on" aria-selected="true" aria-current="page">新建</a>
+      <a href="#run" data-ptab="run" role="tab" aria-selected="false">运行</a>
       <a href="#sessions" data-ptab="sessions" role="tab" aria-selected="false">素材</a>
     </nav>
     <div class="topright">
@@ -35,19 +36,28 @@
 
   <main class="main" id="top">
 
-    <div class="pane is-on" data-pane="intake" id="pane-intake">
-      <section class="card" aria-label="素材">
+    <div class="pane is-on" data-pane="cap-new" id="pane-new">
+      <section class="card" aria-label="新建采集">
         <div class="evalhead">
-          <h2>素材</h2>
+          <h2>新建采集</h2>
           <span class="evalmeta num" id="capSessionMeta">未指定会话</span>
         </div>
         <div class="capGrid">
-          <label class="capDrop" id="capDrop" for="capPick">
-            <input id="capPick" type="file" accept="image/*,video/*" multiple hidden>
-            <span class="capDropIcon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            <span class="capDropTitle">把图片或视频拖进来</span>
-            <span class="capDropHint">手机绕人物一圈拍 20–30 张，或拍一段环绕视频；支持 JPG/PNG/MP4/MOV</span>
-          </label>
+          <div class="capLeft">
+            <div class="capKind">
+              <span class="chrFieldLabel" id="capKindLabel">采什么</span>
+              <div class="seg dock" id="capKind" role="tablist" aria-labelledby="capKindLabel">
+                <button class="tab is-on" type="button" data-kind="person" role="tab" aria-selected="true">人物</button>
+                <button class="tab" type="button" data-kind="scene" role="tab" aria-selected="false">场景</button>
+              </div>
+            </div>
+            <label class="capDrop" id="capDrop" for="capPick">
+              <input id="capPick" type="file" accept="image/*,video/*" multiple hidden>
+              <span class="capDropIcon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="capDropTitle">把图片或视频拖进来</span>
+              <span class="capDropHint" id="capDropHint">手机绕人物一圈拍 20–30 张，或拍一段环绕视频；支持 JPG/PNG/MP4/MOV</span>
+            </label>
+          </div>
           <div class="capListWrap">
             <div class="capRow">
               <label for="capName">会话名</label>
@@ -58,7 +68,9 @@
           </div>
         </div>
       </section>
+    </div>
 
+    <div class="pane" data-pane="cap-run" id="pane-run">
       <section class="card" aria-label="流程">
         <div class="evalhead">
           <h2>流程</h2>
@@ -68,7 +80,7 @@
       </section>
     </div>
 
-    <div class="pane" data-pane="sessions" id="pane-sessions">
+    <div class="pane" data-pane="cap-sessions" id="pane-sessions">
       <section class="card" aria-label="已采集">
         <div class="evalhead">
           <h2>已采集</h2>
@@ -81,6 +93,7 @@
   </main>
 </div>
 
-<script src="/cap.js?v=4"></script>
+<script src="/dock.js"></script>
+<script src="/cap.js?v=7"></script>
 </body>
 </html>
