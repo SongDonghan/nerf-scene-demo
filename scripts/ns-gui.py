@@ -1169,6 +1169,10 @@ def cap_state(name: str = "") -> dict:
         if pct is None:
             pct = 1.0 if done else 0.0
         pct = round(max(0.0, min(1.0, float(pct))), 4)
+        # 已完成的一步就是 100%：帧数/掩膜数按素材数算出来的比例只是过程量，
+        # 不然会看到「已生成 10%」这种自相矛盾的组合
+        if done and pct < 1.0:
+            pct = 1.0
         # 产物在长出来但还没齐（比如训练到 42%）就是「运行中」，别还挂着「待输入」
         if done:
             state = "done"
@@ -1203,7 +1207,9 @@ def cap_state(name: str = "") -> dict:
          (f"{n_reg}/{n_frames} 相机" if (n_reg and n_frames) else ""))
 
     if kind == "scene":
-        done_dense = any_of(p_dense) or any_of((ns / "dense" / "points3d.ply", root / "dense" / "points3d.ply"))
+        # 没有 OpenMVS 的时候，COLMAP 稀疏点云（sparse_pc.ply）就是训练用的初始点，也算这一步完成
+        done_dense = any_of(p_dense) or any_of((ns / "dense" / "points3d.ply", root / "dense" / "points3d.ply",
+                                                ns / "sparse_pc.ply", root / "sparse_pc.ply"))
         mark("dense", done_dense, done_sfm)
         # 只认 runs 下真的有点云的目录；以前写 _cap_has(d, ".", "point_cloud")，d/"." 恒为非空目录，会把刚建目录当成训完了
         done_train = any((d / "point_cloud").is_dir() and any((d / "point_cloud").iterdir())
@@ -1223,14 +1229,16 @@ def cap_state(name: str = "") -> dict:
         done_clean = any_of(p_clean)
         mark("clean", done_clean, done_dense)
         # 上色有两条路：烘焙出顶点色，或者贴图图集/贴图版 GLB
+        # 上色与绑骨都在 person-build 一步里，所以只要位姿齐了就能跑；
+        # dense/clean 这两步人物没有独立脚本（页面上标了说明，不给按钮）
         done_paint = any_of(p_paint) or bool(p_texglb)
-        mark("paint", done_paint, done_clean)
+        mark("paint", done_paint, done_sfm)
         done_fit = any_of(p_fit)
-        mark("fit", done_fit, done_clean)
+        mark("fit", done_fit, done_sfm)
 
     overall = sum(v["pct"] for v in stages.values()) / max(1, len(stages))
     return {"name": name, "kind": kind, "files": files, "stages": stages,
-            "pct": round(overall, 4)}
+            "pct": round(overall, 4), "run": cap_run_proc(name)}
 
 
 def cap_log(name: str = "") -> dict:
@@ -1268,6 +1276,57 @@ def cap_log(name: str = "") -> dict:
                 "mtime": int(st.st_mtime)}
     except OSError as e:
         return {"text": "", "source": "", "size": 0, "mtime": 0, "error": str(e)}
+
+
+# ---- 采集页的「跑」：一次起一个 cap-run.py 子进程，输出直接追加到 run.log
+CAP_RUNNING: dict[str, dict] = {}
+CAP_RUN_LOCK = threading.Lock()
+
+
+def cap_run_proc(name: str) -> dict:
+    """读内存注册表：进程还活着返回 {step,pid,started}，结束了就把状态收掉。"""
+    with CAP_RUN_LOCK:
+        cur = CAP_RUNNING.get(name)
+        if not cur:
+            return {}
+        p = cur.get("proc")
+        if p is not None and p.poll() is None:
+            return {"step": cur["step"], "pid": p.pid, "started": cur["started"]}
+        code = p.returncode if p is not None else None
+        CAP_RUNNING.pop(name, None)
+        return {"step": cur["step"], "pid": 0, "started": cur["started"],
+                "finished": True, "code": code}
+
+
+def cap_run_start(name: str, step: str = "auto") -> dict:
+    """起一步。并发时只允许一个会话在跑，同一个会话不许叠跑。"""
+    name = cap_clean_name(name)
+    if not name:
+        return {"error": "先选会话"}
+    if not (CAPTURE / name).is_dir() and not (ROOT / "data" / "ns" / name).is_dir():
+        return {"error": f"没有会话 {name}"}
+    if cap_run_proc(name):
+        return {"error": "这一步还在跑，等它结束"}
+    with CAP_RUN_LOCK:
+        busy = [k for k, v in CAP_RUNNING.items()
+                if v.get("proc") is not None and v["proc"].poll() is None]
+    if busy:
+        return {"error": f"{busy[0]} 正在跑，等它结束再起新的（同时只跑一个，免得抢 GPU）"}
+    step = (step or "auto").strip()
+    log = CAPTURE / name / "run.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [str(PY), str(ROOT / "scripts" / "cap-run.py"), "--name", name, "--step", step]
+    with log.open("a", encoding="utf-8") as lf:
+        lf.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}  {step}  =====\n")
+        lf.flush()
+        # 子进程的中文输出统一走 utf-8：Windows 默认 GBK，写进 utf-8 的 run.log 会变成乱码
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        p = subprocess.Popen([str(c) for c in cmd], cwd=str(ROOT), stdout=lf,
+                             stderr=subprocess.STDOUT, bufsize=1, env=env)
+    with CAP_RUN_LOCK:
+        CAP_RUNNING[name] = {"proc": p, "step": step, "started": int(time.time())}
+    return {"ok": True, "name": name, "step": step, "pid": p.pid,
+            "log": str(log.relative_to(ROOT)).replace("\\", "/")}
 
 
 def char_datasets() -> dict:
@@ -1940,6 +1999,9 @@ class Handler(BaseHTTPRequestHandler):
             # 请求体就是文件原始字节，必须先走这里：body_json() 会把 body 读空
             return self.send_json(self.cap_upload(u))
         body = self.body_json()
+        if u.path == "/api/cap/run":
+            return self.send_json(cap_run_start(str(body.get("name") or ""),
+                                                str(body.get("step") or "auto")))
         if u.path == "/api/start":
             return self.send_json(self.do_start(body))
         if u.path == "/api/stop":

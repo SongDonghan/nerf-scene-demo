@@ -2915,3 +2915,70 @@ person2 从 36 个文件 99 MB 降到 18 个文件 94 MB（体量都在 GLB 上�
 **实测**：`360_bicycle` → 场景、50%、3 / 6 步（收素材 / 抽帧 / 相机位姿 100%，稠密点云可运行）；
 `person2` → 人物、88%、7 / 8 步（只有稠密重建没产物）。截图 `.tmp/cap/v6-run.png`。
 
+
+---
+
+## 45. 采集页接上执行：一步一个真脚本（A16）
+
+第 44 节那版采集页只「看」不「动」：运行页的状态是真的，按钮是死的。这一节把「可运行」变成真能跑，
+并且一次只跑一步 —— 采集本身要几分钟到几十分钟，不能让人点一下就把训练也点起来。
+
+### 45.1 一步执行器
+
+新增 `scripts/cap-run.py`：`--name <会话> --step <步骤>`，`--step auto` 表示「只推进下一步」。
+它只调项目已有的脚本：
+
+| 会话 | 步骤 | 调什么 |
+| --- | --- | --- |
+| 人物 | `frames` | 图片 copy2 到 `data/ns/<会话>/images`；视频 `ffmpeg -vf fps=3,scale='min(1600,iw)':-2` |
+| 人物 | `detect` | `person-mask.py`（rembg u2net_human_seg）+ `person-keypoints.py`（mediapipe 17 关节） |
+| 人物 | `sfm` | `.venv/Scripts/ns-process-data.exe images --data <ns>/images --output-dir <ns>` |
+| 人物 | `fit` | `person-build.py --name <会话>`（拟合 → 骨架 → 头 → 脸部贴图 → 烘焙 → 三个 GLB） |
+| 场景 | `frames` / `sfm` | 同上 |
+| 场景 | `dense` | `colmap-to-ns.py` 导稀疏点云（本机无 OpenMVS，日志明说） |
+| 场景 | `train` | `ns-run.py --model splatfacto --iters 15000 --output-dir outputs/_runs --experiment-name <会话>` |
+
+人物的 `dense`/`clean`/`paint`、场景的 `preview` 没有独立脚本，`UNSUPPORTED` 表里写清「谁在干这件事」，
+页面上标「并入下一步」，不给点了没反应的按钮。
+
+### 45.2 服务端与前端
+
+`ns-gui.py`：`CAP_RUNNING` 字典 + `CAP_RUN_LOCK`；`cap_run_start(name, step)` 起子进程把 stdout 追加进
+`data/capture/<会话>/run.log`；`cap_run_proc(name)` 用 `poll()` 判断存活与退出码；`POST /api/cap/run`
+分发；`cap_state` 多返回 `run`。同时只允许一个会话在跑，同一会话不许叠跑。
+
+`cap.js`：可运行的步骤行多一个「跑」，页头「跑下一步」；`state.run` 存在时按钮禁用并写「正在跑…」，
+每 5 s 重取状态、每 4 s 重取日志。
+
+### 45.3 踩的坑
+
+1. **路由顺序**：`/api/cap/run` 必须放在 `body = self.body_json()` 之后。插在 `/api/cap/upload` 前面会
+   `UnboundLocalError: local variable 'body' referenced before assignment`，连接被直接断掉，前端只看到超时。
+2. **子进程中文**：Windows 下子进程 stdout 是 GBK，写进 utf-8 的 log 就是「�Ự e2e」。
+   `Popen(env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1"))`。
+3. **解释器不是一个**：rembg / mediapipe 只装在 `.venv-cv`。`CV_SCRIPTS` 里的脚本用
+   `.venv-cv/Scripts/python.exe`，其余用 `sys.executable`。rembg 还要 `U2NET_HOME=<repo>/.tools/u2net`
+   （权重已经在 `.tools/u2net/u2net_human_seg.onnx`），否则它去 `C:\Users\<你>\.u2net` 建目录，沙箱 WinError 5。
+4. **COLMAP 4.2 vs nerfstudio 1.1.5**：`--SiftExtraction.use_gpu` 被拒。`PATH` 必须先是
+   `tools/colmap-shim`（`colmap.cmd` 改名垫片，`SiftExtraction.*`→`FeatureExtraction.*`、
+   `SiftMatching.*`→`FeatureMatching.*`），然后才是 `tools/colmap/bin`。
+5. **vocab_tree 词表**：默认匹配要先下 100 万词词表，缓存写 `%LOCALAPPDATA%\nerfstudio`，沙箱里
+   `PermissionError: [WinError 5] ... AppData\Local\nerfstudio`。把 `LOCALAPPDATA` 指到仓库内也没能骗过
+   appdirs，最后改成按帧数选 `--matching-method`（≤80 帧 exhaustive、多了 sequential），根本不走词表。
+6. **百分比自相矛盾**：拿「掩膜数 / 帧数」「注册相机 / 帧数」当完成度，而 `ns-process-data` 会把自己的中间图
+   拷进 `images/`，于是出现「已生成 10%」。`mark()` 里 done 就强制 `pct = 1.0`。
+7. **别用 `images/` 文件数判断素材量**：同一个坑把 `person-build` 放跑过一次（25 分钟级），
+   最后 `job_kill` 掉整个 GUI 进程树才停。`step_fit` 改成读 `transforms.json` 的 `frames` 数，注册 <12 帧直接拒绝。
+
+### 45.4 验收
+
+`e2e`（4 张 person2 图）：新建上传 → 点「跑下一步」得到「抽帧筛选 4 帧」→ `detect` 4/4 掩膜 + keypoints →
+`sfm` 跑通（4 帧注册 2 帧，COLMAP 报 12.5% 属预期）→ 再点「跑下一步」被「位姿只注册上 2 帧」拦住，
+日志面板显示原因，按钮恢复可点。
+
+`360_bicycle` 场景：`dense` 认「ns/sparse_pc.ply」（没有 OpenMVS 时稀疏点云就是 splatfacto 的初始点），
+现在 67%、4 / 6 步，「训练」行给出「跑」。截图 `.tmp/cap/v6-run.png`（人物）、`.tmp/cap/v7-scene.png`（场景）。
+
+没做的：场景 `preview`（要接 `ns-export gaussian-splat` 再上页面里的 ply 查看器），
+人物的 `dense`/`clean` 要不要单独暴露（现在都在 `head-build.py` / `head-fit.py` 里）。
+

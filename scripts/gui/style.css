@@ -3627,7 +3627,7 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 
 .capSteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .capStep {
-  display: grid; grid-template-columns: 30px 1fr auto auto; gap: var(--s2); align-items: start;
+  display: grid; grid-template-columns: 30px 1fr auto auto auto; gap: var(--s2); align-items: start;
   padding: 11px 0; border-top: 1px solid var(--line);
 }
 .capStep:first-child { border-top: 0; }
@@ -3643,6 +3643,12 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 .capStepPct { font-size: 12px; line-height: 21px; color: var(--muted); min-width: 34px; text-align: right; }
 .capStepBar { display: block; width: 72px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .capStepBar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--ink); transition: width .4s ease; }
+/* 运行页的「跑」：只在可运行的那一步出现，跟状态/百分比对齐在同一行 */
+.capStepRun { padding: 0 12px; height: 24px; line-height: 22px; font-size: 12px; align-self: start; margin-top: -2px; }
+.capHeadRight { display: inline-flex; align-items: center; gap: 10px; }
+.capAutoRun { padding: 0 14px; height: 28px; line-height: 26px; font-size: 12.5px; }
+.capAutoRun:disabled { opacity: .45; cursor: default; }
+.capStep.is-busy .capStepMark { color: var(--ink); }
 /* 运行页：上面一张 hero（大百分比 + 进度条），下面左环节右命令行输出 */
 .capHero .herogrid { grid-template-columns: minmax(0, 1fr); }
 .capRunRow { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: var(--s3); align-items: stretch; }

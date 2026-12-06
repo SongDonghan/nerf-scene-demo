@@ -11,9 +11,9 @@
         { key: "frames", name: "抽帧筛选", tech: "ffmpeg + 拉普拉斯方差", what: "视频按固定间隔抽帧，糊帧按清晰度剔掉" },
         { key: "detect", name: "人脸检测", tech: "YuNet",              what: "找出每帧的人脸框与五点，用于后面的对齐尺度" },
         { key: "sfm",    name: "稀疏重建", tech: "COLMAP 增量式 SfM",   what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
-        { key: "dense",  name: "稠密重建", tech: "OpenMVS + Poisson",   what: "多视角深度图融合，泊松表面重建出封闭网格" },
-        { key: "clean",  name: "网格清理", tech: "Taubin 平滑 + 连通块过滤", what: "去掉扫描噪点与浮空碎块，只留最大连通块" },
-        { key: "paint",  name: "上色",     tech: "多视角投影 + 顶点色",   what: "按相机可见性与余弦权重，把照片颜色烘到顶点上" },
+        { key: "dense",  name: "稠密重建", tech: "OpenMVS + Poisson",   what: "多视角深度图融合，泊松表面重建出封闭网格", skip: "人物的封闭网格由 head-build.py 自己出，采集页不重复接这一步" },
+        { key: "clean",  name: "网格清理", tech: "Taubin 平滑 + 连通块过滤", what: "去掉扫描噪点与浮空碎块，只留最大连通块", skip: "球裁、Taubin、删扇形都在 head-build.py / head-fit.py 里，没有独立一步" },
+        { key: "paint",  name: "上色",     tech: "多视角投影 + 顶点色",   what: "按相机可见性与余弦权重，把照片颜色烘到顶点上", skip: "上色在 person-build 的脸部贴图里跟下一步一起跑，没有单独入口" },
         { key: "fit",    name: "对齐绑骨", tech: "Umeyama + ICP / Anny", what: "五官对齐到 Anny 骨架，刚性绑到 head 骨，导出 GLB" }
       ]
     },
@@ -26,7 +26,7 @@
         { key: "sfm",     name: "相机位姿", tech: "COLMAP 增量式 SfM",     what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
         { key: "dense",   name: "稠密点云", tech: "OpenMVS / 深度图融合",  what: "多视角深度图融合出稠密点云，作为训练初始点" },
         { key: "train",   name: "训练",     tech: "3D Gaussian Splatting", what: "用点云与位姿训练高斯场，迭代中做致密化与剪枝" },
-        { key: "preview", name: "预览",     tech: "Gsplat 实时渲染",       what: "导出 ply，页面里直接转着看，检查有没有漏拍" }
+        { key: "preview", name: "预览",     tech: "Gsplat 实时渲染",       what: "导出 ply，页面里直接转着看，检查有没有漏拍", skip: "还没做 ns-export 导 ply 的按钮，训练完的 ply 在 outputs/_runs/<会话>/ 里" }
       ]
     }
   };
@@ -49,6 +49,7 @@
   var elDoneText = document.getElementById("capDoneText");
   var elLog = document.getElementById("capLog");
   var elLogRun = document.getElementById("capLogRun");
+  var elAuto = document.getElementById("capAutoRun");
   var runTimer = null;
   var logTimer = null;
 
@@ -191,6 +192,32 @@
     return hit && typeof hit.pct === "number" ? hit.pct : (hit && hit.state === "done" ? 1 : 0);
   }
 
+  function isRunning() { return !!(state && state.run && state.run.step); }
+
+  function runStep(step) {
+    if (!state || !state.name) {
+      elLog.textContent = "先在上面新建一个会话，或到「素材」里选一个已采集的";
+      return;
+    }
+    if (elAuto) elAuto.disabled = true;
+    fetch("/api/cap/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: state.name, step: step })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.error) {
+        elLog.textContent = d.error;
+        if (elAuto) elAuto.disabled = false;
+        return;
+      }
+      loadState(state.name);
+      loadLog(state.name);
+    }).catch(function (err) {
+      elLog.textContent = "起不了这一步：" + (err && err.message ? err.message : "未知错误");
+      if (elAuto) elAuto.disabled = false;
+    });
+  }
+
   function paintSteps() {
     var list = steps();
     elSteps.textContent = "";
@@ -221,8 +248,10 @@
       prog.className = "capStepProg";
       var mark = document.createElement("span");
       mark.className = "capStepMark";
-      mark.textContent = st === "done" ? "已生成"
-        : (st === "running" ? "运行中" : (st === "ready" ? "可运行" : "待输入"));
+      var thisRun = isRunning() && state.run.step === s.key;
+      mark.textContent = thisRun ? "运行中"
+        : (st === "done" ? "已生成" : (st === "running" ? "运行中" : (st === "ready" ? "可运行" : "待输入")));
+      if (thisRun) li.classList.add("is-busy");
       var pctEl = document.createElement("span");
       pctEl.className = "capStepPct num";
       pctEl.textContent = Math.round(pct * 100) + "%";
@@ -236,6 +265,19 @@
       var hit = state && state.stages && state.stages[s.key];
       if (hit && hit.detail) prog.title = hit.detail;
       li.appendChild(idx); li.appendChild(body); li.appendChild(mark); li.appendChild(prog);
+      // 「可运行」的一步才给按钮；没脚本的步骤（dense/clean/preview）只留说明，不放假按钮
+      if (s.skip) {
+        // 这一步没有独立脚本：说清谁来干，别摆一个点了没反应的「跑」
+        what.title = s.skip;
+        if (st !== "done") mark.textContent = "并入下一步";
+      } else if (st === "ready" && !isRunning()) {
+        var go = document.createElement("button");
+        go.type = "button";
+        go.className = "btn capStepRun";
+        go.textContent = "跑";
+        go.addEventListener("click", function () { runStep(s.key); });
+        li.appendChild(go);
+      }
       elSteps.appendChild(li);
     });
     var doneN = list.filter(function (s) { return stepStatus(s) === "done"; }).length;
@@ -252,6 +294,13 @@
     elStepMeta.textContent = (state && state.name)
       ? (doneN + "/" + list.length + " 步完成")
       : "未开始";
+    if (elAuto) {
+      // 只有「真能跑」的步骤都完成了才算跑完（dense/clean/paint/preview 这些页面不给按钮）
+      var runnable = list.filter(function (s) { return !s.skip; });
+      var allDone = state && runnable.every(function (s) { return stepStatus(s) === "done"; });
+      elAuto.disabled = !state || isRunning() || allDone;
+      elAuto.textContent = isRunning() ? "正在跑…" : (allDone ? "全部跑完" : "跑下一步");
+    }
   }
 
   function paintSessions(list) {
@@ -299,12 +348,15 @@
         }
         paintSteps();
         paintPicked();
+        // 状态回来之后立刻取一次日志：否则先 show("run") 再 loadState 时会短暂显示空面板
+        if (state && document.querySelector('.pane[data-pane="cap-run"].is-on')) loadLog(state.name);
       });
   }
 
   function loadLog(name) {
     if (!name) {
-      elLog.textContent = "没有日志：这个数据集不是从「新建」上传跑起来的";
+      // 页刚打开、state 还没回来的时候不要急着写「没有日志」，否则会闪一下假的空状态
+      elLog.textContent = state ? "没有日志：这个数据集不是从「新建」上传跑起来的" : "";
       elLogRun.textContent = "";
       return;
     }
@@ -375,6 +427,8 @@
       })
       .catch(function () {});
   }
+
+  if (elAuto) elAuto.addEventListener("click", function () { runStep("auto"); });
 
   var hash = (location.hash || "").replace("#", "");
   show(["new", "run", "sessions"].indexOf(hash) >= 0 ? hash : "new");

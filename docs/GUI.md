@@ -722,3 +722,55 @@ rm -f data/anny/person2/{face-uv.npz,face-atlas.png,rig-hair.npz} data/anny/pers
 稠密点云可运行，右侧日志写「这个数据集不是从「新建」上传跑起来的」；`person2` 应是 88%、7 / 8 步。
 
 开始页的打字动画（`home.js` 的 `WORDS`）加了采集链路里的技术名：`COLMAP SfM`、`Poisson Reconstruction`、`YuNet`、`Umeyama + ICP`。
+
+## 27. 采集页的「跑」：可运行 ≠ 真能跑
+
+第 26 节那版运行页只读磁盘产物，按钮全是死的。这一节把它接上执行：每行「可运行」的步骤有一个「跑」，
+右上角还有「跑下一步」（一次只推进一步，不会一下把训练也点起来）。
+
+**一步执行器 `scripts/cap-run.py`**：只接项目里已经有的脚本，不另写一套算法。
+
+| 会话类型 | 步骤 | 真跑什么 |
+| --- | --- | --- |
+| 人物 | `frames` 抽帧筛选 | 图片直接拷进 `data/ns/<会话>/images`，视频用 ffmpeg 按 3 fps 抽帧 |
+| 人物 | `detect` 人脸检测 | `person-mask.py`（rembg u2net_human_seg）+ `person-keypoints.py`（mediapipe 17 关节） |
+| 人物 | `sfm` 稀疏重建 | `ns-process-data images`（COLMAP） |
+| 人物 | `fit` 对齐绑骨 | `person-build.py --name <会话>`，整条链（拟合→骨架→头→脸部贴图→烘焙→三个 GLB） |
+| 场景 | `frames` / `sfm` | 同上 |
+| 场景 | `dense` 稠密点云 | `colmap-to-ns.py` 导稀疏点云（本机没有 OpenMVS，日志里会明说） |
+| 场景 | `train` 训练 | `ns-run.py --model splatfacto --iters 15000 --output-dir outputs/_runs` |
+
+没独立脚本的步骤（人物 `dense`/`clean`/`paint`、场景 `preview`）在页面上标成「并入下一步」，
+不给假按钮；直接调 `--step` 会返回「这一步没接：<谁来干>」。
+
+**服务端**：`POST /api/cap/run {name, step}` → `cap_run_start()` 起 `cap-run.py` 子进程，
+stdout 直接追加进 `data/capture/<会话>/run.log`（右侧面板读的就是它），内存注册表记 pid/step，
+`GET /api/cap/state` 多返回一个 `run: {step, finished, code}`，页面据此把按钮写成「正在跑…」并禁用。
+同时只允许一个会话在跑（抢 GPU 没意义），同一会话不许叠跑。
+
+### 五个真坑
+
+1. **`/api/cap/run` 别放在 `/api/cap/upload` 前面**：upload 之前没有 `body = self.body_json()`，
+   插早了就是 `UnboundLocalError: local variable 'body' referenced before assignment`（连接直接断，前端只看到超时）。
+2. **子进程中文输出会变乱码**：Windows 下子进程 stdout 走 GBK，写进 utf-8 的 `run.log` 就是「�Ự e2e」。
+   `Popen(env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1"))`。
+3. **rembg / mediapipe 在 `.venv-cv` 里**，主 `.venv` 没有：按脚本挑解释器（`CV_SCRIPTS`）。
+   rembg 还要 `U2NET_HOME=<repo>/.tools/u2net`，否则它会往 `C:\Users\<你>\.u2net` 建缓存目录，沙箱里直接 WinError 5。
+4. **COLMAP 4.2 与 nerfstudio 1.1.5 参数名不对付**：`--SiftExtraction.use_gpu` 会被拒。
+   `PATH` 最前面必须是 `tools/colmap-shim`（改名垫片），后面才是 `tools/colmap/bin`。
+5. **默认 vocab_tree 匹配要先下 100 万词词表**，缓存目录又是 `%LOCALAPPDATA%\nerfstudio`（沙箱不可写）。
+   改成按帧数选 `--matching-method`：≤80 帧用 exhaustive，多了用 sequential，都不需要词表。
+
+### 数字口径
+
+已完成的一步强制 `pct = 1.0`。第一版拿「掩膜数 / 帧数」「注册相机 / 帧数」当完成度，
+而 `ns-process-data` 会把自己的中间图也拷进 `images/`，于是出现「已生成 10%」「已生成 20%」这种自相矛盾的组合。
+
+场景的 `稠密点云` 认 `ns/sparse_pc.ply`：没有 OpenMVS 时，稀疏点云就是 splatfacto 的初始点。
+
+`fit` 之前有一道闸：读 `transforms.json` 的 `frames` 数，注册不到 12 帧直接拒绝
+（`person-build` 一跑就是几十分钟，素材不够的时候别让人白等）。
+
+验收（2026-12-07）：新建 `e2e` 传 4 张图 → 点「跑下一步」得「抽帧筛选 4 帧」→ `--step detect` 出 4/4 掩膜与 keypoints
+→ `--step sfm` 跑通 COLMAP（4 帧里注册上 2 帧，exhaustive 匹配按预期选了 16 张图里的 2 张）→ 再点「跑下一步」被
+「位姿只注册上 2 帧」拦住。场景 `360_bicycle` 现在 67%、4 / 6 步，「训练」一行给出「跑」按钮。
