@@ -2641,3 +2641,78 @@ UV 布局完全不动，只重写图集里**头部三角形覆盖的像素**：�
   --uv data/anny/person2/face-uv.npz --atlas data/anny/person2/face-atlas-mv.png --yaw 0 --size 512x640 --out .tmp/h.png
 ```
 
+
+
+## 39. A11：用手机绕头视频重建人头（2026-12-06）
+
+用户拍了一条绕头 360° 的手持视频（`VID_20261206_193421.mp4`，32 s、1049 帧、1080×1920 竖屏、
+hevc），人脸框高 472–494 px —— 旧数据集 `person2` 的脸只有 116 px，所以先只做头。
+
+### 39.1 两条脚本
+
+| 脚本 | 作用 |
+| --- | --- |
+| `scripts/head-frames.py` | 从视频抽帧 + 按 YuNet 人脸框生成头部椭圆 mask（`--every 6` 得 117 帧） |
+| `scripts/head-build.py` | COLMAP 稠密点云 → Poisson 网格 → 逐顶点烘焙颜色 → GLB |
+
+```bash
+# 1 抽帧（117 帧；--mask-inflate 1.72 控制椭圆比脸大多少）
+.venv/Scripts/python.exe scripts/head-frames.py --video <视频> --out data/ns/head1 --every 6
+
+# 2 COLMAP（tools/colmap/bin/colmap.exe）：feature_extractor / exhaustive_matcher / mapper
+#    -> image_undistorter --max_image_size 1200 -> patch_match_stereo -> stereo_fusion
+#    -> dense/fused.ply，再把 dense/sparse 转成 TXT
+
+# 3 重建 + 上色
+.venv/Scripts/python.exe scripts/head-build.py \
+  --dense data/ns/head1s/dense/fused.ply \
+  --model data/ns/head1s/dense/model-txt \
+  --images data/ns/head1s/dense/images \
+  --out data/anny/head1/head.glb
+```
+
+实测：39 帧子集（每 3 帧取 1）注册 26 张、fusion 22.9 万点、patch_match 每张约 7 s（总计约 8 分钟）；
+Poisson depth 9 + 6 万面 + Taubin 平滑 8 次后得到 3 万顶点的人头（含脖子和一点肩）。
+
+### 39.2 三个坐标/单位坑（按踩到的顺序）
+
+1. **必须先导出「去畸变后的模型」**：`feature_extractor` 用的是原始 1080×1920 + OPENCV 畸变参数，
+   而 `image_undistorter` 会把图重采样成 666×1200 + PINHOLE。拿原模型的内参去采样去畸变图，
+   投影坐标整体放大约 1.8 倍，贴图就变成随机马赛克（当时 40% 纹素覆盖不到）。
+   正确做法是 `colmap model_converter --input_path dense/sparse`。
+2. **烘焙全程用 COLMAP 原始坐标**：把顶点先翻成 Y 上再做投影，会和相机位姿错位，
+   26 个视角里只有 8 个「命中」。导出时才做 `(v - center) * [1,-1,-1]`。
+3. **cos 必须带符号**：`abs(dot(normal, view))` 会让背对相机的点也参与平均，
+   后脑的颜色被灌到正脸；改成 `dot(normal, view) > 0.2`。
+
+### 39.3 UV 贴图这条路没走通 → 改逐顶点颜色
+
+- **xatlas**：噪声扫描网格被切成上千个碎岛（默认 `maxCost=2`），贴图在 3D 上呈马赛克；
+  当前 `xatlas` 0.0.11 的 `parametrize` 不接受 `chart_options`，无法放宽。
+- **盒式投影 UV**（按面法线主轴分 6 个瓦片）：岛少了，但瓦片边界附近的三角形会被压扁、
+  加上逐角复制顶点后朝向不一致，渲染出来更糊。
+- **逐顶点颜色**（`--vertex-color`，现在默认）：3 万顶点约 1.5 mm 间距，头部特写完全够用，
+  没有接缝也没有碎岛。代价是没有毛孔级细节，且需要 GLB 带 `COLOR_0`。
+- 采样细节：3×3 均值压 MVS 噪声、权重 `cosang**3`、法线要朝相机；
+  **cv2 读进来是 BGR**，交给 trimesh 前必须 `[:, ::-1]`，否则皮肤发青。
+
+### 39.4 其它坑
+
+- `colmap model_converter` 输出目录不存在时静默 exit `-1073740791`（0xC0000409），先 `mkdir`。
+- PatchMatch 耗时 ∝ 图像数与分辨率：117 帧 @1600 px 每张 36 s（约 5 小时，放弃），
+  39 帧 @1200 px 每张 7 s。
+- `mediapipe` 1.3 没有 `mp.solutions`，改用 `cv2.FaceDetectorYN` + `data/models/yunet.onnx`。
+- Poisson 偶尔给出「法线朝内」的壳：用 `mean((v - centroid)·n) < 0` 投票翻一次三角形；
+  即便如此，扫描网格朝向仍不完全一致，导出时要 `doubleSided=True`。
+- `open3d 0.20` 的 `filter_smooth_taubin(number_of_iterations=8, lambda_f=..., mu=...)` 会报参数错，
+  只传 `filter_smooth_taubin(8)` 才行。
+- trimesh 的 `PBRMaterial(baseColorTexture=<路径字符串>)` **不会**把图打进 GLB（导出后 `images` 为空），
+  要传 `PIL.Image.open(...)`。
+
+### 39.5 效果与下一步
+
+正脸/45° 已能认出是本人（皮肤、头发、耳朵、T 恤颜色都对），但有：右下颌一团浮空碎块、
+脸颊有起伏噪点、后脑被后颈裁掉、没有绑骨。
+
+下一步：①按眼球/耳廓把重建头缩放对齐到 Anny 头部；②颈部刚性绑到 `head`/`neck` 骨；
+③替换身体上的人头并接回人物流水线（`person-build.py`）。
