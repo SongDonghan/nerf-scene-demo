@@ -2981,4 +2981,62 @@ person2 从 36 个文件 99 MB 降到 18 个文件 94 MB（体量都在 GLB 上�
 
 没做的：场景 `preview`（要接 `ns-export gaussian-splat` 再上页面里的 ply 查看器），
 人物的 `dense`/`clean` 要不要单独暴露（现在都在 `head-build.py` / `head-fit.py` 里）。
+## 46. 采集页收尾：场景预览接上，人物稠密/清理各成一步（A14）
+
+第 45 节结尾列了两条「没做的」，这一节都做掉了。
+
+### 46.1 场景预览：ns-export 走不通，改 nsplat
+
+`ns-export gaussian-splat` 在本机直接崩：`ModuleNotFoundError: No module named 'pymeshlab'`，
+崩点在 `nerfstudio/scripts/exporter.py:43` 的顶层 import，参数救不了。
+改用现成的 `scripts/nsplat.py`（`--load-config / --out / --data / --max-points / --step`），
+产物是 `<run>/preview/splat/step_%06d/{splat.bin,meta.json}`（fmt 3，32 字节/点），
+正好是 `/splat?run=<run>` 那个 WebGL2 查看器吃的格式。
+
+`cap-run.py` 的 `step_preview()`：已有 `preview/splat/step_*` 就跳过（训练期实时预览 worker 写过），
+否则从 `<run>/config.yml` 跑 nsplat。`cap_state` 按 mtime 倒序扫运行目录，第一个带 `preview/splat/step_*` 的
+目录名就是 `view`，返回给页面；运行页第 06 行「已生成」时给「打开」按钮，新标签打开 `/splat?run=<会话>`。
+
+### 46.2 人物稠密重建 / 网格清理
+
+两步本来就在 `person-build.py` 里，单独拎出来即可：
+
+| 步骤 | 脚本参数 | 产物 |
+| --- | --- | --- |
+| 稠密重建 | `head-build.py --dense <fused.ply 或 sparse_pc.ply> --model --images --out data/anny/<会话>/head.glb` | `head.glb` + `head.json` + `head.colors.npy` |
+| 网格清理 | `head-fit.py --head head.glb --model --images --rig <rig> --out scan-head.glb --preview --report --inner 1` | `scan-head.glb` |
+
+相机目录优先 `ns/dense/model-txt` + `ns/dense/images`（去畸变口径），退回 `ns/colmap/model-txt` + `ns/images`；
+rig 优先本会话 `data/anny/<会话>/rig.npz`，否则 `data/anny/person2/rig.npz` 兜底。
+
+### 46.3 为什么要单独一张 EXTRA 表
+
+`PERSON_STEPS` 是 `auto` 逐条推进的队列。把 `dense`/`clean` 塞进去，只跑到 `sfm` 的会话点一次
+「跑下一步」就会顺手点起 Poisson 与 Blender（几十分钟）。所以：
+
+```python
+EXTRA = {
+    ("person", "dense"): ("稠密重建", step_head_dense),
+    ("person", "clean"): ("网格清理", step_head_clean),
+}
+```
+
+只有显式 `--step dense|clean` 才进 `EXTRA`，`main()` 在 `UNSUPPORTED` 之前先查它。
+`UNSUPPORTED` 只剩 `("person", "paint")` —— 上色是 `fit` 的中间产物，硬拆只会得到没头没脸的贴图。
+
+### 46.4 坑
+
+1. `ns-export` 顶层 import 决定它连 `--help` 都起不来，别试参数。
+2. 项目里没有 `splat.py`，叫 `nsplat.py`（`splat.` 开头的是前端 `splat.js` / `splat-view.js`）。
+3. 预览判定必须看 `preview/splat/step_*` 而不是 `preview/` 目录存在，否则误报「已生成」（第 45 节那版就是）。
+4. 编辑文档/代码用 `tools.edit(file_path, old_string, new_string)`；`ops_edit_file` 要 `expectedRevision` + `edits[]`，
+   参数给错会静默不写。
+
+### 46.5 验收（2026-12-07）
+
+- `/splat?run=20261206-194849_splatfacto`：checkpoint 6500、200,000 个高斯，火车场景可拖动缩放。
+- 场景会话运行页第 06 行「预览 已生成 100% + 打开」（`.tmp/gui-bug/cap-run-preview.png`）。
+- 人物会话运行页第 05 行「稠密重建 可运行 + 跑」、第 06 行「网格清理 Taubin 平滑 + 删扇形」（`.tmp/gui-bug/cap-person-steps.png`）。
+- 文档：新增 `docs/GUI.md` §28。
+
 
