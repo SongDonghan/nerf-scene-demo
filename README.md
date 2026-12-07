@@ -163,7 +163,11 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 4. **脸已换成扫描头，但头是薄壳**：手机没拍后脑下半截，45°/侧视能看穿；头发是扫描糊块、没有发丝，也没有表情骨。详见 [docs/ROADMAP.md](docs/ROADMAP.md) §3.5。
 5. **剪影 IoU 0.8110（干净帧）**：剩余缺口是衣服形状，不是厚度（厚度场只加 0.0014）。再往上要上逐帧姿态或 MExECON。
 6. **人在场景里（合成）还没开工**：尺度、落地、共享深度、接触阴影的方案已写在 [docs/ROADMAP.md](docs/ROADMAP.md) §4。
+7. **深度先验只有调研、没有接线**：Depth Pro 2 的接入方案与 E8 实验写在 [docs/ROADMAP.md](docs/ROADMAP.md) §2.6；先量产 abs_rel，达 0.15 以内才换融合点云初始化。
 
 ## 许可
 
 本项目基于 [MIT License](LICENSE) 开源。第三方模型与二进制（Brush、COLMAP、Anny、TripoSR 等）各自遵循其原始许可。
+
+其中 **Depth Pro 2 的模型权重**采用 Apple Machine Learning Research Model License，**仅限非商业科研用途**；
+本项目为纯科研项目，不使用它做产品化路径。详见 [docs/ROADMAP.md](docs/ROADMAP.md) §2.6。

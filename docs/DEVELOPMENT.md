@@ -3039,4 +3039,47 @@ EXTRA = {
 - 人物会话运行页第 05 行「稠密重建 可运行 + 跑」、第 06 行「网格清理 Taubin 平滑 + 删扇形」（`.tmp/gui-bug/cap-person-steps.png`）。
 - 文档：新增 `docs/GUI.md` §28。
 
+---
+
+## 47 调研：Depth Pro 2 单目米制深度先验（2026-12-07）
+
+### 47.1 结论先行
+
+- 它是**深度预测器**，不是重建器，因此和 Brush / splatfacto 不是竞争关系；它补的是「稠密几何从哪来」。
+- 速度上不加速训练：稠密点云那一步从「装 OpenMVS 跑很久」变成「200 帧 1–3 分钟」。
+- 精度上可能量级改善：本机 splatfacto 深度 abs_rel **0.5005**，单目 metric 模型室内基准通常 0.05–0.15。
+- 人物线**不做**：脸的问题是拓扑/纹理不是深度（详见 ROADMAP §2.6）。
+- 许可已定：纯科研项目，Apple ML Research Model License（仅非商业科研）可接受，文档标注即可。
+
+### 47.2 仓库事实（读 README / 模型卡 / LICENSE / pyproject 得到）
+
+- 仓库：`apple-aiml-research/ml-depth-pro-2`，技术报告 arXiv 2611.26603。
+- 输出：每像素**米制**深度（相机系 z 分量，非直线距离）+ `focallength_px`；单图 / 整段视频 / 实时相机；
+  视频一次性处理所有帧、共用一个焦距；全分辨率、边缘锐利、帧间稳定。
+- 模型档：S 24M/97MB、B 97M/386MB、L 334M/1.3GB、H+ 872M/3.5GB；另有 `apple/DepthPro2-focal`
+  （23.5M/94MB）焦距估计器，随各档一起加载。
+- CLI：`uv run depth-pro-2 predict -i <img|video|folder> -o out/ [--save-npz --save-png16 -m depthpro2-s]`。
+- 依赖：Python ≥3.11（`.python-version` 是 3.12）、torch ≥2.7、timm ≥1.0.27,<1.1、av ≥14.1、pillow-heif。
+- 平台：README 明说 "On Linux or an Apple silicon Mac" → **Windows 未官方支持**，要自己试。
+- 许可：代码 Apple 宽松许可；`LICENSE_MODEL` 是 Apple Machine Learning Research Model License，
+  **仅限非商业科研**，明确排除「产品开发 / 商业产品与服务中使用」。
+
+### 47.3 本机代码事实（决定接入成本）
+
+- `venv/Lib/site-packages/nerfstudio/models/splatfacto.py` 只有 `output_depth_during_training`（评测时输出深度），
+  **没有 depth loss**；`depth_loss_mult` 只出现在 `models/depth_nerfacto.py`。
+- `scripts/process_data.py` 的 `use_depth` 只服务 Polycam keyframes，不是通用深度先验入口。
+- 所以「加深度监督」= 自己写一项光栅化深度损失（约 1–2 天）；「融合点云换初始化」= 0 行训练代码。
+
+### 47.4 三个坑
+
+1. 逐帧 2.5D 多视角不一致，直接叠加会出双层表面 —— 必须中值/置信度融合后再优化。
+2. 单目深度不能替代位姿，只给焦距；少图/无位姿仍得靠 SfM 或位姿模型。
+3. 8 GB 显存：H+ 不要想，S/B 是可用档；分辨率越高显存与耗时越顶。
+
+### 47.5 下一步（E8）
+
+ROADMAP §2.6 的 E8：独立 `.venv-dp2` → S/B 推理 → 用 COLMAP 稀疏点最小二乘对齐尺度 →
+报 abs_rel / delta1 → **abs_rel < 0.15 才接「融合点云初始化」**。这一轮不做代码接线。
+
 
