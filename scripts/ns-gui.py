@@ -306,6 +306,7 @@ def dp2_state() -> dict:
                 "base_early": ab.get("base_early_min_1k"),
                 "points": (ab.get("seed") or {}).get("points"),
                 "scale": (ab.get("seed") or {}).get("scale"),
+                "control": ab.get("control"),
                 "plot": ab.get("plot"),
             }
         except Exception:

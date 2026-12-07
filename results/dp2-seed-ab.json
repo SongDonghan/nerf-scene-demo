@@ -66,5 +66,16 @@
  "seed_run": "2026-12-07_221224",
  "base_events": "outputs\\ns\\ab-base\\splatfacto\\2026-12-07_220833\\events.out.tfevents.1796652518.LAPTOP-1UAAGHMT.38268.0",
  "seed_events": "outputs\\ns\\ab-seed\\splatfacto\\2026-12-07_221224\\events.out.tfevents.1796652749.LAPTOP-1UAAGHMT.4556.0",
+ "control": {
+  "label": "COLMAP 353 点抖动放大到 76k（无 DP2 几何）",
+  "points": 76487,
+  "final_train_psnr": 27.325,
+  "match_step": 5070,
+  "speedup": 1.58,
+  "early_min_1k": 5.777,
+  "run": "2026-12-07_223440",
+  "events": "outputs\\ns\\ab-jit\\splatfacto\\2026-12-07_223440\\events.out.tfevents.1796654085.LAPTOP-1UAAGHMT.2848.0",
+  "note": "同样 76k 点、但几何来自 353 个 COLMAP 点加 5cm 抖动：第 5070 步达到基线（1.58×），说明提速主要来自点数，DP2 几何本身只多贡献 1.22×"
+ },
  "plot": ".tmp\\ab\\ab-curve.png"
 }

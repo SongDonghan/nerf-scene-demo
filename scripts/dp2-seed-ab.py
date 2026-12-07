@@ -147,6 +147,8 @@ def main() -> None:
     ap.add_argument("--base-exp", default="outputs/ns/ab-base")
     ap.add_argument("--seed-exp", default="outputs/ns/ab-seed")
     ap.add_argument("--seed-report", default=".tmp/ab/seed_view0.json", help="dp2-seed.py 的种子报告")
+    ap.add_argument("--control-exp", default="outputs/ns/ab-jit",
+                    help="对照：351 个 COLMAP 点抖动放大到同样点数，不含 DP2 几何")
     ap.add_argument("--out", default="results/dp2-seed-ab.json")
     args = ap.parse_args()
 
@@ -161,6 +163,25 @@ def main() -> None:
     s["seed_run"] = seed["run"]
     s["base_events"] = base["events"]
     s["seed_events"] = seed["events"]
+    ctrl_exp = ROOT / args.control_exp
+    if (ctrl_exp / "splatfacto").exists():
+        ctrl = curve(ctrl_exp)
+        c = summarize(base, ctrl)
+        s["control"] = {
+            "label": "COLMAP 353 点抖动放大到 76k（无 DP2 几何）",
+            "points": 76487,
+            "final_train_psnr": c["seed_final_train_psnr"],
+            "match_step": c["seed_match_step"],
+            "speedup": c["speedup"],
+            "early_min_1k": c["seed_early_min_1k"],
+            "run": ctrl["run"],
+            "events": ctrl["events"],
+            "note": (
+                f"同样 76k 点、但几何来自 353 个 COLMAP 点加 5cm 抖动：第 {c['seed_match_step']} 步"
+                f"达到基线（{c['speedup']:.2f}×），说明提速主要来自点数，DP2 几何本身只多贡献 "
+                f"{s['speedup'] / c['speedup']:.2f}×"
+            ),
+        }
     p = plot(base, seed, PLOT)
     s["plot"] = p
     out = ROOT / args.out

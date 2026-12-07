@@ -879,6 +879,9 @@
         figs.appendChild(evalFig("追上基线步数", ab.match_step == null ? "未追上" : String(ab.match_step)));
         figs.appendChild(evalFig("提速", ab.speedup ? num(ab.speedup, 2) + "×" : "—"));
         figs.appendChild(evalFig("结束时 PSNR", num(ab.seed_final, 2) + " vs " + num(ab.base_final, 2)));
+        if (ab.control) {
+          figs.appendChild(evalFig("对照组提速", num(ab.control.speedup, 2) + "×"));
+        }
         rows([
           ["种子点云", (ab.points || 0) + " 点 · 单视角 DP2 反投影", num(ab.scale, 2) + "× 尺度",
             "第 " + (ab.match_step == null ? "—" : ab.match_step) + " 步追上基线"],
@@ -886,6 +889,13 @@
             "最终 " + num(ab.base_final, 2) + " dB（基线）"],
           ["开局", "前 1k 步最低 PSNR", "种子 " + num(ab.seed_early, 1), "基线 " + num(ab.base_early, 1)]
         ]);
+        if (ab.control) {
+          rows([
+            ["对照组", "353 点抖动放大到 76k · 无 DP2 几何",
+              "第 " + ab.control.match_step + " 步追上（" + num(ab.control.speedup, 2) + "×）",
+              "最终 " + num(ab.control.final_train_psnr, 2) + " dB"]
+          ]);
+        }
         $("evalNote").textContent = (ab.note || "") + "　｜　" + $("evalNote").textContent;
       }
       return;
