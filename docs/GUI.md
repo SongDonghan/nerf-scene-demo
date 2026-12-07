@@ -774,3 +774,82 @@ stdout 直接追加进 `data/capture/<会话>/run.log`（右侧面板读的就�
 验收（2026-12-07）：新建 `e2e` 传 4 张图 → 点「跑下一步」得「抽帧筛选 4 帧」→ `--step detect` 出 4/4 掩膜与 keypoints
 → `--step sfm` 跑通 COLMAP（4 帧里注册上 2 帧，exhaustive 匹配按预期选了 16 张图里的 2 张）→ 再点「跑下一步」被
 「位姿只注册上 2 帧」拦住。场景 `360_bicycle` 现在 67%、4 / 6 步，「训练」一行给出「跑」按钮。
+## 28. 采集页收尾：场景预览接上，人物稠密/清理各成一步
+
+第 27 节里还有四个步骤挂着「并入下一步」：人物 `dense` / `clean` / `paint`、场景 `preview`。
+其中三个是真有脚本可跑的，只是当初没接；场景 `preview` 更是整条场景链的终点——训练完不能转着看，
+等于白训。这一节把它们补上，只剩人物 `paint` 还挂在「并入下一步」（它其实是 `fit` 里的一环）。
+
+### 场景预览：绕开 ns-export
+
+第一反应是 `ns-export gaussian-splat`，但它在本机直接崩：
+
+```
+ModuleNotFoundError: No module named 'pymeshlab'
+```
+
+崩在 `nerfstudio/scripts/exporter.py:43` 的顶层 import——没装 pymeshlab 就整个 CLI 起不来，
+换参数也救不了。所以改走项目里已有的 `scripts/nsplat.py`：读 nerfstudio 的 `config.yml`，
+按检查点把高斯导成网页查看器吃的 `splat/step_%06d/{splat.bin,meta.json}`（fmt 3，32 字节/点）。
+
+```bash
+python scripts/nsplat.py --load-config <run>/config.yml --out <run>/preview --data ns
+python scripts/nsplat.py --load-config ... --out ... --step 0      # 0 = 用检查点里记的步数
+```
+
+页面这侧不用新写查看器：`/splat?run=<run>` 就是 Brush 与 splatfacto 共用的那个 WebGL2 高斯页
+（`splat.html` + `splat-view.js`），它自己会调 `/api/splat_steps` 列出 `step_*` 再加载。
+
+**导出位置和判定**：`step_preview()` 先看 `<run>/preview/splat/step_*`，已经有就直接打印
+「已经有 N 片高斯预览」跳过（实时预览 worker 在训练期就写过一部分，别重复导）；
+没有才从 `config.yml` 跑 nsplat。`cap_state` 的场景分支按 mtime 倒序扫 `outputs/_runs` 与
+`outputs/ns`，第一个带 `preview/splat/step_*` 的目录名就是 `view`，随状态一起返回给页面。
+
+**页面**：第 06 行状态「已生成」时不再给「跑」，给一个 `打开`（`class="btn capStepRun"`，
+新标签打开 `/splat?run=<会话>`）。判断条件写死成 `key === "preview" && st === "done" && state.view`，
+没导出过就还是老实显示「跑」。
+
+### 人物稠密重建 / 网格清理：暴露成独立一步
+
+这两步本来就在 `person-build.py` 里，只是被整条链盖住了；单独拎出来只需要给对参数：
+
+| 步骤 | 跑什么 | 产物 | 页面判据 |
+| --- | --- | --- | --- |
+| 稠密重建 | `head-build.py --dense <fused.ply 或 sparse_pc.ply> --model --images --out data/anny/<会话>/head.glb` | `head.glb` + `head.json` + `head.colors.npy` | `dense/fused.ply`、`head.glb`、`scan-head.glb` 任一存在 |
+| 网格清理 | `head-fit.py --head head.glb --model --images --rig <rig> --out scan-head.glb --preview --report --inner 1` | `scan-head.glb`（贴图 GLB 正是拿它当 extra head 用） | `scan-head.glb`、`head-anat.glb` 任一存在 |
+
+相机目录有个先后：优先 `ns/dense/model-txt` + `ns/dense/images`（去畸变后的稠密口径），
+退回 `ns/colmap/model-txt` + `ns/images`。rig 优先本会话的 `data/anny/<会话>/rig.npz`，
+没有就用 `data/anny/person2/rig.npz` 兜底（head1 这种只有头的会话就是这样）。
+
+### 为什么不放进 PERSON_STEPS
+
+`PERSON_STEPS` 是 `auto` 模式逐条推进的队列。把 `dense`/`clean` 塞进去，一个只跑到
+`sfm` 的会话点「跑下一步」就会顺手把 Poisson 和 Blender 也点起来，几十分钟起步；
+它们更适合手动挑。所以单独建一个 `EXTRA` 表：
+
+```python
+EXTRA = {
+    ("person", "dense"): ("稠密重建", step_head_dense),
+    ("person", "clean"): ("网格清理", step_head_clean),
+}
+```
+
+只有显式 `--step dense` / `--step clean` 才走它，`main()` 在 `UNSUPPORTED` 报错之前先查这张表。
+`UNSUPPORTED` 现在只剩一条 `("person", "paint")`——上色确实是 `fit` 的中间产物，硬拆只会得到
+一张没头没脸的贴图。
+
+### 三个坑
+
+1. **`ns-export` 是死路**：顶层 import 决定它连 `--help` 都出不来，别在参数上浪费时间。
+2. **`splat.py` 不存在**：项目里叫 `nsplat.py`，参数是 `--load-config / --out / --data / --max-points / --step`。
+   （`splat.` 开头的老脚本只有 `scripts/gui/splat.js` 与 `splat-view.js`。）
+3. **预览目录要在页面刷新前就有**：`cap_state` 只认 `preview/splat/step_*`，只建了 `preview/` 目录
+   不认（第 27 节那版就是只看目录存在，会误报「已生成」）。
+
+### 验收（2026-12-07）
+
+- `/splat?run=20261206-194849_splatfacto`：checkpoint 6500、200,000 个高斯，火车场景能拖能滚（`.tmp/gui-bug/splat-run.png`）。
+- 场景会话运行页：第 06 行「预览 已生成 100% + 打开」（`.tmp/gui-bug/cap-run-preview.png`）。
+- 人物会话运行页：第 05 行「稠密重建 可运行 + 跑」，技术名改成「Poisson 表面重建」；第 06 行「网格清理 Taubin 平滑 + 删扇形」（`.tmp/gui-bug/cap-person-steps.png`）。
+

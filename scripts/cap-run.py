@@ -153,6 +153,103 @@ def step_train(name: str) -> None:
          "--experiment-name", name])
 
 
+def _scene_exp_roots(name: str) -> list:
+    """nerfstudio 的实验目录：outputs/ns/<exp>（实验名里带会话名）。"""
+    out = []
+    for base in (ROOT / "outputs" / "ns", ROOT / "outputs" / "_runs"):
+        if not base.is_dir():
+            continue
+        for d in base.iterdir():
+            if d.is_dir() and name in d.name:
+                out.append(d)
+    return sorted(out)
+
+
+def _scene_config(name: str) -> Path | None:
+    """这个会话最新的 config.yml。训练目录形如 outputs/ns/<exp>/<model>/<ts>/。"""
+    from pathlib import Path as _P
+    found = []
+    for d in _scene_exp_roots(name):
+        found.extend(d.glob("**/config.yml"))
+    if not found:
+        return None
+    return max(found, key=lambda p: p.stat().st_mtime)
+
+
+def step_preview(name: str) -> None:
+    """场景：把检查点导成网页高斯（nsplat.py），/splat 页里直接转着看。
+
+    训练时的实时预览 worker 已经在 <run>/preview/splat/step_* 写过分片，
+    有就不重复导；没有才从 config.yml 重新导一份最新的。
+    """
+    _, ns, _ = dirs(name)
+    runs_dir = ROOT / "outputs" / "_runs"
+    run_dirs = [d for d in runs_dir.iterdir() if d.is_dir() and name in d.name] if runs_dir.is_dir() else []
+    run_dirs.sort(key=lambda p: p.stat().st_mtime)
+    have = []
+    for d in run_dirs:
+        have.extend((d / "preview" / "splat").glob("step_*"))
+    if have:
+        say(f"已经有 {len(have)} 片高斯预览，跳过")
+        return
+    cfg = _scene_config(name)
+    if cfg is None:
+        raise SystemExit("找不到训练产出的 config.yml：这个会话还没跑完「训练」")
+    if not run_dirs:
+        raise SystemExit("outputs/_runs 下没有这个会话的训练目录")
+    run_dir = run_dirs[-1]
+    say(f"从 {cfg.relative_to(ROOT)} 导一份可交互高斯到 {run_dir.relative_to(ROOT)}/preview")
+    run([PY, py("nsplat.py"), "--load-config", str(cfg), "--out", str(run_dir / "preview"),
+         "--data", str(ns)])
+
+
+def _person_cameras(name: str) -> tuple:
+    """人物的相机模型与图片目录：优先去畸变后的稠密模型，其次原始稀疏模型。"""
+    _, ns, _ = dirs(name)
+    for model, images in ((ns / "dense" / "model-txt", ns / "dense" / "images"),
+                          (ns / "colmap" / "model-txt", ns / "images")):
+        if model.is_dir() and any(model.glob("*.txt")) and images.is_dir():
+            return model, images
+    return None, None
+
+
+def step_head_dense(name: str) -> None:
+    """人物稠密重建：点云 → 泊松封闭网格（head-build.py），产物 data/anny/<会话>/head.glb。"""
+    _, ns, anny = dirs(name)
+    pcd = ns / "dense" / "fused.ply"
+    if not pcd.is_file():
+        pcd = ns / "sparse_pc.ply"          # 没跑 COLMAP 稠密时用稀疏点云，也能出壳
+    if not pcd.is_file():
+        raise SystemExit(f"没有点云：先跑「稀疏重建」出 {ns.relative_to(ROOT)}/sparse_pc.ply，"
+                         "或用 COLMAP 稠密重建出 dense/fused.ply")
+    model, images = _person_cameras(name)
+    if model is None:
+        raise SystemExit(f"{ns.relative_to(ROOT)} 下没有 COLMAP 模型（model-txt）或图片目录，没法投影上色")
+    anny.mkdir(parents=True, exist_ok=True)
+    say(f"点云 {pcd.relative_to(ROOT)} · 相机 {model.relative_to(ROOT)}")
+    run([PY, py("head-build.py"), "--dense", str(pcd), "--model", str(model),
+         "--images", str(images), "--out", str(anny / "head.glb")])
+
+
+def step_head_clean(name: str) -> None:
+    """网格清理：删平面扇形、封小洞、Anny 内衬 + 五官对齐（head-fit.py）→ scan-head.glb。"""
+    _, ns, anny = dirs(name)
+    head = anny / "head.glb"
+    if not head.is_file():
+        raise SystemExit("还没有 head.glb，先跑「稠密重建」")
+    model, images = _person_cameras(name)
+    if model is None:
+        raise SystemExit("没有 COLMAP 模型，三角化不出五官，没法对齐")
+    has_rig = (anny / "rig.npz").is_file()
+    rig = anny / "rig.npz" if has_rig else ROOT / "data" / "anny" / "person2" / "rig.npz"
+    if not rig.is_file():
+        raise SystemExit("没有 Anny 骨架 rig.npz，先跑「对齐绑骨」")
+    run([PY, py("head-fit.py"), "--head", str(head), "--model", str(model),
+         "--images", str(images), "--rig", str(rig), "--out", str(anny / "scan-head.glb"),
+         "--preview", str(anny / "preview-fit.glb"), "--report", str(anny / "head-fit.json"),
+         "--inner", "1" if has_rig else "0"])
+
+
 def step_paint(name: str) -> None:
     """头部贴图：单帧图集 + 多视角烘焙。"""
     _, ns, anny = dirs(name)
@@ -207,16 +304,23 @@ SCENE_STEPS = [
     ("dense", "稠密点云", lambda n: (dirs(n)[1] / "sparse_pc.ply").is_file(), step_cloud),
     ("train", "训练", lambda n: any((ROOT / "outputs" / "_runs").glob(f"*{n}*/point_cloud"))
      if (ROOT / "outputs" / "_runs").is_dir() else False, step_train),
+    ("preview", "预览", lambda n: any(((d / "preview" / "splat").glob("step_*"))
+     for d in (ROOT / "outputs" / "_runs").iterdir() if d.is_dir() and n in d.name)
+     if (ROOT / "outputs" / "_runs").is_dir() else False, step_preview),
 ]
 
 TABLE = {"person": PERSON_STEPS, "scene": SCENE_STEPS}
 
+# 只在页面上单独点「跑」时执行的步骤：人物的稠密重建/清理与 person-build 有重叠，
+# 放进 auto 序列会让没跑过 COLMAP 稠密重建的会话卡住，所以只接显式 --step。
+EXTRA = {
+    ("person", "dense"): ("稠密重建", step_head_dense),
+    ("person", "clean"): ("网格清理", step_head_clean),
+}
+
 # 没有对应脚本的步骤：明说没接，别让按钮点了没反应
 UNSUPPORTED = {
     ("person", "paint"): "上色并进 person-build 的头部贴图步骤（--step paint 单独调也行，但要先有 rig.npz）",
-    ("person", "dense"): "人物这一路没有稠密重建：head-build.py 自己的 Poisson 出封闭网格，采集页不重复接",
-    ("person", "clean"): "网格清理在 head-build.py / head-fit.py 里做（球裁 + Taubin + 删扇形），没有独立一步",
-    ("scene", "preview"): "预览要 ns-export 导 ply，还没接到页面上；训练完的 ply 在 outputs/_runs/<会话>/ 里",
 }
 
 
@@ -244,6 +348,13 @@ def main() -> int:
     if args.step != "auto":
         picked = [s for s in steps if s[0] == args.step]
         if not picked:
+            # dense/clean 这些人物的补充步骤只走显式入口，不进 auto 序列
+            extra = EXTRA.get((kind, args.step))
+            if extra:
+                say(f"[开始] {extra[0]}")
+                extra[1](name)
+                say("完成：" + extra[0])
+                return 0
             hint = UNSUPPORTED.get((kind, args.step))
             if hint:
                 raise SystemExit("这一步没接：" + hint)

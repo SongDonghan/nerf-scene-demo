@@ -1215,8 +1215,13 @@ def cap_state(name: str = "") -> dict:
         done_train = any((d / "point_cloud").is_dir() and any((d / "point_cloud").iterdir())
                          for d in runs) or _cap_has(ns, "point_cloud")
         mark("train", done_train, done_dense, (1.0 if done_train else (train_p or 0.0)), train_detail)
-        done_preview = bool(runs) and any(_cap_has(d, "preview") for d in runs)
-        mark("preview", done_preview, done_train)
+        # 预览认「真的有可分片加载的高斯」（preview/splat/step_*），光有 preview 目录不算
+        view = ""
+        for d in sorted(runs, key=lambda p: p.stat().st_mtime):
+            if any((d / "preview" / "splat").glob("step_*")):
+                view = d.name
+        done_preview = bool(view)
+        mark("preview", done_preview, done_train, None, view)
     else:
         done_detect = any_of(p_masks)
         detect_pct = None
@@ -1224,21 +1229,26 @@ def cap_state(name: str = "") -> dict:
             detect_pct = min(1.0, n_masks / n_frames) if (n_masks and n_frames) else 1.0
         mark("detect", done_detect, done_frames or has_raw, detect_pct,
              (f"{n_masks}/{n_frames} 帧" if (n_masks and n_frames) else ""))
-        done_dense = any_of(p_fused) or any_of(p_dense)
+        # 稠密重建=head-build.py 出的封闭网格（head.glb）；网格清理=head-fit.py 对齐后
+        # 的 scan-head.glb。两步都能在运行页单独点「跑」，产物也认 person-build 顺手做的
+        done_dense = (any_of(p_fused) or any_of((anny / "head.glb", root / "head.glb"))
+                      or any_of((anny / "scan-head.glb",)))
         mark("dense", done_dense, done_sfm)
-        done_clean = any_of(p_clean)
+        done_clean = any_of(p_clean) or any_of((anny / "head-anat.glb",))
         mark("clean", done_clean, done_dense)
         # 上色有两条路：烘焙出顶点色，或者贴图图集/贴图版 GLB
         # 上色与绑骨都在 person-build 一步里，所以只要位姿齐了就能跑；
-        # dense/clean 这两步人物没有独立脚本（页面上标了说明，不给按钮）
         done_paint = any_of(p_paint) or bool(p_texglb)
         mark("paint", done_paint, done_sfm)
         done_fit = any_of(p_fit)
         mark("fit", done_fit, done_sfm)
 
     overall = sum(v["pct"] for v in stages.values()) / max(1, len(stages))
-    return {"name": name, "kind": kind, "files": files, "stages": stages,
-            "pct": round(overall, 4), "run": cap_run_proc(name)}
+    out = {"name": name, "kind": kind, "files": files, "stages": stages,
+           "pct": round(overall, 4), "run": cap_run_proc(name)}
+    if kind == "scene":
+        out["view"] = view
+    return out
 
 
 def cap_log(name: str = "") -> dict:

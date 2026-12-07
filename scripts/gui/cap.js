@@ -11,8 +11,8 @@
         { key: "frames", name: "抽帧筛选", tech: "ffmpeg + 拉普拉斯方差", what: "视频按固定间隔抽帧，糊帧按清晰度剔掉" },
         { key: "detect", name: "人脸检测", tech: "YuNet",              what: "找出每帧的人脸框与五点，用于后面的对齐尺度" },
         { key: "sfm",    name: "稀疏重建", tech: "COLMAP 增量式 SfM",   what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
-        { key: "dense",  name: "稠密重建", tech: "OpenMVS + Poisson",   what: "多视角深度图融合，泊松表面重建出封闭网格", skip: "人物的封闭网格由 head-build.py 自己出，采集页不重复接这一步" },
-        { key: "clean",  name: "网格清理", tech: "Taubin 平滑 + 连通块过滤", what: "去掉扫描噪点与浮空碎块，只留最大连通块", skip: "球裁、Taubin、删扇形都在 head-build.py / head-fit.py 里，没有独立一步" },
+        { key: "dense",  name: "稠密重建", tech: "Poisson 表面重建",     what: "点云泊松重建出封闭网格，球裁掉薄翅与浮空碎块" },
+        { key: "clean",  name: "网格清理", tech: "Taubin 平滑 + 删扇形",  what: "删掉糊住后脑的平面扇形，只封小洞，再贴一层 Anny 内衬" },
         { key: "paint",  name: "上色",     tech: "多视角投影 + 顶点色",   what: "按相机可见性与余弦权重，把照片颜色烘到顶点上", skip: "上色在 person-build 的脸部贴图里跟下一步一起跑，没有单独入口" },
         { key: "fit",    name: "对齐绑骨", tech: "Umeyama + ICP / Anny", what: "五官对齐到 Anny 骨架，刚性绑到 head 骨，导出 GLB" }
       ]
@@ -26,7 +26,7 @@
         { key: "sfm",     name: "相机位姿", tech: "COLMAP 增量式 SfM",     what: "SIFT 匹配 + 光束法平差，解出每张照片的相机位姿" },
         { key: "dense",   name: "稠密点云", tech: "OpenMVS / 深度图融合",  what: "多视角深度图融合出稠密点云，作为训练初始点" },
         { key: "train",   name: "训练",     tech: "3D Gaussian Splatting", what: "用点云与位姿训练高斯场，迭代中做致密化与剪枝" },
-        { key: "preview", name: "预览",     tech: "Gsplat 实时渲染",       what: "导出 ply，页面里直接转着看，检查有没有漏拍", skip: "还没做 ns-export 导 ply 的按钮，训练完的 ply 在 outputs/_runs/<会话>/ 里" }
+        { key: "preview", name: "预览",     tech: "Gsplat 实时渲染",       what: "把检查点导成网页高斯，页面里直接转着看，检查有没有漏拍" }
       ]
     }
   };
@@ -270,6 +270,15 @@
         // 这一步没有独立脚本：说清谁来干，别摆一个点了没反应的「跑」
         what.title = s.skip;
         if (st !== "done") mark.textContent = "并入下一步";
+      } else if (s.key === "preview" && st === "done" && state && state.view) {
+        // 场景预览：直接跳到 /splat 查看器转着看这一轮训练的结果
+        var look = document.createElement("a");
+        look.className = "btn capStepRun";
+        look.textContent = "打开";
+        look.href = "/splat?run=" + encodeURIComponent(state.view);
+        look.target = "_blank";
+        look.rel = "noopener";
+        li.appendChild(look);
       } else if (st === "ready" && !isRunning()) {
         var go = document.createElement("button");
         go.type = "button";
