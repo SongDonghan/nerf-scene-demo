@@ -149,6 +149,7 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 原理、本机实测配置、Windows 安装实录、数据规范、命令手册、**14 条 Windows 坑** |
 | [docs/GUI.md](docs/GUI.md) | 工作台 UI 规范：令牌、布局、交互层、控件与文案规则、自检清单 |
+| [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | **自研与开源的边界**：每个模块谁写的、第三方组件与许可、数据来源、贡献该怎么表述 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | **唯一的路线图**：场景线与人物线现状、S6 合成方案、M1–M5 判据、下一步顺序与「别再走」清单 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 技术选型与排除理由、统一评测协议、实验 E1–E7 |
 | [docs/INNOVATION.md](docs/INNOVATION.md) | 两个创新点的定义、协议、判据与实测回填 |
