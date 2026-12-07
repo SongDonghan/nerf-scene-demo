@@ -873,6 +873,21 @@
       $("evalNote").hidden = false;
       $("evalNote").textContent = (ms[0].note || "").replace(/；?对照 splatfacto[\s\S]*$/, "") +
         "（对照 splatfacto " + num(dp.reference, 4) + "）";
+      /* 单视角种子 A/B：换一种用法——不拿它量多视角一致性，而是让它当初始点云 */
+      var ab = dp.seed_ab;
+      if (ab) {
+        figs.appendChild(evalFig("追上基线步数", ab.match_step == null ? "未追上" : String(ab.match_step)));
+        figs.appendChild(evalFig("提速", ab.speedup ? num(ab.speedup, 2) + "×" : "—"));
+        figs.appendChild(evalFig("结束时 PSNR", num(ab.seed_final, 2) + " vs " + num(ab.base_final, 2)));
+        rows([
+          ["种子点云", (ab.points || 0) + " 点 · 单视角 DP2 反投影", num(ab.scale, 2) + "× 尺度",
+            "第 " + (ab.match_step == null ? "—" : ab.match_step) + " 步追上基线"],
+          ["基线点云", "353 点 · COLMAP sparse_pc", "同一份数据/位姿",
+            "最终 " + num(ab.base_final, 2) + " dB（基线）"],
+          ["开局", "前 1k 步最低 PSNR", "种子 " + num(ab.seed_early, 1), "基线 " + num(ab.base_early, 1)]
+        ]);
+        $("evalNote").textContent = (ab.note || "") + "　｜　" + $("evalNote").textContent;
+      }
       return;
     }
     if (!d) {

@@ -3129,5 +3129,79 @@ per-frame 只是诊断上界。结果写 `results/dp2-<model>.json`，字段有 
 3. 工作台在 `/ws`，`/#eval` 只会落到开始页；评测页签要先点 banner 的「评测」再点内部页签。
 4. 控制台中文在 bash 里是 GBK 乱码，别拿它判断成败，读 JSON。
 
+## 49. E9：单视角 DP2 种子当初始点云（A/B，2026-12-07）
+
+### 49.1 为什么换口径
+
+E8（§48）用 120 个环绕视角量 Depth Pro 2 的多视角一致性，判据不通过。但 DP2 是**单视角**模型，
+环绕一致性本来就不是它的目标。正确的用法是：**一张图 0.4 s 出一片点云当初始点**，
+省掉 COLMAP 稠密化，让 splatfacto/Brush 从这堆点长场景。
+
+### 49.2 数据集的两个硬事实（要先探明再写代码）
+
+- `data/synthetic_tex_ns/transforms.json` 的 `transform_matrix` 是 **world→camera**（`X_cam = R X_ply + t`，光轴 +z），
+  写回 ply 必须 `np.linalg.inv(transform_matrix)`。四类候选的「稀疏点深度 / DP2 深度」比值中，
+  只有 fwd(+z) 收敛（n=137，中位 1.796，MAD 0.0999），其余组合 MAD 0.32–1.15。
+- 该数据集 `sparse_pc.ply` 是 **ascii + CRLF**、353 点（其中 153 点 norm>30 是远端垃圾）；
+  `colmap/` 下只有 `database.db` + `sparse/0,1`，没有 OpenMVS 稠密结果。
+
+### 49.3 scripts/dp2-seed.py
+
+- 复用 `dp2-eval` 的 `prepare_env()/ensure_weights()/load_model()`；
+  `from depth_pro_2.model import to_normalized_tensor` **必须**在 `prepare_env()` 之后再 import，
+  否则 `ModuleNotFoundError: No module named 'depth_pro_2'`（模块名是 `depth_pro_2.model`，不是 utils）。
+- 自写 `read_ply()`（ascii 与 binary_little_endian 两种）；property 必须存 `(类型, 名字)` 对，
+  只存名字会在查类型时 `KeyError: 'x'`。
+- 尺度：整场一个中位比 `median(z_sparse / z_dp2)`，过滤 ratio∈[0.2,5] → **1.7963（137 点，MAD 0.0999）**。
+- 反投影 `p_cam=[(u-cx)/fl_x*z, (v-cy)/fl_y*z, z]` → `X = cam2world @ p_cam`，stride 2 出 **76,487 点**（r90=16.84）。
+- 产物：`.tmp/ab/seed_view0.ply` + 同名 `.json` 报告 + 同名 `.png` 三联预览（原图/深度/俯视散点）。
+- 坑：`ys,xs,zz = ys[keep], xs[keep], d[ys,xs]` 会广播失败（ValueError (76487,) vs (240,320)），
+  必须分两行再 `d[ys,xs]`。
+
+### 49.4 A/B 的跑法（关键：--vis tensorboard）
+
+`--vis none` **不写任何标量**，PSNR 曲线读不到；`--all-frames`（dataparser eval-mode all）
+根本不算 Test PSNR，status.json 里 `psnr` 恒 null。两次都白跑过，记在这里。
+
+- 数据：`data/synthetic_tex_ns_dp2/`（images/images_2 用 `os.link` 硬链、colmap/ 复制、
+  transforms.json 复制、`sparse_pc.ply` 换成 76k 种子）。
+- 控制脚本 `.tmp/ab/run_ab.sh`：顺序跑 A（`data/synthetic_tex_ns`，experiment ab-base）
+  与 B（`data/synthetic_tex_ns_dp2`，experiment ab-seed），各 `--iters 8000 --vis tensorboard`。
+  顺序跑而不是并发：8 GB 单卡并发会互相拖慢甚至 OOM。
+- 速度：8000 步约 3.5 min（≈26 ms/步）。
+
+### 49.5 scripts/dp2-seed-ab.py（重写过）
+
+早期版本读 status.json 的 psnr_history / train.log，实际都拿不到数；现在直接读
+**tensorboard events**（`EventAccumulator`，标量 guidance 设 0）：
+
+- `Train Metrics Dict/psnr`（加密）；`Eval Images Metrics Dict (all images)/psnr`（每 1000 步）。
+- 基线最终值 = A 最后 1000 步的训练 PSNR 均值；B 的追平步数用 **100 步滚动均值**首次 ≥ 该值（避开单步噪声）。
+- 输出 `results/dp2-seed-ab.json` + `results/dp2-seed-ab.png`（左训练曲线、右留出视角）。
+
+### 49.6 结果
+
+| 指标 | A · COLMAP 353 点 | B · DP2 单视角 76k 点 |
+|---|---|---|
+| 最终训练 PSNR（7k–8k） | 25.67 dB | **28.13 dB** |
+| 前 1k 步最低 | 12.90 dB | 7.09 dB |
+| 追平 A 最终值 | 基准 | **4,140 步（1.93×）** |
+
+判定 `seed 有效`。注意：B 开局更差（稠密但偏斜的种子会先进局部最优），
+且留出视角 PSNR 两边都是 11–16 dB 无趋势（这个合成场景本身不泛化），只能当旁证。
+
+### 49.7 GUI 接入
+
+`ns-gui.py` 的 `dp2_state()` 追加读 `results/dp2-seed-ab.json` → `seed_ab`；
+`app.js` 在「深度先验」分支末尾加三个大数（追上基线步数 / 提速 / 结束时 PSNR 对比）+ 三行
+（种子点云 / 基线点云 / 开局），`#evalNote` 前置 A/B 判定句。`app.js?v=71 → 72`。
+验收截图 `.tmp/gui-bug/dp2-seed-ab.png`（4140 / 1.93× / 28.13 vs 25.67）。
+
+### 49.8 还没做 / 别过度解读
+
+- 基线只有 353 个稀疏点，真实采集通常几千点，**1.93× 必须在真实数据上复测**；
+- 省的是稠密化，不是位姿（splatfacto/Brush 仍吃 COLMAP 位姿与内参）。
+
+
 
 

@@ -1,0 +1,70 @@
+{
+ "steps_compared": 7990,
+ "base_final_train_psnr": 25.672,
+ "seed_final_train_psnr": 28.129,
+ "seed_match_step": 4140,
+ "speedup": 1.93,
+ "seed_early_min_1k": 7.091,
+ "base_early_min_1k": 12.895,
+ "checkpoints": {
+  "500": {
+   "base": 16.752,
+   "seed": 14.19
+  },
+  "1000": {
+   "base": 17.802,
+   "seed": 14.668
+  },
+  "2000": {
+   "base": 24.348,
+   "seed": 18.835
+  },
+  "4000": {
+   "base": 16.717,
+   "seed": 26.744
+  },
+  "6000": {
+   "base": 23.894,
+   "seed": 29.71
+  },
+  "7990": {
+   "base": 26.402,
+   "seed": 28.618
+  }
+ },
+ "base_eval_split": {
+  "1000": 16.2466,
+  "2000": 15.7704,
+  "3000": 10.8417,
+  "4000": 15.1937,
+  "5000": 14.0886,
+  "6000": 14.709,
+  "7000": 13.4367
+ },
+ "seed_eval_split": {
+  "1000": 13.7619,
+  "2000": 13.2865,
+  "3000": 12.0398,
+  "4000": 13.3232,
+  "5000": 13.2056,
+  "6000": 14.4344,
+  "7000": 13.2329
+ },
+ "verdict": "seed 有效",
+ "verdict_note": "种子在第 4140 步（52%）达到基线最终训练 PSNR 25.672，约 1.93× 步数；但前 1k 步最低 7.1 比基线 12.9 低，开头更差、中段反超，属于「稠密但偏斜」的种子",
+ "seed": {
+  "points": 76487,
+  "scale": 1.7962546454628958,
+  "scale_points": 137,
+  "scale_mad": 0.09993792388152523,
+  "depth_median_m": 1.7528576850891113,
+  "radius90": 16.842376464954288,
+  "model": "S",
+  "view": 0
+ },
+ "base_run": "2026-12-07_220833",
+ "seed_run": "2026-12-07_221224",
+ "base_events": "outputs\\ns\\ab-base\\splatfacto\\2026-12-07_220833\\events.out.tfevents.1796652518.LAPTOP-1UAAGHMT.38268.0",
+ "seed_events": "outputs\\ns\\ab-seed\\splatfacto\\2026-12-07_221224\\events.out.tfevents.1796652749.LAPTOP-1UAAGHMT.4556.0",
+ "plot": ".tmp\\ab\\ab-curve.png"
+}

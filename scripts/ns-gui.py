@@ -289,8 +289,30 @@ def dp2_state() -> dict:
             "file": p.name,
         })
     ok = [r for r in models if r.get("verdict") == "wire"]
+    seed_ab = None
+    p_ab = RESULTS / "dp2-seed-ab.json"
+    if p_ab.exists():
+        try:
+            ab = json.loads(p_ab.read_text(encoding="utf-8"))
+            seed_ab = {
+                "verdict": ab.get("verdict"),
+                "note": ab.get("verdict_note"),
+                "steps": ab.get("steps_compared"),
+                "match_step": ab.get("seed_match_step"),
+                "speedup": ab.get("speedup"),
+                "base_final": ab.get("base_final_train_psnr"),
+                "seed_final": ab.get("seed_final_train_psnr"),
+                "seed_early": ab.get("seed_early_min_1k"),
+                "base_early": ab.get("base_early_min_1k"),
+                "points": (ab.get("seed") or {}).get("points"),
+                "scale": (ab.get("seed") or {}).get("scale"),
+                "plot": ab.get("plot"),
+            }
+        except Exception:
+            seed_ab = None
     return {
         "models": models,
+        "seed_ab": seed_ab,
         "ok": len(ok),
         "threshold": (models[0].get("threshold") if models else 0.15),
         "reference": 0.5005,

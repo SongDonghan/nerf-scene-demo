@@ -888,4 +888,27 @@ E8 的 Depth Pro 2 测完是**判据不通过**（整场一个尺度 abs_rel 0.2
 3. 8501 上的旧服务是后台 job 起的，`taskkill /PID` 与 `Get-CimInstance` 都会 Access denied；
    让它随 `job_kill` 结束，再把新进程重新起成后台 job（`allow_reuse_address = False` 下端口不会假绑定）。
 
+## 30. 评测页「深度先验」页签加单视角种子 A/B（2026-12-07）
+
+E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新增的是 E9 换用法的正结果，
+两件事放在同一屏上，读的人能看出「不是模型不行，是用法不对」。
+
+**后端**：`dp2_state()` 末尾追加读 `results/dp2-seed-ab.json`，塞进返回值的 `seed_ab`
+（verdict / note / steps / match_step / speedup / base_final / seed_final / seed_early / base_early / points / scale）。
+注意 `models` 那个 glob 是 `results/dp2-*.json`，会把 `dp2-seed-ab.json` 也扫进来——
+它没有 `summary` 字段，循环里 `continue` 跳过，不影响。
+
+**前端**（`app.js` 的 `EV.tab === "depth"` 分支，写在 `return` 之前）：
+
+- 再加三个 `evalFig`：追上基线步数（4140）/ 提速（1.93×）/ 结束时 PSNR（28.13 vs 25.67）；
+- `rows()` 可以调第二次（`list.innerHTML` 只在函数开头清一次）：种子点云 / 基线点云 / 开局对比三行；
+- `#evalNote` 把 A/B 的 `verdict_note` 前置，拼上原来的 E8 判定句。
+
+`app.js?v=71 → 72`。
+
+**验收**：`/ws` → banner「评测」→ 内部「深度先验」，第一屏四个 E8 大数下面多出 4140 / 1.93× /
+28.13 vs 25.67 三个数，列表里三行是种子 76,487 点（1.80× 尺度、第 4140 步追上）、基线 353 点 25.67 dB、
+开局 7.1 vs 12.9。截图 `.tmp/gui-bug/dp2-seed-ab.png`。
+
+
 
