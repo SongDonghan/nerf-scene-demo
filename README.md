@@ -164,7 +164,7 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 4. **脸已换成扫描头，但头是薄壳**：手机没拍后脑下半截，45°/侧视能看穿；头发是扫描糊块、没有发丝，也没有表情骨。详见 [docs/ROADMAP.md](docs/ROADMAP.md) §3.5。
 5. **剪影 IoU 0.8110（干净帧）**：剩余缺口是衣服形状，不是厚度（厚度场只加 0.0014）。再往上要上逐帧姿态或 MExECON。
 6. **人在场景里（合成）还没开工**：尺度、落地、共享深度、接触阴影的方案已写在 [docs/ROADMAP.md](docs/ROADMAP.md) §4。
-7. **深度先验只有调研、没有接线**：Depth Pro 2 的接入方案与 E8 实验写在 [docs/ROADMAP.md](docs/ROADMAP.md) §2.6；先量产 abs_rel，达 0.15 以内才换融合点云初始化。
+7. **深度先验实测不达标、没有接线**：Depth Pro 2 在合成球 120 帧上整场拟尺度后 abs_rel 0.2485（S）/ 0.2763（B），判据 0.15 不通过；详见 [docs/ROADMAP.md](docs/ROADMAP.md) §2.6，评测页「深度先验」页签可直接看数。
 
 ## 许可
 

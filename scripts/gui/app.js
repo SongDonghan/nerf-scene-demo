@@ -405,7 +405,7 @@
 
   /* ---------------------------------------------------------------- eval */
 
-  var EV = { data: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null, cloudSig: "" };
+  var EV = { data: null, dp2: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null, cloudSig: "" };
 
   /* 真值点云只有合成球场景一份（data/eval_grid_120）。后端 /api/eval 的 gt.match
      说明当前 run 的数据集是不是同一场景；不是就只能看预测。 */
@@ -832,6 +832,49 @@
         list.appendChild(li);
       });
     }
+    if (EV.tab === "depth") {
+      bare(true);
+      /* 这一屏一张图都没有，连画布容器一起收掉，否则留一块空舞台 */
+      $("evalChart").hidden = true;
+      $("evalChart").parentNode.hidden = true;
+      nav.hidden = true;
+      img.classList.remove("on");
+      $("evalEmpty").hidden = true;
+      var dp = EV.dp2;
+      if (!dp) {
+        $("evalMeta").textContent = "读取中";
+        loadDp2();
+        return;
+      }
+      var ms = dp.models || [];
+      if (!ms.length) {
+        $("evalMeta").textContent = "未跑过";
+        $("evalNote").hidden = false;
+        $("evalNote").textContent = "scripts/dp2-eval.py 会把结果写成 results/dp2-<模型>.json，写完这里就有数。";
+        return;
+      }
+      $("evalMeta").textContent = dp.ok ? (dp.ok + " 个档位达标") : "不接线";
+      /* 整场口径好的排前面：第一行与上面四个数、下面那句结论是同一个档位 */
+      ms = ms.slice().sort(function (a, b) {
+        return (a.deploy == null ? 9 : a.deploy) - (b.deploy == null ? 9 : b.deploy);
+      });
+      var best = ms[0];
+      figs.appendChild(evalFig("整场 abs_rel", num(best.deploy, 3)));
+      figs.appendChild(evalFig("raw", num(best.raw && best.raw.abs_rel, 3)));
+      figs.appendChild(evalFig("每帧上界", num(best.per_frame && best.per_frame.abs_rel, 3)));
+      figs.appendChild(evalFig("阈值", num(best.threshold, 2)));
+      rows(ms.map(function (r) {
+        var sub = "raw " + num(r.raw && r.raw.abs_rel, 3) +
+          " · 每帧上界 " + num(r.per_frame && r.per_frame.abs_rel, 3) +
+          " · 阈值 " + num(r.threshold, 2);
+        return [r.model, (r.frames || 0) + " 帧 · " + num(r.spf, 2) + " s/帧",
+          "整场 " + num(r.deploy, 3), sub];
+      }));
+      $("evalNote").hidden = false;
+      $("evalNote").textContent = (ms[0].note || "").replace(/；?对照 splatfacto[\s\S]*$/, "") +
+        "（对照 splatfacto " + num(dp.reference, 4) + "）";
+      return;
+    }
     if (!d) {
       $("evalMeta").textContent = "暂无结果";
       img.classList.remove("on");
@@ -999,6 +1042,7 @@
     var okgt = (EV.tab === "pointcloud" && window.PC && PC.hasGt) ? !!PC.hasGt() : gtOk();
     if (!okgt && EV.pcMode !== "pred") EV.pcMode = "pred";   // 没真值就只能看预测
     $("evalChart").hidden = !!pcon;
+    $("evalChart").parentNode.hidden = false;
     $("pcCtl").hidden = !pcon;
     /* 画布本体只在点云页签出现：两个查看器各管各的 canvas，谁都不许抢 */
     if (window.PC) PC.show(!!pcon);
@@ -1044,6 +1088,16 @@
     }).catch(function () {
       EV.loaded = true;
       renderEval();
+    });
+  }
+
+  function loadDp2() {
+    api("/api/dp2").then(function (d) {
+      EV.dp2 = d || { models: [] };
+      if (EV.tab === "depth") renderEval();
+    }).catch(function () {
+      EV.dp2 = { models: [] };
+      if (EV.tab === "depth") renderEval();
     });
   }
 

@@ -258,6 +258,47 @@ def preview_state(run_dir: Path | None) -> dict:
     }
 
 
+def dp2_state() -> dict:
+    """深度先验（Depth Pro 2）评测结果：scripts/dp2-eval.py 写 results/dp2-<model>.json。
+
+    GUI 只读 JSON，不碰日志。判据按「整场一个尺度」算（deploy_abs_rel）：
+    COLMAP 给出的就是一整场相似变换，逐帧单独拟合的数字只是诊断上界。
+    """
+    models = []
+    for p in sorted(RESULTS.glob("dp2-*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        s = d.get("summary") or {}
+        if not s:
+            continue
+        m = s.get("metrics") or {}
+        models.append({
+            "model": s.get("model") or p.stem,
+            "frames": s.get("frames"),
+            "spf": s.get("seconds_per_frame"),
+            "threshold": s.get("threshold_abs_rel"),
+            "raw": m.get("raw"),
+            "global": m.get("global_median"),
+            "lsq": m.get("global_lsq"),
+            "per_frame": m.get("per_frame_median"),
+            "deploy": s.get("deploy_abs_rel"),
+            "verdict": s.get("verdict"),
+            "note": s.get("verdict_note"),
+            "file": p.name,
+        })
+    ok = [r for r in models if r.get("verdict") == "wire"]
+    return {
+        "models": models,
+        "ok": len(ok),
+        "threshold": (models[0].get("threshold") if models else 0.15),
+        "reference": 0.5005,
+        "note": "判定按整场一个尺度（COLMAP 给出的就是一整场相似变换），低于阈值才谈得上替几何；"
+                "逐帧单独拟合的数字只是上界，多视角融合时用不了。",
+    }
+
+
 def live_eval_state(run_dir: Path | None) -> dict:
     """实时评测历史：ns-preview.py 每个 checkpoint 追加一行到 preview/live.jsonl。"""
     if run_dir is None:
@@ -1939,6 +1980,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(live_eval_state(latest_run_dir()))
         if u.path == "/api/eval":
             return self.send_json(self.eval_payload())
+        if u.path == "/api/dp2":
+            return self.send_json(dp2_state())
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewers":

@@ -3082,4 +3082,52 @@ EXTRA = {
 ROADMAP §2.6 的 E8：独立 `.venv-dp2` → S/B 推理 → 用 COLMAP 稀疏点最小二乘对齐尺度 →
 报 abs_rel / delta1 → **abs_rel < 0.15 才接「融合点云初始化」**。这一轮不做代码接线。
 
+**结果见 §48：判据不通过（S 0.2485 / B 0.2763），不接线，改为当深度正则候选记账。**
+
+## 48. E8：Depth Pro 2 深度先验实测与「深度先验」页签（2026-12-07）
+
+### 48.1 结论
+
+判据（整场一个尺度 abs_rel < 0.15）**不通过**，不接「融合点云替换 sparse_pc.ply」。
+S 档 0.2485、B 档 0.2763；raw 几乎与 splatfacto 的 0.5005 打平；逐帧单独拟合能到 0.1479，
+但每帧尺度在 1.1–3.2 之间乱跳，多视角融合不可用。B 反而比 S 差（合成域偏移 > 模型容量）。
+
+### 48.2 环境事实（Windows 全跑通）
+
+- 主 `.venv` 是 Python 3.10 + torch 2.11+cu128，**没有 pip**；depth-pro-2 要求 >=3.11，
+  所以独立建 `.venv-dp2`（uv 0.11.28，cpython-3.12.13，torch 2.15.0+cpu，走 download.pytorch.org/whl/cpu）。
+- uv 必须改三个环境变量，否则沙箱拒绝：`UV_CACHE_DIR=.cache/uv`、`UV_PYTHON_INSTALL_DIR=.uv-python`、`UV_LINK_MODE=copy`。
+- editable install 会失败（uv build 在 `.cache/uv/builds-v0` 里 chmod 被拒），所以**不装包**：
+  `PYTHONPATH=.tools/ml-depth-pro-2/src` 直接 import。
+- 代码从 cdn.jsdelivr.net 取；权重从 hf-mirror.com 取（S 97,264,508 B / B 386,076,596 B）。
+  `create_model_and_transforms` 会走 Apple CDN，**别用**：手工 `DepthPro2(**config, precision=torch.float32)`
+  + `load_state_dict(load_file(...), strict=True)`（missing 0 / unexpected 0）。
+- 推理入口：`model.infer(to_normalized_tensor(img_uint8_HW3, dev), f_px=576.0)`，
+  `depth = f_px / (width * inverse_depth)`。CPU 上 S 0.36 s/帧、B 1.06 s/帧。
+
+### 48.3 评测脚本 `scripts/dp2-eval.py`
+
+四种口径一起报，避免只用最有利的那一个：raw / global_median / global_lsq / per_frame_median。
+**判据只看整场一个尺度（global_median）**——COLMAP 交给训练器的就是一整场相似变换；
+per-frame 只是诊断上界。结果写 `results/dp2-<model>.json`，字段有 `deploy_abs_rel`、`verdict`、`verdict_note`。
+
+### 48.4 GUI：评测页「深度先验」页签
+
+- 后端 `ns-gui.py` 加 `dp2_state()` 与路由 `GET /api/dp2`：扫 `results/dp2-*.json`，
+  只读 JSON，不解析日志；返回 models（含 raw/global/lsq/per_frame/deploy/verdict）+ 阈值 + 对照。
+- 前端 `scripts/gui/index.html` 评测页签组加 `data-tab="depth"`「深度先验」，
+  `app.js` 的 `renderEvalSide()` 加分支：`#evalMeta` 显示「不接线 / N 个档位达标」，
+  每档一行「整场 0.248 · raw 0.503 · 每帧上界 0.148 · 阈值 0.15」，`#evalNote` 写判定口径与对照。
+  数据懒加载：第一次点页签才 `fetch('/api/dp2')`。
+- 截图 `.tmp/gui-bug/dp2-tab.png`。
+
+### 48.5 坑
+
+1. `taskkill /PID` 与 `Get-CimInstance` 都 Access denied；旧 GUI 是后台 job 起的，
+   直接 `job_kill` 或让它随 job 结束才干净（端口 8501 上残留进程会让新进程绑定失败）。
+2. `ego_click` 不接受 `ref: 216` 这种数字参数，要写 `selector: "ref=216"`。
+3. 工作台在 `/ws`，`/#eval` 只会落到开始页；评测页签要先点 banner 的「评测」再点内部页签。
+4. 控制台中文在 bash 里是 GBK 乱码，别拿它判断成败，读 JSON。
+
+
 

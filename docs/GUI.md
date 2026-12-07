@@ -853,3 +853,39 @@ EXTRA = {
 - 场景会话运行页：第 06 行「预览 已生成 100% + 打开」（`.tmp/gui-bug/cap-run-preview.png`）。
 - 人物会话运行页：第 05 行「稠密重建 可运行 + 跑」，技术名改成「Poisson 表面重建」；第 06 行「网格清理 Taubin 平滑 + 删扇形」（`.tmp/gui-bug/cap-person-steps.png`）。
 
+## 29. 评测页「深度先验」页签：把一次负结果摆出来
+
+E8 的 Depth Pro 2 测完是**判据不通过**（整场一个尺度 abs_rel 0.2485 / 0.2763，阈值 0.15）。
+按「每干完一个活都要在 GUI 里看得见」的规矩，负结果也得有个能点的地方——不然下次又有人问「那个深度模型试过没」。
+所以评测页签组加了第六个页签「深度先验」，只读 JSON、不画图。
+
+**后端**：`ns-gui.py` 加 `dp2_state()` 与路由 `GET /api/dp2`。
+
+- 扫 `results/dp2-*.json`（`scripts/dp2-eval.py` 的产物），每份取 `summary`：
+  `model / frames / seconds_per_frame / threshold`、四种口径 `raw / global_median / global_lsq / per_frame_median`、
+  `deploy_abs_rel`、`verdict`、`verdict_note`。
+- 顶层再给 `ok`（几档达标）、`threshold`、`reference`（splatfacto 0.5005）和一句 `note`，
+  把判定口径讲清楚：**只有整场一个尺度算数**，逐帧单独拟合只是上界。
+
+**前端**：`index.html` 的 `#evalTabs` 加 `data-tab="depth"`，`app.js` 在 `renderEvalSide()` 里加一个分支，
+放在 `if (!d) {…}` 之前（这一屏不依赖 `/api/eval`，只依赖 `/api/dp2`）：
+
+- `#evalMeta` 写「不接线」或「N 个档位达标」；
+- 每档一行：名字 + 「120 帧 · 0.36 s/帧」+ 「整场 0.248」+ 「raw 0.503 · 每帧上界 0.148 · 阈值 0.15」；
+- `#evalNote` 写判定口径并附 `（对照 splatfacto 0.5005）`。
+
+数据懒加载：第一次点页签才 `fetch('/api/dp2')`（`loadDp2()`），读完再 `renderEval()` 一次。
+`app.js?v=66 → 67`。
+
+**验收**：`/ws` → 点 banner「评测」→ 点内部「深度先验」，`#evalMeta` 是「不接线」，
+上面四个大数是最好那档的「整场 / raw / 每帧上界 / 阈值」，下面两行按整场口径排：`DepthPro2-S … 整场 0.248`、`DepthPro2-B … 整场 0.276`（`.tmp/gui-bug/dp2-tab.png`）。
+
+### 三个坑
+
+1. `ego_click` 的 ref 要走字符串：`selector: "ref=216"`，传 `ref: 216` 数字会报「provide either selector or x/y」。
+2. 工作台在 `/ws`，`http://127.0.0.1:8501/#eval` 只会落到开始页；而且 banner 上那个「评测」是 pane 页签，
+   内部还有一层 tabs，两级都要点。
+3. 8501 上的旧服务是后台 job 起的，`taskkill /PID` 与 `Get-CimInstance` 都会 Access denied；
+   让它随 `job_kill` 结束，再把新进程重新起成后台 job（`allow_reuse_address = False` 下端口不会假绑定）。
+
+
