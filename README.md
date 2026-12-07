@@ -149,10 +149,9 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 |---|---|
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 原理、本机实测配置、Windows 安装实录、数据规范、命令手册、**14 条 Windows 坑** |
 | [docs/GUI.md](docs/GUI.md) | 工作台 UI 规范：令牌、布局、交互层、控件与文案规则、自检清单 |
-| [docs/TASKS-3D.md](docs/TASKS-3D.md) | 人物与合成主线：Anny 路线、判据、风险止损 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | **唯一的路线图**：场景线与人物线现状、S6 合成方案、M1–M5 判据、下一步顺序与「别再走」清单 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 技术选型与排除理由、统一评测协议、实验 E1–E7 |
 | [docs/INNOVATION.md](docs/INNOVATION.md) | 两个创新点的定义、协议、判据与实测回填 |
-| [docs/NEXT.md](docs/NEXT.md) | 少图重建、几何真值评测、下一步路线 |
 | [docs/PRESENTATION.md](docs/PRESENTATION.md) | 展示层方案：实时漫游、训练生长时间轴、频域对照 |
 | [docs/LAB.md](docs/LAB.md) | 探索台：四条目标轴、可证伪问题、实验矩阵 |
 
@@ -161,9 +160,9 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 1. **8 GB 显存是硬边界**：nerfacto 4096 rays 就吃掉 2.17 GB，整图评测跑不完；训练前先关浏览器（桌面程序空闲能占 6.6 GB）。
 2. **tiny-cuda-nn 以 `--no-networks` 构建**：哈希编码可用，CUTLASS 融合 MLP 不可用。`scripts/ns-run.py` 会给 nerfacto 系列自动补 `--pipeline.model.implementation torch`，手写 `ns-train` 时要自己加。
 3. **3DGS 的 eval PSNR 会低得吓人**：本机 30k 模型训练视角 30.97、留出视角只有 13.33，原因是中间视角插不准（训练视角 3° 之外掉到 13.62）。判断好坏看训练视角渲染 + 环绕视频，或直接用 `--mode path` 出片。
-4. **人脸余弦只有 0.49**：照片里脸只有 116 px 宽，贴图本身没丢人（图集与照片比对 0.974），掉分全在 Anny 的通用头形。要提上去得补拍正脸特写，或换 FLAME 系头模。
-5. **剪影 IoU 停在 0.78**：剩余缺口是衣服形状，不是厚度（厚度场只加 0.0014）。再往上要上多视角人体重建（MExECON）。
-6. **人在场景里（合成）还没开工**：尺度、落地、遮挡、接触阴影的方案已写在 [docs/TASKS-3D.md](docs/TASKS-3D.md) S6。
+4. **脸已换成扫描头，但头是薄壳**：手机没拍后脑下半截，45°/侧视能看穿；头发是扫描糊块、没有发丝，也没有表情骨。详见 [docs/ROADMAP.md](docs/ROADMAP.md) §3.5。
+5. **剪影 IoU 0.8110（干净帧）**：剩余缺口是衣服形状，不是厚度（厚度场只加 0.0014）。再往上要上逐帧姿态或 MExECON。
+6. **人在场景里（合成）还没开工**：尺度、落地、共享深度、接触阴影的方案已写在 [docs/ROADMAP.md](docs/ROADMAP.md) §4。
 
 ## 许可
 
