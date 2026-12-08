@@ -195,7 +195,7 @@ L = Σ_pixels ‖ C_hat(r) − C_gt(r) ‖²
 
 ~~~text
 1) 开始菜单搜索 PowerShell → 右键"以管理员身份运行"
-2) cd D:\Document\Github\nerf-scene-demo\scripts
+2) cd D:\Document\Github\person-in-scene\scripts
 3) Set-ExecutionPolicy Bypass -Scope Process -Force
 4) .\setup-admin.ps1
 ~~~
@@ -215,7 +215,7 @@ cmake --version
 用 uv 而不是 conda：conda 需要写 `%LOCALAPPDATA%` 的 ToS 缓存，在本会话被拒；uv 的缓存目录可用环境变量指到仓库内。
 
 ~~~powershell
-# 在 nerf-scene-demo 目录下，或直接跑 scripts/setup-env.ps1
+# 在 person-in-scene 目录下，或直接跑 scripts/setup-env.ps1
 $env:UV_CACHE_DIR        = "$PWD\.uv-cache"
 $env:UV_PYTHON_INSTALL_DIR = "$PWD\.uv-python"
 $env:UV_LINK_MODE        = "copy"
@@ -257,7 +257,7 @@ uv pip install --python .venv\Scripts\python.exe torch torchvision --index-url h
 $env:UV_CACHE_DIR = "$PWD\.uv-cache"
 $env:UV_LINK_MODE = "copy"
 $env:UV_INDEX_STRATEGY = "unsafe-best-match"
-cd D:\Document\Github\nerf-scene-demo
+cd D:\Document\Github\person-in-scene
 
 # 1) 本体代码 + 可用的 fpsample 轮子（--no-deps 避免解析到 1.0.2）
 uv pip install --python .venv\Scripts\python.exe --no-deps nerfstudio==1.1.5 fpsample==0.3.3
@@ -339,9 +339,9 @@ python scripts/graft-more-cuda.py        # cusparse.h / cusolverDn.h / cusolver_
 **实际执行顺序**（脚本都在 [scripts/](../scripts/)）：
 
 ~~~text
-cmd /c "D:\Document\Github\nerf-scene-demo\scripts\build-nerfacc-manual.bat"   # → build-manual.log
-cmd /c "D:\Document\Github\nerf-scene-demo\scripts\build-gsplat.bat"           # → build-gsplat.log
-cmd /c "D:\Document\Github\nerf-scene-demo\scripts\build-tcnn.bat"             # → build-tcnn.log
+cmd /c "D:\Document\Github\person-in-scene\scripts\build-nerfacc-manual.bat"   # → build-manual.log
+cmd /c "D:\Document\Github\person-in-scene\scripts\build-gsplat.bat"           # → build-gsplat.log
+cmd /c "D:\Document\Github\person-in-scene\scripts\build-tcnn.bat"             # → build-tcnn.log
 ~~~
 
 `scripts/_env.bat` 是统一入口：chcp 936 → vcvars64 → `CUDA_HOME=tools\cuda-12.8` → PATH 加 `bin` 与 `nvvm\bin` → `TORCH_CUDA_ARCHITECTURES=120` → `TORCH_EXTENSIONS_DIR=.torch-extensions` → UTF-8 输出。
@@ -956,7 +956,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-gui.ps1
 ## 4. 仓库结构
 
 ~~~text
-nerf-scene-demo/
+person-in-scene/
 ├── README.md              项目速览
 ├── docs/
 │   ├── DEVELOPMENT.md     本文档
@@ -1892,7 +1892,7 @@ A3 的口径立住了（脚本 + JSON + GUI 卡 + 校准），当前贴图头判
 
 - **114** `face-score.json` 的 `face_px` 是 `[x, y, w, h]`，后端直接 `int()` 会抛 `int() argument must be ... not 'list'`；要取 `box[2]` 当脸宽（`ns-gui.py` 的 `box_w()`）。
 - **115** Windows 控制台是 GBK，`json.load(open(path))` 读带中文的 JSON 会 `UnicodeDecodeError`，一律 `io.open(..., encoding='utf-8')`。
-- **116** 8501 端口被旧进程占着时，新起的 `ns-gui.py` 不报错也不接管；改完后端要先按进程名清掉 nerf-scene-demo 的 python，再起。
+- **116** 8501 端口被旧进程占着时，新起的 `ns-gui.py` 不报错也不接管；改完后端要先按进程名清掉 person-in-scene 的 python，再起。
 
 ## 27. A5 新建人物入口：一条命令从数据集到 GLB（2026-12-05 实测）
 

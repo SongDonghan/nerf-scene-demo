@@ -220,3 +220,11 @@
 | INNOVATION.md | 两个创新点的定义、协议、判据与实测回填 |
 | PRESENTATION.md | 展示层方案（实时漫游、训练生长时间轴、频域对照） |
 | LAB.md | 探索台：四条目标轴、可证伪问题、实验矩阵 |
+
+---
+
+## 11. 命名与仓库
+
+- 产品 / 仓库名：**person-in-scene**（中文显示名「虚拟摄影棚」）。2026-12-08 从 `nerf-scene-demo` 改名，GitHub 旧 URL 自动 302，老 clone 不用改。
+- 本地目录仍叫 `nerf-scene-demo`：.venv、启动脚本与 `.tmp/push4.py` 的 ROOT 都以它为准，只影响开发机路径，不影响对外。
+- 仓库描述与 topics 已同步（3d-reconstruction / gaussian-splatting / digital-human / compositing / relighting / colmap）。

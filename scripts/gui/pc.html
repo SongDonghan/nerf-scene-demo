@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="单图生成的稀疏点云：拖动旋转、滚轮缩放。">
-<title>点云 · nerf-scene-demo</title>
-<link rel="stylesheet" href="/style.css?v=88">
+<title>点云 · person-in-scene</title>
+<link rel="stylesheet" href="/style.css?v=124">
 <style>
   /* Hallmark · 点云薄壳页：只补横向不溢出、焦点可见与画布尺寸，颜色全走 :root 令牌 */
   html, body { overflow-x: clip; }
@@ -69,7 +69,8 @@
     </div>
   </section>
 </div>
-<script src="/pointcloud.js?v=30"></script>
+<script src="/glass.js?v=3"></script>
+    <script src="/pointcloud.js?v=30"></script>
 <script>
   /* 单图生成（outputs/_ff/<set>）没有 run，点云走 /api/ff_pc：后端把 sparse_pc.ply
      转成 20 字节/点并缓存，这里只负责摆进 PC 查看器。 */

@@ -46,7 +46,7 @@
 服务启动：
 
 ```powershell
-cd D:\Document\Github\nerf-scene-demo
+cd D:\Document\Github\person-in-scene
 .venv\Scripts\python.exe scripts\ns-gui.py --port 8501 --no-browser
 ```
 

@@ -1,7 +1,11 @@
-# nerf-scene-demo · 虚拟摄影棚
+# person-in-scene · 虚拟摄影棚
 
 > 手机拍一个场景、手机拍一个人，然后把这个人放进这个场景里做动作 —— 光从哪来、影子落在哪里，都要像真的。
 > 浏览器里直接看，能切机位、能换场景、能一键出片。
+
+**名字**：`person-in-scene`（仓库与产品同名，中文显示名「虚拟摄影棚」）。
+**一句话**：给一个场景和一个人，输出「这个人已经在这个场景里」的画面。
+**不是什么**：不是数字人换装 / 虚拟试衣，不是给场景换灯光的逆向渲染，也不是把场景重建成实体网格再打光。
 
 原生 Windows 11、免 WSL，一张 8 GB 显卡（RTX 5060 Laptop）跑完全流程。仓库同时带**命令行流水线**和一个零依赖的**本地网页工作台**。
 
@@ -35,8 +39,8 @@ Windows 11 + NVIDIA 显卡（本项目在 RTX 5060 Laptop 8 GB / sm_120 上开�
 依赖全部装在仓库内的 .venv 里，不动系统环境。
 
 ```
-git clone https://github.com/SongDonghan/nerf-scene-demo.git
-cd nerf-scene-demo
+git clone https://github.com/SongDonghan/person-in-scene.git
+cd person-in-scene
 
 # 一次性：Python 3.10 + torch cu128 + nerfstudio（走 uv）
 powershell -ExecutionPolicy Bypass -File scripts\setup-env.ps1
