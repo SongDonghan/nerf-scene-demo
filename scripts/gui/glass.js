@@ -9,7 +9,7 @@
   var MAX_TILT = 2;
   var MAX_W = 640;   // 只有长宽都不超过这个数的卡才算「小卡」
   var MAX_H = 480;
-  var SEL = ".card, .figtile";
+  var SEL = ".card, .figtile, .dpRun";
   var frame = 0;
   var live = null;
   var pt = null;

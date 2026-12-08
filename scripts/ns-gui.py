@@ -2102,6 +2102,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "lab.html")
         if u.path == "/lab.js":
             return self.send_file(GUI_DIR / "lab.js")
+        if u.path == "/select.js":
+            # 自绘下拉：/ws、/lab、/ff、/pick 共用一份，别各写一版
+            return self.send_file(GUI_DIR / "select.js")
         if u.path == "/api/lab":
             return self.send_json(lab_state())
         if u.path == "/api/dp2/infer/runs":

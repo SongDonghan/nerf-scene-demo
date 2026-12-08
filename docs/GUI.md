@@ -988,6 +988,19 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 - 小字：`.srcLead` 12.5 → 13.5px / 1.75，`.srcRow + .srcRow` 12 → `--s3`，`.srcHist` 上距 `--s4`，去掉实验室页的 `labTag` 角标与三行 `dt` 小字，改成一段正常字号说明。
 
 版本：`style.css?v=126`（8 个页面同步）、`lab.js?v=3`。验收截图在 `.tmp/gui-bug/`：`lab-single.png`、`lab-depth.png`、`lab-depth-result3.png`、`ff-aurora.png`、`pick-aurora.png`、`ws-eval.png`。
+
+## 33. 按钮、下拉与「光斑看不到」的三处根因（2026-12-09 晚）
+
+33.1 按钮文本不居中、按钮偏矮：`.btn` 基础规则只写了 `height: 34px`，但页面里有一批按钮是 `<a>` 或 `<label>`（`/lab` 的「打开单图生成」「选一张图」、结果区的三个下载按钮）。行内元素不吃 height，盒子只剩行高，文字看起来压在底部，锚点还比 `<button>` 矮一截。修法是给 `.btn` 加 `display: inline-flex; align-items: center; justify-content: center;`，之后 a / label / button 三种标签同一个 40px 高度、同一套 hover 放大。
+
+33.2 下拉样式不统一：`enhanceSelect`（把原生 `select` 包成 `.sel` + `.selbtn` + 自绘 `.selpanel`）原先写在 `app.js` 里，只有 `/ws` 加载 app.js 才能吃到，`/lab`、`/ff`、`/pick` 一律是系统灰面板。现抽成独立 `scripts/gui/select.js`（`window.enhanceSelect`，加载时自动增强文档里已有的 select），由 `/ws`、`/lab`、`/ff`、`/pick` 在业务脚本之前引入；`app.js` 里那份删除，避免两套实现各自漂移。ns-gui 的静态路由是一个文件一条 `if`，新增 `/select.js` 路由（漏了就是 404，页面悄悄退回原生下拉）。
+
+33.3 光斑「看不到」：`.card` 的液态玻璃（`glass.js` 写 `--spot-x/--spot-y`，`.card` 背景的 radial-gradient 与 `.card::before` 的描边高光消费它们）一直都在，但实验室的两个分区卡片只有内容高度（约 270px），页面下半屏是空背景，光标多数时候落在卡外，自然看不到光斑。给实验室的 pane 加 `.labPane`，`.pane.labPane.is-on { flex: 1 1 auto } > .card { flex: 1 1 auto }`，让卡片像另外三个工作台一样铺满一屏。同时 `glass.js` 的 `SEL` 加上 `.dpRun`，生成过的缩略图也有光斑与 2° 倾斜。
+
+33.4 窄下拉的面板会顶出卡片：`.selpanel` 默认 `right: 0`（`/ws` 的数据集下拉本身很宽），`.dpCtl` 里的模型下拉只有 208px，292px 的面板会往左伸出卡片甚至出屏。补 `.dpCtl .selpanel { left: 0; right: auto }` 与 `.dpFieldModel { min-width: 208px }`。
+
+版本：`style.css?v=127`（8 页同步）、`app.js?v=74`、`lab.js?v=4`、新增 `select.js?v=1`。截图：`.tmp/gui-bug/lab-select3.png`（自绘下拉）、`lab-glow2.png`（光标在卡上）、`lab-btn-hover.png`（按钮放大）。
+
 截图 `.tmp/gui-bug/lab-page.png`、`.tmp/gui-bug/home-lab-card.png`。
 
 

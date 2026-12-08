@@ -3340,6 +3340,26 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 
 **教训**：读大文件必须分块（700 行一档），且写之前先断言拿到的行数非 0；`limit` 给太大时工具返回空而不是截断。
 
+## 53. 实验室页第二轮：按钮标签、共用下拉、卡片铺满（2026-12-09 晚）
+
+53.1 一句话：把「按钮矮 / 字不居中 / 下拉是系统灰面板 / 看不到鼠标光斑」四条反馈，分别归到 `<a>` 与 `<label>` 不吃 height、`enhanceSelect` 被关在 app.js 里、卡片只有内容高度、面板 `right: 0` 四个根因上。
+
+53.2 改动：
+
+| # | 现象 | 根因 | 改法 |
+|---|---|---|---|
+| 1 | 「选一张图」文字不在按钮中间 | `label.btn` 是行内元素，`height: 34px` 不生效 | `.btn` 加 `display:inline-flex; align-items:center; justify-content:center` |
+| 2 | 「打开单图生成」比别的按钮矮、hover 只有阴影 | 同上，锚点没有盒高 | 同上，锚点inherit 40px 与 `.btn:hover` 放大 |
+| 3 | 模型下拉是系统面板 | `enhanceSelect` 只写在 app.js，/lab 不加载 | 抽成 `scripts/gui/select.js`，4 个页面在业务脚本前引入；app.js 里删掉 |
+| 4 | 光斑看不到 | 实验室卡片只有内容高度，光标多在卡外的空背景上 | `.pane.labPane` 铺满，`> .card { flex: 1 1 auto }` |
+| 5 | 历史缩略图没有光斑 | `glass.js` 的 `SEL` 只含 `.card, .figtile` | `SEL` 加 `.dpRun` |
+| 6 | 窄下拉的面板往左顶出卡片 | `.selpanel { right: 0 } + width: max(100%, 292px)` | `.dpCtl .selpanel { left: 0; right: auto }`，模型字段 208px |
+
+53.3 完成定义：①三个标签的按钮高度都是 40px、文字垂直居中；②`/ws`、`/lab`、`/ff`、`/pick` 的下拉是同一种玻璃面板，选项里有字；③光标在实验室任意位置（卡内、历史缩略图上）都能看到光斑，页面下半屏不再是死区。
+
+53.4 坑：ns-gui 的静态路由是「一个文件一条 if」，新加的 `select.js` 忘了加路由就是 404 —— 页面不会报错，只是悄悄退回原生下拉，所以验收要看 `.sel` 的数量而不是看页面能不能开。另：`.selpanel` 的 `right: 0` 在宽下拉上没问题，配窄下拉会把面板推到屏幕外，需按容器改成 `left: 0`。
+
+
 
 
 

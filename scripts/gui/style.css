@@ -758,6 +758,9 @@ select option:disabled { color: var(--faint); }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--line-strong);
@@ -3682,12 +3685,22 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 .labIntro { margin: 0 0 var(--s3); max-width: 80ch; font-size: 13.5px; line-height: 1.78; color: var(--muted); }
 .labIntro b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
 .labAct { margin-top: var(--s4); }
+/* 两个分区都和另外三个工作台一样铺满一屏：卡片只有内容高度时，光标落在下方空白里
+   就看不到玻璃光斑，页脚也显得空 */
+.pane.labPane.is-on { flex: 1 1 auto; min-height: 0; }
+.pane.labPane.is-on > .card { flex: 1 1 auto; }
 .labAct .btn { text-decoration: none; }
 
 /* 深度先验：参数行 → 结果 → 生成过的 */
 .dpCtl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3) var(--s4); }
 .dpCtl .field { min-width: 168px; }
+.dpCtl .sel { width: 100%; }
+/* 面板默认 right:0 往左铺（/ws 的下拉本身够宽）；这里下拉只有 168px，往左会顶出卡片 */
+.dpCtl .selpanel { left: 0; right: auto; }
+.dpFieldModel { min-width: 208px; }
+.dpCtl .selbtn { width: 100%; }
 .dpPickRow { display: flex; align-items: center; gap: var(--s-2-5); }
+.dpPickRow .btn { height: 34px; }
 .dpName {
   max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 13px; color: var(--muted);

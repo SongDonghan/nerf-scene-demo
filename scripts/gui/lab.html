@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>实验室 · person-in-scene</title>
 <meta name="description" content="实验室：没进主路径的两条技术——TripoSR 单图前馈与 Depth Pro 2 单目米制深度。">
-<link rel="stylesheet" href="/style.css?v=126">
+<link rel="stylesheet" href="/style.css?v=127">
 </head>
 <body data-pane-key="ws.lab.pane">
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -34,7 +34,7 @@
 
   <main class="main" id="top">
 
-    <div class="pane is-on" data-pane="single" id="pane-single">
+    <div class="pane labPane is-on" data-pane="single" id="pane-single">
       <section class="card" aria-label="单图前馈">
         <div class="evalhead">
           <h2>单图前馈</h2>
@@ -46,7 +46,7 @@
       </section>
     </div>
 
-    <div class="pane" data-pane="depth" id="pane-depth" hidden>
+    <div class="pane labPane" data-pane="depth" id="pane-depth" hidden>
       <section class="card" aria-label="深度先验">
         <div class="evalhead">
           <h2>深度先验</h2>
@@ -55,7 +55,7 @@
         <p class="labIntro">单张图出每个像素的米制深度，近处红、远处蓝，就是 Depth Pro 2 文档里那张彩色深度图。整场拟尺度 abs_rel <b class="num" id="dpAbs">—</b>，高于 0.15 阈值；参考 splatfacto <b class="num" id="dpRef">0.5005</b>。所以只做训练期正则，不替换场景几何。</p>
 
         <div class="dpCtl">
-          <div class="field">
+          <div class="field dpFieldModel">
             <label for="dpModel">模型</label>
             <select id="dpModel">
               <option value="S">S · 约 0.4 秒一张</option>
@@ -101,6 +101,7 @@
 <script src="/glass.js?v=3"></script>
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js"></script>
-<script src="/lab.js?v=3"></script>
+<script src="/select.js?v=1"></script>
+<script src="/lab.js?v=4"></script>
 </body>
 </html>
