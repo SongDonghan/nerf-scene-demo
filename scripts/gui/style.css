@@ -1754,14 +1754,14 @@ body::-webkit-scrollbar { display: none; }
 
 .srcLead {
   margin: 0 0 var(--s3);
-  max-width: 78ch;
-  font-size: 12.5px;
-  line-height: 1.65;
+  max-width: 80ch;
+  font-size: 13.5px;
+  line-height: 1.75;
   color: var(--muted);
 }
 
 .srcRow { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-.srcRow + .srcRow { margin-top: 12px; }
+.srcRow + .srcRow { margin-top: var(--s3); }
 
 .srcFoot {
   margin-top: 12px;
@@ -1815,6 +1815,8 @@ body::-webkit-scrollbar { display: none; }
 .srcOpts .srcNum,
 .srcOpts .sel,
 .srcOpts .selbtn { width: 100%; }
+/* .src input[type=number] 的 160px 比 .srcOpts .srcNum 更具体，会把竖排参数字段撑出网格 */
+.src .srcOpts input.srcNum { width: 100%; min-width: 0; }
 .srcOpts .srcChk {
   display: flex;
   align-items: center;
@@ -1974,9 +1976,9 @@ body::-webkit-scrollbar { display: none; }
 
 /* 单图：生成历史 */
 
-.srcHist { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.srcHist { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
 .srcHistHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
-.srcHistHead b { font-size: 12.5px; font-weight: 600; }
+.srcHistHead b { font-size: 13.5px; font-weight: 600; }
 .srcHistHead .srcHint { margin-left: auto; }
 
 /* 生成历史最多占 3 行多一点，超了自己滚：7 条记录会把卡片撑到 1000px，整页跟着滚 */
@@ -3674,75 +3676,67 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 .capSessName { font-size: 13.5px; }
 .capSessMeta { font-size: 12px; color: var(--muted); text-align: right; }
 
-/* ---- 实验室页：两条没进主路径的技术 ----
-   和开始页的模块卡同一套玻璃质感：同一组令牌、同一档圆角、同一条悬停抬升，
-   只是卡内从「标题 + 箭头」换成「标题 + 标签 + 说明 + 三行数据」。 */
-.labGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: var(--s3);
-  align-items: stretch;
+/* ---- 实验台：没进主路径的两条技术 ----
+   和外头三个工作台同一种外壳（aurora + topbar + .pane + .card），
+   卡里的说明用正文尺寸，只有数据块用等宽数字；不再堆标签与说明小字。 */
+.labIntro { margin: 0 0 var(--s3); max-width: 80ch; font-size: 13.5px; line-height: 1.78; color: var(--muted); }
+.labIntro b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.labAct { margin-top: var(--s4); }
+.labAct .btn { text-decoration: none; }
+
+/* 深度先验：参数行 → 结果 → 生成过的 */
+.dpCtl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3) var(--s4); }
+.dpCtl .field { min-width: 168px; }
+.dpPickRow { display: flex; align-items: center; gap: var(--s-2-5); }
+.dpName {
+  max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; color: var(--muted);
 }
+.dpGo { margin-left: auto; }
+.dpMsg { margin: var(--s3) 0 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
 
-.labCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2-5);
-  padding: var(--s-3-5) var(--s4) var(--s4);
-  transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+.dpBody {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--s4); margin-top: var(--s4);
 }
-
-.labCard:hover { transform: translateY(-2px); box-shadow: var(--lg-shadow-lift); }
-
-.labTop { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
-
-.labTop h2 {
-  margin: 0; font-family: var(--display); font-size: 20px; font-weight: 600;
-  letter-spacing: -.02em; color: var(--ink);
+.dpFig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s2); min-width: 0; }
+.dpFig figcaption { align-self: flex-start; }
+.dpFig img {
+  display: block; width: auto; height: auto;
+  max-width: 100%; max-height: min(46vh, 360px);
+  border-radius: var(--r-sub);
 }
+.dpFig figcaption { font-size: 12.5px; color: var(--muted); }
+.dpSide { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.dpDl { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.dpDl .btn { text-decoration: none; }
 
-.labTag {
-  flex: none; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px;
-  background: var(--chip-bg); font-size: 11px; letter-spacing: .02em;
-  color: var(--muted); white-space: nowrap;
+.dpHist { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.dpHistHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
+.dpHistHead b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.dpHistHint { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dpRuns { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s2); }
+.dpRun {
+  display: grid; gap: 6px; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-sub);
+  background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit;
+  transition: border-color var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
+.dpRun:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.dpRun img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.dpRunCap { font-size: 12.5px; color: var(--ink); }
+.dpRunRange { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dpEmpty { margin: 0; font-size: 13px; color: var(--muted); }
 
-.labLead { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+/* 薄壳页（单图生成 / 少图挑选）也走 .card，补上同一档内边距，字不再贴着卡片边 */
+.shellwrap > .card { padding: var(--s-3-5) var(--s4); }
 
-.labRows { margin: var(--s2) 0 0; display: grid; gap: 9px; }
-
-.labRow { display: grid; grid-template-columns: 7.4em minmax(0, 1fr); gap: 12px; align-items: baseline; }
-
-.labRow dt { font-size: 11.5px; color: var(--faint); letter-spacing: .01em; }
-
-.labRow dd {
-  margin: 0; font-size: 12.5px; line-height: 1.62; color: var(--ink);
-  font-variant-numeric: tabular-nums;
+@media (max-width: 900px) {
+  .dpBody { grid-template-columns: 1fr; }
 }
-
-.labActions { margin-top: auto; padding-top: var(--s3); }
-
-.labGo {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12.5px; color: var(--ink); text-decoration: none;
-}
-
-.labGo span {
-  color: var(--faint);
-  transition: transform var(--dur-base) var(--ease-out), color var(--dur-fast) linear;
-}
-
-.labGo:hover span { transform: translateX(4px); color: var(--ink); }
-
-.labNote { margin: var(--s4) 0 0; max-width: 64ch; font-size: 12px; line-height: 1.78; color: var(--faint); }
 
 @media (prefers-reduced-motion: reduce) {
-  .labCard, .labCard:hover { transform: none; transition: none; }
-  .labGo span, .labGo:hover span { transform: none; transition: none; }
+  .dpRun, .dpRun:hover { transform: none; transition: none; }
 }
 
-@media (max-width: 640px) {
-  .labRow { grid-template-columns: 1fr; gap: 2px; }
-  .labRows { gap: 12px; }
-}
+/* 900px 以下深度结果退成单列已在上面处理；640px 不再需要额外规则 */
 

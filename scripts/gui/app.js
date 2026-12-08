@@ -405,7 +405,7 @@
 
   /* ---------------------------------------------------------------- eval */
 
-  var EV = { data: null, dp2: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null, cloudSig: "" };
+  var EV = { data: null, live: null, tab: "cross", idx: 0, loaded: false, pcMode: "pred", liveView: "view", liveIdx: null, pcLive: null, cloudSig: "" };
 
   /* 真值点云只有合成球场景一份（data/eval_grid_120）。后端 /api/eval 的 gt.match
      说明当前 run 的数据集是不是同一场景；不是就只能看预测。 */
@@ -832,74 +832,7 @@
         list.appendChild(li);
       });
     }
-    if (EV.tab === "depth") {
-      bare(true);
-      /* 这一屏一张图都没有，连画布容器一起收掉，否则留一块空舞台 */
-      $("evalChart").hidden = true;
-      $("evalChart").parentNode.hidden = true;
-      nav.hidden = true;
-      img.classList.remove("on");
-      $("evalEmpty").hidden = true;
-      var dp = EV.dp2;
-      if (!dp) {
-        $("evalMeta").textContent = "读取中";
-        loadDp2();
-        return;
-      }
-      var ms = dp.models || [];
-      if (!ms.length) {
-        $("evalMeta").textContent = "未跑过";
-        $("evalNote").hidden = false;
-        $("evalNote").textContent = "scripts/dp2-eval.py 会把结果写成 results/dp2-<模型>.json，写完这里就有数。";
-        return;
-      }
-      $("evalMeta").textContent = dp.ok ? (dp.ok + " 个档位达标") : "不接线";
-      /* 整场口径好的排前面：第一行与上面四个数、下面那句结论是同一个档位 */
-      ms = ms.slice().sort(function (a, b) {
-        return (a.deploy == null ? 9 : a.deploy) - (b.deploy == null ? 9 : b.deploy);
-      });
-      var best = ms[0];
-      figs.appendChild(evalFig("整场 abs_rel", num(best.deploy, 3)));
-      figs.appendChild(evalFig("raw", num(best.raw && best.raw.abs_rel, 3)));
-      figs.appendChild(evalFig("每帧上界", num(best.per_frame && best.per_frame.abs_rel, 3)));
-      figs.appendChild(evalFig("阈值", num(best.threshold, 2)));
-      rows(ms.map(function (r) {
-        var sub = "raw " + num(r.raw && r.raw.abs_rel, 3) +
-          " · 每帧上界 " + num(r.per_frame && r.per_frame.abs_rel, 3) +
-          " · 阈值 " + num(r.threshold, 2);
-        return [r.model, (r.frames || 0) + " 帧 · " + num(r.spf, 2) + " s/帧",
-          "整场 " + num(r.deploy, 3), sub];
-      }));
-      $("evalNote").hidden = false;
-      $("evalNote").textContent = (ms[0].note || "").replace(/；?对照 splatfacto[\s\S]*$/, "") +
-        "（对照 splatfacto " + num(dp.reference, 4) + "）";
-      /* 单视角种子 A/B：换一种用法——不拿它量多视角一致性，而是让它当初始点云 */
-      var ab = dp.seed_ab;
-      if (ab) {
-        figs.appendChild(evalFig("追上基线步数", ab.match_step == null ? "未追上" : String(ab.match_step)));
-        figs.appendChild(evalFig("提速", ab.speedup ? num(ab.speedup, 2) + "×" : "—"));
-        figs.appendChild(evalFig("结束时 PSNR", num(ab.seed_final, 2) + " vs " + num(ab.base_final, 2)));
-        if (ab.control) {
-          figs.appendChild(evalFig("对照组提速", num(ab.control.speedup, 2) + "×"));
-        }
-        rows([
-          ["种子点云", (ab.points || 0) + " 点 · 单视角 DP2 反投影", num(ab.scale, 2) + "× 尺度",
-            "第 " + (ab.match_step == null ? "—" : ab.match_step) + " 步追上基线"],
-          ["基线点云", "353 点 · COLMAP sparse_pc", "同一份数据/位姿",
-            "最终 " + num(ab.base_final, 2) + " dB（基线）"],
-          ["开局", "前 1k 步最低 PSNR", "种子 " + num(ab.seed_early, 1), "基线 " + num(ab.base_early, 1)]
-        ]);
-        if (ab.control) {
-          rows([
-            ["对照组", "353 点抖动放大到 76k · 无 DP2 几何",
-              "第 " + ab.control.match_step + " 步追上（" + num(ab.control.speedup, 2) + "×）",
-              "最终 " + num(ab.control.final_train_psnr, 2) + " dB"]
-          ]);
-        }
-        $("evalNote").textContent = (ab.note || "") + "　｜　" + $("evalNote").textContent;
-      }
-      return;
-    }
+
     if (!d) {
       $("evalMeta").textContent = "暂无结果";
       img.classList.remove("on");
@@ -1113,16 +1046,6 @@
     }).catch(function () {
       EV.loaded = true;
       renderEval();
-    });
-  }
-
-  function loadDp2() {
-    api("/api/dp2").then(function (d) {
-      EV.dp2 = d || { models: [] };
-      if (EV.tab === "depth") renderEval();
-    }).catch(function () {
-      EV.dp2 = { models: [] };
-      if (EV.tab === "depth") renderEval();
     });
   }
 

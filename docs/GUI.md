@@ -949,7 +949,46 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 版本号：`style.css?v=124 → 125`（8 个页面同步）、`home.js?v=4 → 5`、`lab.js?v=1`。
 
 **验收**：`/lab` 两张卡并排、数据到位（TripoSR 未跑过 → 首跑提示；Depth Pro 2 → 0.2485 与「不接主路径」），
-开始页出现四张卡且打字动画能滚到 Depth Pro 2。截图 `.tmp/gui-bug/lab-page.png`、`.tmp/gui-bug/home-lab-card.png`。
+开始页出现四张卡且打字动画能滚到 Depth Pro 2。
+---
+
+## 32. 实验室页改版：从「两张说明卡」变成工作台的一个分区（2026-12-09）
+
+第一版 `/lab` 是薄壳页（`.shellwrap` + 两张 `article.labCard`），交付后收到六条反馈：背景没做、鼠标光效没有、和另外三个工作台不像一套、小字太多、深度先验不该留在「场景」页签、Depth Pro 2 应该有自己出图的能力。这一节记改法。
+
+### 32.1 外壳：跟 `cap.html` / `char.html` / `index.html` 同一套
+
+`<body>` 第一层是 `.aurora`（三个 `i.blob`），然后 `.app > header.topbar + main.main > .pane[data-pane]`。顶栏左边品牌 + 分区胶囊（`单图前馈` / `深度先验`），右边 `← 开始页`、GPU 芯片、状态灯。分区切换直接用 `panes.js?v=4`（`data-ptab` / `data-pane` / hash / localStorage），胶囊宽度交给 `dock.js`。
+
+薄壳页的 `.shellwrap` 只保留给 `/ff` 与 `/pick`（它们是「从别处点进来的一次性页面」，不该有分区栏），但同样补上了 `.aurora`，否则玻璃卡没有可模糊的背景，光斑也看不出来。
+
+### 32.2 鼠标光效：先删掉把它压住的那两条样式
+
+`glass.js` 的委托只看 `.card, .figtile`，写 `--spot-x/--spot-y/--spot-a` 与 `--tilt-x/--tilt-y`；`.card.is-lit` 才有 2° 倾斜。旧版 `.labCard` 自己写了 `transition` 和 `.labCard:hover { transform: translateY(-2px) }`，与 `.card.is-lit` 同权重且更靠后——光斑照得到，倾斜永远不生效。改版把这一段整块删了，lab 卡只保留 `.card` 本体，卡内的数据块统一用 `.figtile`（否则不吃光斑）。
+
+### 32.3 Depth Pro 2 自己出图：`scripts/dp2-infer.py` + 两个接口
+
+| 位置 | 内容 |
+|---|---|
+| `scripts/dp2-infer.py` | CLI：`--image` `--out` `--model S|B` `--focal`。读 `.tools/ml-depth-pro-2/weights/DepthPro2-<M>/`，`DepthPro2(precision=float32)` 严格加载；模型自带的 FOV 头这次没随权重下发（`net.fov is None`），所以焦距按 `--focal` → EXIF → `0.866*width`（60° 视场假设）的顺序取，来源写进 meta |
+| `POST /api/dp2/infer` | 收 `{name, data(base64), model}`，写 `results/dp2-infer/<YYYYmmdd-HHMMSS>_dp2/`，`subprocess` 调脚本，返回该次 `*-meta.json` |
+| `GET /api/dp2/infer/runs` | 扫 `results/dp2-infer/*/`，按目录名倒序，每项带 `urls` |
+| `results/dp2-infer/<set>/` | `input.png`、`input-depth.png`（turbo 彩色，近红远蓝）、`input-depth16.png`（16 位反深度）、`input-depth.npy`（米）、`input-cloud.ply`（最多 30 万点的着色点云）、`input-meta.json` |
+
+前端：模型下拉（S 约 0.4 s/张、B 约 1 s/张）→ 选图 → 「生成深度图」，出彩色图 + 焦距 / 深度范围 / 耗时三块 + 三个下载（彩色 PNG / 16 位 PNG / PLY）。下面「生成过的」是历史缩略图，点一下把那一组结果重新铺开（`pane:show` 时重拉 `/api/dp2/infer/runs`）。
+
+### 32.4 深度先验从「场景」页签里撤掉
+
+`index.html` 删掉 `data-tab="depth"` 的按钮，`app.js` 删掉 `if (EV.tab === "depth")` 整块、`loadDp2()`、`EV.dp2` 字段。**`/api/dp2` 与 `dp2_state()` 留着**——实验室页的「整场拟尺度 abs_rel」还要用同一份 JSON，口径只有一个来源。
+
+### 32.5 薄壳页的边距与小字
+
+- `.shellwrap > .card` 补 `padding: var(--s-3-5) var(--s4)`：`.pane.is-on > .card` 本来就有内边距，薄壳页的 `.card` 没有，字一直贴着卡边。
+- `/ff` 参数行最后一个输入框原来溢出卡外：`.src input[type=number] { width: 160px }` 比 `.srcOpts .srcNum { width: 100% }` 更具体。补一条 `.src .srcOpts input.srcNum { width: 100%; min-width: 0 }`。
+- 小字：`.srcLead` 12.5 → 13.5px / 1.75，`.srcRow + .srcRow` 12 → `--s3`，`.srcHist` 上距 `--s4`，去掉实验室页的 `labTag` 角标与三行 `dt` 小字，改成一段正常字号说明。
+
+版本：`style.css?v=126`（8 个页面同步）、`lab.js?v=3`。验收截图在 `.tmp/gui-bug/`：`lab-single.png`、`lab-depth.png`、`lab-depth-result3.png`、`ff-aurora.png`、`pick-aurora.png`、`ws-eval.png`。
+截图 `.tmp/gui-bug/lab-page.png`、`.tmp/gui-bug/home-lab-card.png`。
 
 
 

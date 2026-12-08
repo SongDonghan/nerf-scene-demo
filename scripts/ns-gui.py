@@ -619,6 +619,9 @@ def brush_splat(run_dir: Path) -> dict | None:
 # .venv-ff 里只装 TripoSR 需要的纯 python 包（transformers/trimesh/omegaconf/...），不装 torch，
 # 避免两套 CUDA 扩展互相打烂。ff-env 通过 PYTHONPATH 挂在主解释器后面。
 FF_DIR = ROOT / "outputs" / "_ff"
+DP2_DIR = RESULTS / "dp2-infer"            # Depth Pro 2 单图深度的产物目录
+DP2_PY = ROOT / ".venv-dp2" / "Scripts" / "python.exe"
+DP2_LOCK = threading.Lock()
 FF_PY = ROOT / ".venv" / "Scripts" / "python.exe"
 FF_SITE = ROOT / ".venv-ff" / "Lib" / "site-packages"
 FFJOB: dict = {}
@@ -824,7 +827,77 @@ def ff_start(image_name: str, data_b64: str, opts: dict | None = None) -> dict:
         FFJOB = {"id": set_name, "proc": p, "image": img.name, "at": time.time()}
         return {"ok": True, "set": set_name}
 
-# ---- 少图采集：从数据集里挑几张图，造子集再起训练
+# ---- Depth Pro 2 单图深度：产物在 results/dp2-infer/，一次生成一个目录
+def dp2_runs() -> list:
+    """results/dp2-infer 下每次生成一个目录，读 meta 给实验室页列出来。"""
+    out = []
+    if not DP2_DIR.exists():
+        return out
+    for d in sorted(DP2_DIR.iterdir(), key=lambda x: x.name, reverse=True):
+        if not d.is_dir() or not SAFE_NAME.match(d.name):
+            continue
+        metas = sorted(d.glob("*-meta.json"))
+        if not metas:
+            continue
+        try:
+            meta = json.loads(metas[0].read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        meta = dict(meta)
+        meta["set"] = d.name
+        meta["urls"] = {k: "/results/dp2-infer/%s/%s" % (d.name, v)
+                        for k, v in (meta.get("files") or {}).items()}
+        out.append(meta)
+    return out
+
+
+def dp2_infer(image_name: str, data_b64: str, model: str) -> dict:
+    """收一张图，跑 scripts/dp2-infer.py，回彩色深度图那几件产物。"""
+    model = (model or "S").upper()
+    if model not in ("S", "B"):
+        return {"error": "模型只有 S 和 B 两档"}
+    if not DP2_PY.exists():
+        return {"error": "缺 .venv-dp2（Depth Pro 2 要 python>=3.11 + torch）"}
+    if not DP2_LOCK.acquire(blocking=False):
+        return {"error": "上一张还在算，等它出结果"}
+    try:
+        payload = data_b64.split(",", 1)[-1]
+        raw = base64.b64decode(payload)
+        if not raw:
+            return {"error": "没有收到图片"}
+        ext = (Path(image_name or "input.png").suffix or ".png").lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+            ext = ".png"
+        set_name = time.strftime("%Y%m%d-%H%M%S") + "_dp2"
+        d = DP2_DIR / set_name
+        d.mkdir(parents=True, exist_ok=True)
+        img = d / ("input" + ext)
+        img.write_bytes(raw)
+        cmd = [str(DP2_PY), str(ROOT / "scripts" / "dp2-infer.py"),
+               "--image", str(img), "--out", str(d), "--model", model]
+        t0 = time.time()
+        proc = subprocess.run(cmd, cwd=str(ROOT), env=tool_env(),
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              stdin=subprocess.DEVNULL, timeout=600)
+        txt = proc.stdout.decode("utf-8", "replace")
+        (d / "infer.log").write_text(txt, encoding="utf-8")
+        metas = sorted(d.glob("*-meta.json"))
+        if not metas:
+            return {"error": "没出结果：" + txt[-400:]}
+        meta = json.loads(metas[0].read_text(encoding="utf-8"))
+        meta["set"] = set_name
+        meta["urls"] = {k: "/results/dp2-infer/%s/%s" % (set_name, v)
+                        for k, v in (meta.get("files") or {}).items()}
+        meta["total_seconds"] = round(time.time() - t0, 2)
+        return dict(ok=True, **meta)
+    except subprocess.TimeoutExpired:
+        return {"error": "跑超过 10 分钟，算失败"}
+    except Exception as exc:
+        return {"error": str(exc)}
+    finally:
+        DP2_LOCK.release()
+
+
 def ds_frames(data_rel: str) -> list:
     """按 transforms.json 的帧序列出图片（帧号就是 views-subset 的 --index）。"""
     d = (ROOT / data_rel).resolve()
@@ -2031,6 +2104,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "lab.js")
         if u.path == "/api/lab":
             return self.send_json(lab_state())
+        if u.path == "/api/dp2/infer/runs":
+            return self.send_json({"runs": dp2_runs()})
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewers":
@@ -2119,6 +2194,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/ff_start":
             return self.send_json(ff_start(str(body.get("name") or ""),
                                             str(body.get("data") or ""), body))
+        if u.path == "/api/dp2/infer":
+            return self.send_json(dp2_infer(str(body.get("name") or ""),
+                                            str(body.get("data") or ""),
+                                            str(body.get("model") or "S")))
         if u.path == "/api/pick_start":
             return self.send_json(self.pick_start(body))
         if u.path == "/api/viewer_stop":

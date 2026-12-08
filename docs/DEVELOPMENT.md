@@ -3295,6 +3295,51 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 
 开始页四张卡里「实验室」那张在截图里偏紫，查过 `getComputedStyle`：四张卡的 `background` / `border` / `filter` / `opacity` 完全相同，
 `:hover`、`:focus`、`:active` 都是 `false`——偏紫是右下角那团 aurora 光斑透出来的，不是样式写错。
+---
+
+## 52. 实验室页改成工作台分区 + Depth Pro 2 出图入口（2026-12-09）
+
+### 52.1 一句话
+
+把 `/lab` 从「两张说明卡」升级成和人物/场景/采集同一套外壳的第四个工作台，并给 Depth Pro 2 补上真正能出图的能力（选图 → 米制深度 → 彩色深度图/16 位/点云），同时把它从「场景」页签里撤掉。
+
+### 52.2 六条改动
+
+| # | 反馈 | 改法 |
+|---|---|---|
+| 1 | 背景没做 | `lab.html` 补 `.aurora`（三个 `i.blob.b1/b2/b3`）；顺带给 `ff.html`、`pick.html` 两个薄壳也补上，薄壳页从此也有可模糊的底 |
+| 2 | 鼠标光效没有 | 删掉 `.labCard` 自写的 `transition` 与 `:hover { transform: translateY(-2px) }`（它压住了 `.card.is-lit` 的 2° 倾斜）；卡内数据块改用 `.figtile` 才吃 `glass.js` 的光斑 |
+| 3 | 和另外三个不统一 | 换成 `.aurora + .app + header.topbar + main.main > .pane` 同一套外壳，分区胶囊走 `panes.js?v=4` / `dock.js`，两个分区：单图前馈 / 深度先验 |
+| 4 | 小字多、边距贴 | 去掉 `labTag` 与三行 `dt`；`.shellwrap > .card` 补 `padding: var(--s-3-5) var(--s4)`；`.srcLead` 12.5→13.5px/1.75、`.srcRow + .srcRow` →`--s3`、`.srcHist` 上距 `--s4`；修 `.src .srcOpts input.srcNum { width:100%; min-width:0 }`（原来被 `.src input[type=number]` 的 160px 压过，参数行溢出卡外） |
+| 5 | 深度先验别留在场景里 | `index.html` 删 `data-tab="depth"` 按钮；`app.js` 删 `if (EV.tab === "depth")` 整块、`loadDp2()`、`EV.dp2`。`/api/dp2` 与 `dp2_state()` 保留给实验室 |
+| 6 | Depth Pro 2 要能自己出图 | 新增 `scripts/dp2-infer.py` + `POST /api/dp2/infer` + `GET /api/dp2/infer/runs`；实验室「深度先验」分区里选图/选 S·B → 出彩色深度图 + 焦距/深度范围/耗时 + 三个下载 + 历史缩略图 |
+
+### 52.3 新的脚本与接口
+
+`scripts/dp2-infer.py`（在 `.venv-dp2` 里跑）：
+
+- 入口：`--image <png|jpg> --out <dir> [--model S|B] [--focal <px>]`；
+- 权重：`.tools/ml-depth-pro-2/weights/DepthPro2-<M>/model.safetensors`，缺了会提示先跑 `dp2-eval.py --model X`；
+- 焦距：这一版权重没带 FOV 头（`net.fov is None`），按 `--focal` → EXIF → `0.866*width`（60° 视场）取，`meta.focal_source` 记来源；
+- 产物：`input.png` / `input-depth.png`（turbo 彩色，近红远蓝）/ `input-depth16.png`（16 位反深度）/ `input-depth.npy`（米）/ `input-cloud.ply`（着色点云，最多 30 万点）/ `input-meta.json`。
+
+接口：`POST /api/dp2/infer`（base64 图 + model，串行锁防并发，单次超时 600 s）、`GET /api/dp2/infer/runs`（按目录名倒序）。静态产物直接走已有的 `/results/` 前缀。
+
+实测（`data/eval_grid_120/images/eval_0000.png`，640×480，S 档）：模型 0.63 s，整条 POST 往返 8.91 s（含进程冷启），`f_px=554.2`，深度 1.149–17.703 m，76800 点；彩色图近处球暗红、地面由绿到蓝、地平线深蓝，与 README 配色一致。
+
+### 52.4 按四条完成定义自查
+
+1. **CLI 跑得通**：`dp2-infer.py` 单独可跑，产物六个文件齐全；
+2. **API 出结构化 JSON**：`/api/dp2/infer` 直接返回 `*-meta.json` 的内容（含 `urls`），前端不解析日志；
+3. **GUI 有真实可点入口**：开始页第四张卡 → `/lab` →「深度先验」→ 选图 → 生成 → 图与三个下载；
+4. **截图与文档**：`.tmp/gui-bug/lab-depth-result3.png` 等六张，docs/GUI.md §32 与本文 §52。
+
+### 52.5 事故：`app.js` 被写成 0 字节
+
+删 `depth` 分支前先读全文，`ops_read_files({offset:1, limit:100000})` 返回 0 条，脚本把空字符串算成结果直接覆盖，`app.js` 变 0 字节。`git checkout -- scripts/gui/app.js` 恢复到 76396 B，再按 700 行分三次读（1 / 701 / 1401，共 1982 行）重做删除，`node --check` 通过。
+
+**教训**：读大文件必须分块（700 行一档），且写之前先断言拿到的行数非 0；`limit` 给太大时工具返回空而不是截断。
+
 
 
 
