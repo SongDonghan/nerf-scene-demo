@@ -3259,6 +3259,43 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 
 ①场景重打光/材质分解 ②光追实验 P4 ③深度先验训练期正则 A/B/C（保留文档不排期）④单视角 DP2 种子接主路径
 ⑤剪影 0.8110→0.85 硬判据（改参考值）⑥围度 75.7 cm 口径 ⑦20 场景横向评测表（降后台）。详见 ROADMAP §8.2。
+---
+
+## 51. 开始页加「实验室」入口：把 TripoSR 与 Depth Pro 2 从文档搬进界面（2026-12-09）
+
+### 51.1 为什么要一个「实验室」页
+
+`§50` 把主线收成「人进场景」之后，TripoSR（单图前馈）与 Depth Pro 2（单目米制深度）都成了旁支。
+旁支不排期，但也不能只躺在 DEVELOPMENT.md 里——它们各自回答一个真实问题：
+没有多视角时能不能直接出场景、单目深度到底够不够准。做成一张只读页，比在正文里写三段更容易被看见。
+
+### 51.2 改了什么
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/gui/lab.html` | 新增，两张 `article.card.labCard`（TripoSR / Depth Pro 2）+ 页脚边界说明 |
+| `scripts/gui/lab.js` | 新增，`fetch('/api/lab')` 填数；TripoSR 首跑提示、DP2 取 `-S` 档并出四位小数与判定 |
+| `scripts/gui/style.css` | 新增「实验室页」一段（`.labGrid/.labCard/.labTag/.labLead/.labRows/.labRow/.labGo/.labNote`），升 `v=125` |
+| `scripts/ns-gui.py` | 新增 `lab_state()` 与 `GET /lab`、`GET /lab.js`、`GET /api/lab` |
+| `scripts/gui/home.html` | 加第四张卡 `a.modcard href="/lab"` |
+| `scripts/gui/home.js` | 打字词表 10 → 14 条（补 Triplane NeRF / Monocular Metric Depth / Depth Pro 2 / DINOv2），升 `v=5` |
+
+`lab_state()` 的设计原则：**不重新计算，只聚合已有状态**。
+`triposr` 取 `ff_runs()` 的条数与首条的 `at/seconds/splats`，`dp2` 直接复用 `dp2_state()`，
+这样实验室页与评测页的判定口径永远一致（整场一个尺度，`0.2485` 那个数只有一个来源）。
+
+### 51.3 按四条完成定义自查
+
+1. **CLI 跑得通**：本页不新增 CLI，数据来自已有的 `outputs/_ff` 与 `results/dp2-*.json`；
+2. **API 出结构化 JSON**：`GET /api/lab` 返回 `{triposr:{runs,latest,splats,seconds}, dp2:{...}}`，前端不解析任何日志；
+3. **GUI 有真实可点入口**：开始页第四张卡 → `/lab` → 两张卡各自跳 `/ff` 与 `/ws#eval`；
+4. **截图与文档**：`.tmp/gui-bug/lab-page.png`、`.tmp/gui-bug/home-lab-card.png`，本文 §51 与 docs/GUI.md §31。
+
+### 51.4 一个视觉细节
+
+开始页四张卡里「实验室」那张在截图里偏紫，查过 `getComputedStyle`：四张卡的 `background` / `border` / `filter` / `opacity` 完全相同，
+`:hover`、`:focus`、`:active` 都是 `false`——偏紫是右下角那团 aurora 光斑透出来的，不是样式写错。
+
 
 
 

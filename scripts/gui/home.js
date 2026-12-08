@@ -3,7 +3,9 @@
    右侧两张卡不进 JS——它们就是链接，动效由 CSS 与视图转场负责。 */
 (function () {
   var REDUCE = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var WORDS = ["3D Gaussian Splatting", "COLMAP SfM", "Poisson Reconstruction", "YuNet", "Umeyama + ICP", "TripoSR", "Gsplat", "Anny", "Mixamo", "Marching Cubes"];
+  /* 词表就是这条产品的技术清单：前面是主路径在用的，最后三样是实验室里的
+     （TripoSR 单图前馈、度量深度 Depth Pro 2、它背后的单目深度网络与骨干）。 */
+  var WORDS = ["3D Gaussian Splatting", "COLMAP SfM", "Poisson Reconstruction", "YuNet", "Umeyama + ICP", "TripoSR", "Gsplat", "Anny", "Mixamo", "Marching Cubes", "Triplane NeRF", "Monocular Metric Depth", "Depth Pro 2", "DINOv2"];
 
   var elWord = document.getElementById("typeWord");
   var elCaret = document.getElementById("typeCaret");

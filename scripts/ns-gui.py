@@ -322,6 +322,25 @@ def dp2_state() -> dict:
     }
 
 
+def lab_state() -> dict:
+    """实验室页：TripoSR 与深度先验，两个没进主路径的技术。
+
+    只读现成产物：outputs/_ff 里的单图生成目录，和 scripts/dp2-eval.py 写的
+    results/dp2-*.json。指标一律在脚本里算完，这里不重算。
+    """
+    runs = ff_runs()
+    head = runs[0] if runs else {}
+    return {
+        "triposr": {
+            "runs": len(runs),
+            "latest": head.get("at"),
+            "splats": head.get("splats"),
+            "seconds": head.get("seconds"),
+        },
+        "dp2": dp2_state(),
+    }
+
+
 def live_eval_state(run_dir: Path | None) -> dict:
     """实时评测历史：ns-preview.py 每个 checkpoint 追加一行到 preview/live.jsonl。"""
     if run_dir is None:
@@ -2005,6 +2024,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(self.eval_payload())
         if u.path == "/api/dp2":
             return self.send_json(dp2_state())
+        if u.path == "/lab":
+            # 实验室：没进主路径的两条技术，各自给一个真入口
+            return self.send_file(GUI_DIR / "lab.html")
+        if u.path == "/lab.js":
+            return self.send_file(GUI_DIR / "lab.js")
+        if u.path == "/api/lab":
+            return self.send_json(lab_state())
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewers":

@@ -915,5 +915,42 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 28.13 vs 25.67 三个数，列表里三行是种子 76,487 点（1.80× 尺度、第 4140 步追上）、基线 353 点 25.67 dB、
 开局 7.1 vs 12.9。截图 `.tmp/gui-bug/dp2-seed-ab.png`。
 
+## 31. 开始页第四个入口「实验室」：把没上场的两条技术摆出来（2026-12-09）
+
+主路径收成「人进场景」之后，TripoSR 与 Depth Pro 2 都不在链路上。这两样各自回答一个还没被回答的问题
+（没有多视角时能不能直接出场景 / 单目深度到底够不够准），所以做成一张只读页，而不是塞回主流程。
+
+**页面**：`scripts/gui/lab.html` + `scripts/gui/lab.js`，路由 `/lab`。两张 `article.card.labCard` 并排：
+
+- **TripoSR**（标签「单图前馈」）：一句话「一张照片直接出一个能走进去的高斯场景，不用 COLMAP、不用训练，约 30 秒」；
+  数据取 `/api/lab` 的 `triposr.runs / latest / splats / seconds`；`runs === 0` 时显示「还没跑过，点下面的入口就是第一次」，
+  否则显示「已跑 N 次，最近 <时间> · <秒> s · <高斯数> 个高斯」；右下入口 `/ff`（单图生成）。
+- **Depth Pro 2**（标签「只做训练期正则」）：一句话「单张图出每个像素的米制深度和焦距，用来量几何，或者当训练期的深度监督」；
+  数据取 `/api/lab` 的 `dp2.models`，优先选 model 以 `-S` 结尾且 `deploy_abs_rel` 非空的那一档（与评测页同一口径：**整场一个尺度**）；
+  显示四位小数 +「模型名 · 帧数 · 阈值 · 参考 splatfacto 0.5005」；结论按 `verdict` 分「可接线」/「不接主路径：<note>」；
+  右下入口 `/ws#eval`（评测页的深度先验页签）。
+- 页脚一句「两条都留着，但不排期：它们回答的是「没有多视角时怎么办」和「深度到底够不够准」」，把边界写在卡外面。
+
+**后端**：`ns-gui.py` 加 `lab_state()` 与三个路由 `GET /lab`、`GET /lab.js`、`GET /api/lab`。
+`lab_state()` 只做聚合，不重复算任何东西：
+
+- `triposr` ← `ff_runs()` 的条数与 `runs[0]` 的 `at / seconds / splats`；
+- `dp2` ← 直接调 `dp2_state()`（和评测页共用一份 JSON 口径）。
+
+数据来源仍是 `outputs/_ff` 的 run 目录与 `results/dp2-*.json`，**GUI 只读 JSON，不解析日志**。
+
+**样式**：`style.css` 新增 `.labGrid / .labCard / .labTag / .labLead / .labRows / .labRow / .labGo / .labNote` 一小段，
+卡片沿用开始页那套 `.card` 玻璃质感，只补 hover 抬升与 640px 单列；所有尺寸都走既有令牌（`--s3 / --s4 / --s-3-5 / --lg-shadow-lift`），不新造变量。
+
+**开始页**：`home.html` 在「采集」卡之后加第四张 `a.modcard href="/lab"`（标题「实验室」+ 同一条箭头）；
+`home.js` 的打字词表从 10 条扩到 14 条，补上 `Triplane NeRF / Monocular Metric Depth / Depth Pro 2 / DINOv2`，
+让封面自己把这两条技术的名字念出来。
+
+版本号：`style.css?v=124 → 125`（8 个页面同步）、`home.js?v=4 → 5`、`lab.js?v=1`。
+
+**验收**：`/lab` 两张卡并排、数据到位（TripoSR 未跑过 → 首跑提示；Depth Pro 2 → 0.2485 与「不接主路径」），
+开始页出现四张卡且打字动画能滚到 Depth Pro 2。截图 `.tmp/gui-bug/lab-page.png`、`.tmp/gui-bug/home-lab-card.png`。
+
+
 
 

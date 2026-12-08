@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="实验室：没进主路径的两条技术——TripoSR 单图前馈与 Depth Pro 2 单目米制深度。">
+<title>实验室 · person-in-scene</title>
+<link rel="stylesheet" href="/style.css?v=125">
+<style>
+  /* Hallmark · 实验室页：样式都在 style.css，这里只补横向不溢出与焦点可见 */
+  html, body { overflow-x: clip; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="shellwrap">
+  <header class="shellhead">
+    <div>
+      <h1>实验室</h1>
+      <p class="shellsub">两条没进主路径的技术：一条快，但几何不可信；一条量得准，但还不够换掉现在的几何。</p>
+    </div>
+    <a href="/">← 回到开始页</a>
+  </header>
+
+  <div class="labGrid">
+
+    <article class="card labCard">
+      <div class="labTop">
+        <h2>TripoSR</h2>
+        <span class="labTag">单图前馈</span>
+      </div>
+      <p class="labLead">一张照片直接出一个能走进去的高斯场景，不用 COLMAP、不用训练，约 30 秒。</p>
+      <dl class="labRows">
+        <div class="labRow"><dt>在管线里的位置</dt><dd>单图那条支线，不是「人进场景」的主路径</dd></div>
+        <div class="labRow"><dt>本机跑过的</dt><dd id="tsRuns">—</dd></div>
+        <div class="labRow"><dt>结论</dt><dd>看构图和配色可以，几何不可信，不拿来当合成用的场景</dd></div>
+      </dl>
+      <div class="labActions"><a class="labGo" href="/ff">打开单图生成<span aria-hidden="true">→</span></a></div>
+    </article>
+
+    <article class="card labCard">
+      <div class="labTop">
+        <h2>Depth Pro 2</h2>
+        <span class="labTag" id="dpTag">单目米制深度</span>
+      </div>
+      <p class="labLead">单张图出每个像素的米制深度和焦距，用来量几何，或者当训练期的深度监督。</p>
+      <dl class="labRows">
+        <div class="labRow"><dt>在管线里的位置</dt><dd>离线评测；计划里只做训练期正则，不替换场景几何</dd></div>
+        <div class="labRow"><dt>整场拟尺度 abs_rel</dt><dd id="dpAbs">—</dd></div>
+        <div class="labRow"><dt>结论</dt><dd id="dpVerdict">—</dd></div>
+      </dl>
+      <div class="labActions"><a class="labGo" href="/ws#eval">在评测页看数字<span aria-hidden="true">→</span></a></div>
+    </article>
+
+  </div>
+
+  <p class="labNote">两条都留着，但不排期：它们回答的是「没有多视角时怎么办」和「深度到底够不够准」，<br>而主路径现在卡在合成与光照——场景已经有 3DGS 外观和可用深度，人物是网格，自带法线。</p>
+</div>
+<script src="/glass.js?v=3"></script>
+<script src="/lab.js?v=1"></script>
+</body>
+</html>
