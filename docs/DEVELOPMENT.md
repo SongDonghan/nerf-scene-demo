@@ -3445,6 +3445,24 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 - 现成的 `scripts/gui/pointcloud.js` 读不了这份 ply：它按 `export-pointcloud.py` 的 20 字节定长记录解析，而 `dp2-infer.py` 写的是标准 `binary_little_endian` ply。与其改那个查看器，不如在 `dp2.js` 里写个只认 xyz+rgb 的小预览器。
 - `#dpFigs` 用 `auto-fit, minmax(150px, 1fr)` 时，3×150px 加间隙略超右侧栏宽度，会退成两列把第三块甩到下一行；固定 `repeat(3, minmax(0,1fr))` 更稳。
 
+#### 产物预览的三个切换统一成停靠栏胶囊
+
+用户口径：「图一的按钮换成图二的样式，以后所有的条式选择按钮都按这样设计。」
+
+**改动**
+
+- `scripts/gui/dp2.html`：`#dpPrevSeg` 的 class 从 `seg dpPrevSeg` 改成 `seg dock dpPrevSeg`。
+- `scripts/gui/dock.js`：文件头注释写明这条约定（条式选择按钮一律走 `.seg.dock` + `button.tab`，胶囊由这里统一投放）。
+
+**完成定义**
+
+1. 「查看」页的三个切换是玻璃底 + 描边胶囊，跟顶栏三页签、评测分组、数据来源长得一样；
+2. 胶囊与当前项等宽并跟着切（实测 dock 宽 228px，胶囊 84px 正压在「彩色深度图」上）；
+3. 结果区初次显形（`hidden` 去掉）后胶囊位置仍然正确；
+4. 页面里没有第二处自绘的选中态胶囊。
+
+**约定**：新增条式选择按钮不要另写样式，直接 `<div class="seg dock" role="tablist">` + `<button class="tab is-on">`，切换时只改 `is-on` / `aria-selected`，胶囊位置交给 `dock.js` 跟。
+
 
 
 

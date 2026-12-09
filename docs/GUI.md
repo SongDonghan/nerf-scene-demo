@@ -1059,6 +1059,16 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 - `ns-gui` 的静态路由是一个文件一条 `if`，新增页面必须同时加 `/xxx.html` 与 `/xxx.js` 两条，否则 404、页面静默退回原生控件。
 - `.pane.labPane.is-on > .card { flex: 1 1 auto }` 只有在父级是 flex 时才生效；给 `.main` 加 `display:flex` 必须限定在 `body[data-pane-key^="lab."]`，否则会改掉场景工作台的网格布局。
 
+### 37. 条式选择按钮统一成停靠栏胶囊
+
+`/lab/dp2`「查看」页的 彩色深度图 / 16 位灰度 / 点云 一开始是自制的深色圆角块（`.seg` + `.tab.is-on` 自带选中态），跟顶栏分区、数据来源、评测分组那套玻璃胶囊不是一回事。
+
+做法：`#dpPrevSeg` 补上 `dock` 类（`class="seg dock dpPrevSeg"`），选中态胶囊交给 `dock.js`——它扫描页面里所有 `.dock`，自动插入 `.tabpill`，按当前 `.is-on` 项的 `offsetLeft` / `offsetWidth` 定位，并在 `MutationObserver`（class / aria-selected）、`ResizeObserver`、`pane:show` 三种时机重新贴合。
+
+**约定（以后照此办理）：凡是条式选择按钮，都写成 `<div class="seg dock">` + `<button class="tab">`（或 `a`），页面自己不再画选中态胶囊。** 现在 `#capKind`、`#chrClips`、`#chrBody`、`#evalTabs`、数据来源、`#dpPrevSeg` 都是这一套。
+
+**坑**：`#dpPrevSeg` 初始带 `hidden`，`dock.js` boot 时量到的是 0 宽；胶囊能在元素显形后回到正确位置，靠的就是上面那两个观察器，别顺手摘掉。
+
 
 
 
