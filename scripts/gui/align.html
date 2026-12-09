@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>静态对位 · person-in-scene</title>
 <meta name="description" content="阶段1 对齐：把人物按米制尺度放到场景地板上，出单帧硬对位图。">
-<link rel="stylesheet" href="/style.css?v=134">
+<link rel="stylesheet" href="/style.css?v=136">
 </head>
 <body data-pane-key="lab.align.pane">
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -18,24 +18,89 @@
     </a>
     <nav class="topnav dock" aria-label="静态对位分区" role="tablist">
       <span class="tabpill" aria-hidden="true"></span>
-      <a href="#view" data-ptab="view" role="tab" class="is-on" aria-selected="true" aria-current="page">结果</a>
+      <a href="#new" data-ptab="new" role="tab" class="is-on" aria-selected="true" aria-current="page">新建</a>
+      <a href="#run" data-ptab="run" role="tab" aria-selected="false">运行</a>
+      <a href="#view" data-ptab="view" role="tab" aria-selected="false">查看</a>
     </nav>
     <div class="topright">
       <a class="homeBack" href="/lab">← 实验室</a>
+      <div class="gpuchip">
+        <span class="track" aria-hidden="true"><i id="gpuBar"></i></span>
+        <span id="gpuName">GPU</span>
+        <span class="num" id="gpuText">--</span>
+      </div>
       <div class="status" id="state"><span class="statusRule" aria-hidden="true"></span><span id="stateText">就绪</span></div>
     </div>
   </header>
 
   <main class="main" id="top">
-    <div class="pane labPane is-on" data-pane="view">
-      <section class="card" aria-label="硬对位结果">
+
+    <div class="pane labPane is-on" data-pane="new">
+      <section class="card" aria-label="新建">
         <div class="evalhead">
-          <h2>单帧硬对位</h2>
+          <h2>静态对位</h2>
           <span class="evalmeta num" id="alMeta">阶段1 · 对齐</span>
         </div>
-        <p class="labIntro">场景点云反推米制尺度与地平面，人物按真实身高与脚底原点放上去，机位从原照片里挑「能看见空地板」的一帧。图里的人物是静态 bind 姿势，先只验站位，不验光照。</p>
+        <p class="labIntro">场景点云反推米制尺度与地平面，人物按真实身高与脚底原点放上去，机位从原照片里挑「能看见空地板」的一帧。跑一次约 1–2 分钟，出图是静态 bind 姿势，先只验站位。</p>
 
-        <div class="seg dock dpPrevSeg" id="alRuns" role="tablist" aria-label="场景" hidden></div>
+        <div class="dpCtl alCtl">
+          <div class="field alFieldScene">
+            <label for="alScene">场景</label>
+            <select id="alScene"></select>
+          </div>
+          <div class="field alFieldPerson">
+            <label for="alPerson">人物</label>
+            <select id="alPerson"></select>
+          </div>
+          <div class="field">
+            <label for="alCamH">相机高度</label>
+            <input id="alCamH" type="number" step="0.05" min="0.6" max="2.6" value="1.6">
+          </div>
+          <div class="field">
+            <label for="alFill">占画比</label>
+            <input id="alFill" type="number" step="0.05" min="0.2" max="0.95" value="0.55">
+          </div>
+          <div class="field">
+            <label for="alFrame">机位帧</label>
+            <input id="alFrame" type="number" step="1" value="-1">
+          </div>
+          <div class="field alFieldWide">
+            <label for="alYaw">朝向</label>
+            <input id="alYaw" type="number" step="5" placeholder="留空 = 面向相机">
+          </div>
+          <button class="btn solid dpGo" id="alGo" type="button" disabled>生成对位</button>
+        </div>
+        <p class="dpMsg" id="alMsg" hidden></p>
+        <p class="alNote">「机位帧」填 -1 让脚本自己挑能看见地板的相机；「朝向」留空表示人物面向相机，「相机高度」只在场景没有可信地平面时才需要改。</p>
+      </section>
+    </div>
+
+    <div class="pane labPane" data-pane="run">
+      <section class="card" aria-label="运行">
+        <div class="evalhead">
+          <h2>运行</h2>
+          <span class="evalmeta num" id="alRunSet">—</span>
+        </div>
+        <p class="labIntro">三步串着跑：场景点云反推尺度与地平面 → 人物身高与脚底原点 → 按选好的机位把人物放上去。每一步的输出都写在这里。</p>
+        <dl class="evalfigs" id="alRunFigs">
+          <div class="figtile"><dt>状态</dt><dd id="alRunState">空闲</dd></div>
+          <div class="figtile"><dt>场景</dt><dd id="alRunScene">—</dd></div>
+          <div class="figtile"><dt>人物</dt><dd id="alRunPerson">—</dd></div>
+        </dl>
+        <pre class="srcLog" id="alLog" hidden></pre>
+        <p class="dpEmpty" id="alRunEmpty">还没有跑过；到「新建」里选好场景和人物跑一次。</p>
+      </section>
+    </div>
+
+    <div class="pane labPane" data-pane="view">
+      <section class="card" aria-label="结果">
+        <div class="evalhead">
+          <h2>单帧硬对位</h2>
+          <span class="evalmeta num" id="alViewMeta">阶段1 · 对齐</span>
+        </div>
+        <p class="labIntro">同一批产物：图里人物站在地板上，右侧是这次反推出来的尺度、机位与地平面读数。旧的几次也能从这里切回去看。</p>
+
+        <div class="seg dock dpPrevSeg" id="alRuns" role="tablist" aria-label="对位结果" hidden></div>
 
         <div class="dpBody" id="alBody" hidden>
           <figure class="dpFig">
@@ -50,14 +115,15 @@
           </div>
         </div>
 
-        <p class="dpEmpty" id="alEmpty">还没有对位结果；先在仓库里跑 scripts/studio-align.py。</p>
+        <p class="dpEmpty" id="alEmpty">还没有对位结果；到「新建」里选场景和人物跑一次。</p>
       </section>
     </div>
+
   </main>
 </div>
 <script src="/glass.js?v=4"></script>
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js"></script>
-<script src="/align.js?v=1"></script>
+<script src="/align.js?v=3"></script>
 </body>
 </html>

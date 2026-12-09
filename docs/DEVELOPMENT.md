@@ -3616,3 +3616,23 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 **验证**：`/splat?ff=…` 200,000 高斯正常出图，胶囊 175px 压住「轨道」（按钮左边 174），舞台 1106×453；`/pc?ff=…` 画布 1106×480、读数 200,000 点、「去漫游看高斯」链到 `/splat?ff=<set>`。`/ff#view` 复核未受影响（胶囊 259/53、两行动作组仍是胶囊）。
 
 **版本**：`style.css?v=134`（`.topnav .tab` 规则）、`splat.js?v=13`。
+## 61. 静态对位有了「新建 / 运行 / 查看」，跑一次不再需要命令行（2026-12-10）
+
+`/align` 原来只读 `results/align-*/`，参数只能手敲。现在页面能起任务，链路和命令行完全同一条：
+
+**`scripts/align-run.py`（新）**：只做三件事按顺序跑、透传参数、把 stdout 原样流出 ——
+1. `scene-meta.py --data <scene> --out scene.json --camera-height <h>`
+2. `person-meta.py --glb <person> --out person.json`
+3. `studio-align.py --scene scene.json --person person.json --out <dir> --width --fill [--frame] [--distance] [--yaw]`
+
+任何一步非 0 退出就 `SystemExit`，不会带着半截产物继续。这样 GUI 和终端的行为不会分叉。
+
+**服务端（`ns-gui.py`）**：`ALIGN_DIR = results/align-runs/`；`align_options()` 列可选场景/人物（场景要求 `transforms.json` + `sparse_pc.ply` 同时存在）；`align_start()` 校验路径在仓库内、复制参数、`Popen` 起 `align-run.py`，stdout 直接重定向到 `<run>/align.log`，句柄放进 `ALIGNJOB`（不留引用会被 GC 关掉）；`align_log()` 读日志尾部 + `proc.poll()` 判运行态。路由：`GET /api/align/options|runs|log`、`POST /api/align/run`。
+
+**run 目录**：`results/align-runs/<dataset>-<YYYYmmdd-HHMMSS>/` 里是 `scene.json`、`person.json`、`align.png`、`composite.json`、`align.log`。`align_runs()` 同时扫旧的 `results/align-*/` 和新的 `align-runs/*`，**URL 前缀要分开拼**（旧的是 `/results/<dir>/`，新的是 `/results/align-runs/<dir>/`），否则图 404。
+
+**教训**：`ops_edit_file` 的参数是 `{ path, edits: [...], expectedRevision }`，**不认** `old_string` / `new_string` —— 传错字段会返回 `INVALID_ARGUMENT ... unknown field new_string`，而如果只打印了自己拼的字符串就会以为改成功了（这次踩了两回：`.alCtl` 的 class 与 CSS 都没落盘，页面看着「改了没生效」）。改文本用 `tools.edit({file_path, old_string, new_string})`，改完 grep 一遍确认。
+
+**验证**：`POST /api/align/run`（360_room + walk_fit_tex，1.6 m）→ 15 s 出图，日志三段的 `exit 0` 都在；页面「运行」页签状态从「运行中」到「完成」，`/api/align/runs` 里新记录 `label` 为 `360_room · 01:54`、`image` 为 `/results/align-runs/.../align.png`（HTTP 200）。
+
+**版本**：`align.js?v=3`、`style.css?v=136`。

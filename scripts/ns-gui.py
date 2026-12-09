@@ -622,6 +622,8 @@ FF_DIR = ROOT / "outputs" / "_ff"
 DP2_DIR = RESULTS / "dp2-infer"            # Depth Pro 2 单图深度的产物目录
 DP2_PY = ROOT / ".venv-dp2" / "Scripts" / "python.exe"
 DP2_LOCK = threading.Lock()
+ALIGN_DIR = RESULTS / "align-runs"       # 阶段1 对齐：每次手动跑一个目录
+ALIGNJOB: dict = {}                     # 当前在跑的那一次（日志文件句柄也放这里，别让 GC 关掉）
 FF_PY = ROOT / ".venv" / "Scripts" / "python.exe"
 FF_SITE = ROOT / ".venv-ff" / "Lib" / "site-packages"
 FFJOB: dict = {}
@@ -858,11 +860,15 @@ def align_runs() -> list:
     这里只读现成产物、拼 URL，不重算几何。
     """
     out = []
-    if not RESULTS.exists():
-        return out
-    for d in sorted(RESULTS.iterdir(), key=lambda x: x.name):
-        if not d.is_dir() or not d.name.startswith("align-"):
-            continue
+    dirs = []
+    if RESULTS.exists():
+        # 早期直接落在 results/align-<dataset>/ 的那几张，保留；旧的按名字升序
+        dirs += [d for d in sorted(RESULTS.iterdir(), key=lambda x: x.name)
+                 if d.is_dir() and d.name.startswith("align-") and d.name != ALIGN_DIR.name]
+    if ALIGN_DIR.exists():
+        # 页面上手动跑的，新的在前
+        dirs += [d for d in sorted(ALIGN_DIR.iterdir(), key=lambda x: x.name, reverse=True) if d.is_dir()]
+    for d in dirs:
         png = d / "align.png"
         cj = d / "composite.json"
         if not png.exists() or not cj.exists():
@@ -875,11 +881,18 @@ def align_runs() -> list:
         pe = comp.get("person") or {}
         ca = comp.get("camera") or {}
         gr = comp.get("ground") or {}
+        ds_name = Path(str(sc.get("dataset") or "")).name
+        tail = d.name[len(ds_name) + 1:] if d.name.startswith(ds_name + "-") else ""
+        label = ds_name
+        if len(tail) == 15 and tail[8] == "-":
+            label = "%s · %s:%s" % (ds_name, tail[9:11], tail[11:13])
+        url_base = "/results/align-runs/%s" % d.name if d.parent == ALIGN_DIR else "/results/%s" % d.name
         out.append({
             "name": d.name,
-            "dataset": Path(str(sc.get("dataset") or "")).name,
-            "image": "/results/%s/align.png" % d.name,
-            "composite": "/results/%s/composite.json" % d.name,
+            "dataset": ds_name,
+            "label": label,
+            "image": "%s/align.png" % url_base,
+            "composite": "%s/composite.json" % url_base,
             "points": sc.get("point_count"),
             "frame": ca.get("frame_index"),
             "source_image": Path(str(ca.get("image") or "")).name,
@@ -894,6 +907,106 @@ def align_runs() -> list:
             "render": ca.get("render_size"),
         })
     return out
+
+
+def align_options() -> dict:
+    """「新建」页要的下拉：能跑的场景（有 transforms.json + 点云）与人物 glb。"""
+    scenes = []
+    ns = ROOT / "data" / "ns"
+    if ns.exists():
+        for d in sorted(ns.iterdir(), key=lambda x: x.name):
+            if not d.is_dir():
+                continue
+            tj = d / "transforms.json"
+            pc = d / "sparse_pc.ply"
+            if not tj.exists() or not pc.exists():
+                continue
+            frames = 0
+            try:
+                frames = len(json.loads(tj.read_text(encoding="utf-8")).get("frames") or [])
+            except Exception:
+                frames = 0
+            scenes.append({"name": d.name, "path": "data/ns/" + d.name, "frames": frames})
+    persons = []
+    anny = ROOT / "data" / "anny"
+    if anny.exists():
+        for d in sorted(anny.iterdir(), key=lambda x: x.name):
+            if not d.is_dir():
+                continue
+            for g in sorted(d.glob("*_fit_tex.glb")):
+                persons.append({"name": d.name, "file": g.name,
+                                "path": "data/anny/%s/%s" % (d.name, g.name)})
+    return {"scenes": scenes, "persons": persons}
+
+
+def align_log(set_name: str) -> dict:
+    """「运行」页轮询：返回这次跑的 stdout 与状态。"""
+    if not SAFE_NAME.match(set_name or ""):
+        return {"error": "set 名字不合法"}
+    d = ALIGN_DIR / set_name
+    txt = ""
+    f = d / "align.log"
+    if f.exists():
+        try:
+            txt = f.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            txt = ""
+    proc = ALIGNJOB.get("proc")
+    running = bool(ALIGNJOB.get("set") == set_name and proc is not None and proc.poll() is None)
+    return {"set": set_name, "log": txt[-8000:], "running": running,
+            "done": (d / "align.png").exists(), "at": ALIGNJOB.get("at")}
+
+
+def align_start(body: dict) -> dict:
+    """收一组参数，后台跑 scripts/align-run.py（场景 → 人物 → 硬对位），日志进 run 目录。"""
+    proc = ALIGNJOB.get("proc")
+    if proc is not None and proc.poll() is None:
+        return {"error": "上一次对位还在跑，等它出结果"}
+    ds = str(body.get("dataset") or "").strip()
+    person = str(body.get("person") or "").strip()
+    if not ds or not person:
+        return {"error": "要选场景和人物"}
+    d = (ROOT / ds).resolve()
+    p = (ROOT / person).resolve()
+    try:
+        d.relative_to(ROOT.resolve())
+        p.relative_to(ROOT.resolve())
+    except Exception:
+        return {"error": "路径必须在仓库里"}
+    if not (d / "transforms.json").exists():
+        return {"error": "这个场景没有 transforms.json"}
+    if not p.exists():
+        return {"error": "没有这个人物 glb"}
+    try:
+        cam_h = float(body.get("camera_height") or 1.6)
+        fill = float(body.get("fill") or 0.55)
+        dist = float(body.get("distance") or 0)
+        raw_yaw = body.get("yaw")
+        yaw = float(raw_yaw) if raw_yaw not in (None, "") else None
+        raw_frame = body.get("frame")
+        frame = int(raw_frame) if raw_frame not in (None, "") else -1
+        width = int(body.get("width") or 896)
+    except Exception:
+        return {"error": "相机高度 / 占画比 / 距离 / 朝向 / 帧号 / 宽度要数字"}
+    set_name = "%s-%s" % (d.name, time.strftime("%Y%m%d-%H%M%S"))
+    run_dir = ALIGN_DIR / set_name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    log = open(run_dir / "align.log", "wb")
+    cmd = [str(FF_PY), str(ROOT / "scripts" / "align-run.py"),
+           "--dataset", str(d), "--person", str(p), "--out", str(run_dir),
+           "--camera-height", "%.3f" % cam_h, "--fill", "%.3f" % fill,
+           "--width", str(width)]
+    if dist > 0:
+        cmd += ["--distance", "%.3f" % dist]
+    if yaw is not None:
+        cmd += ["--yaw", "%.3f" % yaw]
+    if frame >= 0:
+        cmd += ["--frame", str(frame)]
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), env=tool_env(),
+                            stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    ALIGNJOB.clear()
+    ALIGNJOB.update({"set": set_name, "proc": proc, "log": log, "at": time.time()})
+    return {"ok": True, "set": set_name}
 
 
 def dp2_infer(image_name: str, data_b64: str, model: str) -> dict:
@@ -2165,6 +2278,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "align.js")
         if u.path == "/api/align":
             return self.send_json({"runs": align_runs()})
+        if u.path == "/api/align/runs":
+            return self.send_json({"runs": align_runs()})
+        if u.path == "/api/align/options":
+            return self.send_json(align_options())
+        if u.path == "/api/align/log":
+            return self.send_json(align_log((q.get("set") or [""])[0]))
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewers":
@@ -2253,6 +2372,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/ff_start":
             return self.send_json(ff_start(str(body.get("name") or ""),
                                             str(body.get("data") or ""), body))
+        if u.path == "/api/align/run":
+            return self.send_json(align_start(body))
         if u.path == "/api/dp2/infer":
             return self.send_json(dp2_infer(str(body.get("name") or ""),
                                             str(body.get("data") or ""),

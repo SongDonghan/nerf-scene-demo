@@ -3847,6 +3847,9 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 .alRow { display: flex; align-items: baseline; gap: 12px; font-size: 13px; line-height: 1.6; }
 .alRow b { flex: 0 0 74px; font-weight: 500; color: var(--muted); }
 .alRow span { min-width: 0; }
+.alNote { margin: var(--s3) 0 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.alCtl .alFieldWide { min-width: 240px; }
+.alCtl .dpGo { margin-left: 0; }
 
 /* 四块读数排一行：3 列会把第四块甩到下一行，留一条大空白 */
 #runFigs { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
