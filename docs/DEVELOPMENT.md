@@ -3494,3 +3494,31 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 
 
 
+
+## 56. person1：两条新视频 → 贴图 GLB
+
+`data/ns/person1` 全部从零跑通，产物 `data/anny/person1/`。
+
+**素材**
+- 全身环绕 `VID_20261209_111512.mp4`（4K 竖屏，29.86 s）→ `fps=4,scale=1080:-1` 抽 119 帧 → `data/ns/person1/images/0001.jpg…0119.jpg`。
+- 头部近景 `VID_20261209_111613(1).mp4` → `scripts/head-frames.py --out data/ns/person1h --every 12 --mask-inflate 1.72` 得 40 帧 + 椭圆 mask。
+
+**COLMAP**（`.tmp/run-colmap-person1.sh`）
+- 全身：`sparse/1` 119 张全部注册（`sparse/0` 只有 2 张，丢掉）。
+- 头部：加 `--ImageReader.mask_path` 后只注册 19/40、1410 点，点数太少没继续做稠密，头直接复用 `data/anny/head1/head.glb`。
+
+**注意 `colmap-to-ns.py` 的 `--out` 是目录**：它在其中写 `transforms.json` 与 `sparse_pc.ply`，不是单文件。少拿 `sparse_pc.ply` 会让 `person-triangulate.py` 的地平面拟合失败、`scale=1.0`，量出来的身高 7.03 m；补上点云后 `scale=0.2423`、身高 1.704 m、肩宽 0.342 m 才算对。
+
+**一条命令出人**
+```bash
+./.venv/Scripts/python.exe scripts/person-build.py --name person1 --scan-head data/anny/head1/head.glb
+```
+约 1.5 分钟：masks 跳（已跑）、keypoints（mediapipe `pose_landmarker_heavy.task`，119 帧里 100 帧关节≥12）、joints3d、anny-fit、rig、正面照片投影 + 30 视角烘焙、Blender 出 3 个动作 × 三版（素模/拟合/贴图）。
+
+**产物**：`walk_fit_tex.glb` 等 9 个动作 GLB（每个 14 MB 左右，含 `face-atlas-mv` 贴图、`AnnyBody` + `scan-head` + `anny-inner-head` 三个 mesh、104 骨），另有 `preview.glb`、`fit.json`、`rig.npz`，并登记进 `data/anny/people.json`。
+
+**看效果**：`/char?person=person1`（人物工作台按 `?person=` 切人，默认 person2），体型三档「标准 / 本人 / 贴图」都在。
+
+**坑**
+- `rembg` 权重默认下到 `~/.u2net`，沙箱不让写用户目录 → `U2NET_HOME=.tmp/u2net` 指到仓库内；`.venv-cv` 里已有 rembg 2.0.69 + onnxruntime，不用再装（`.venv` 里没 pip、ensurepip 被临时目录权限挡住）。
+- `scripts/render-glb.py` 是 viewport 渲染，不读贴图，出来的永远是灰模 —— 判断贴图有没有生效要看 GLB 的 `images` / `materials`，或者直接开 `/char`。
