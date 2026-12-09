@@ -3777,7 +3777,8 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
   gap: clamp(24px, 4vh, 44px);
 }
 .homeLab .homeLeft { justify-content: center; }
-.homeLabCards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+/* 三个入口：宽屏一行三块，窄一点自动退成两列再退成一列 */
+.homeLabCards { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); align-items: stretch; }
 .modSub { font-size: 13px; line-height: 1.65; color: var(--muted); }
 
 /* 三个页签里的日志：卡片已经有内边距，日志不再自带外边距 */
@@ -3799,6 +3800,12 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
   color: var(--muted);
 }
 
+/* 静态对位页的读数：一行一条，标签定宽，长值自己换行 */
+.alRows { display: grid; gap: 9px; margin: 0; }
+.alRow { display: flex; align-items: baseline; gap: 12px; font-size: 13px; line-height: 1.6; }
+.alRow b { flex: 0 0 74px; font-weight: 500; color: var(--muted); }
+.alRow span { min-width: 0; }
+
 /* 四块读数排一行：3 列会把第四块甩到下一行，留一条大空白 */
 #runFigs { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 /* 右侧只有三块读数：固定三列，auto-fit 会因为 3×150+间隙 略宽于侧栏而退成两列 */
@@ -3806,5 +3813,8 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 
 @media (max-width: 700px) {
   .homeLabCards { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) and (min-width: 701px) {
+  .homeLabCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

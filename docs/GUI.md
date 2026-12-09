@@ -1083,6 +1083,16 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 
 **为什么要挂到 body**：`.pane` 有 `transform`（进场用），`.card` 有 `backdrop-filter`，这两个都会给后代造新的包含块，`fixed` 会退回成「相对这个祖先定位」，面板就飘到离按钮一百多像素的地方。挂到 body 才是真正的视口坐标。
 
+### 39. 实验室多了一个入口：静态对位（阶段1 的图能在页面上看）
+
+**新页面** `/align`（`scripts/gui/align.html` + `align.js`）：一张图一栏读数，说明它是「scene-meta → person-meta → studio-align」这条链的产物。上方场景切换用的是同一套胶囊（`.seg.dock` + `button.tab`），顺序按「机位高度离 1.6 m 越近越可信」排，所以 `360_room` 排在第一个 —— 花园那张相机高 2.09 m，人物下半身被桌子挡住，只能当反例。
+
+**服务端**：`ns-gui.py` 新增 `align_runs()`（扫 `results/align-*/`，读 `composite.json` 拼 `/results/...` 的 URL）、`/align`、`/align.js`、`/api/align` 三条路由。和 `dp2_runs()` 一样只读产物，不在页面里算几何。
+
+**读数排版**：一开始把 7 条读数塞进 `.evalfigs`（那是「大数字 + 小标签」的网格），`dt`/`dd` 混排后「机位」和它的值被拆到两行。改成 `.alRows` / `.alRow`（`flex`，标签定宽 74px），一条一行。
+
+**封面第三个入口**：`lab.html` 加了一张 `a.modcard`（「静态对位」），`.homeLabCards` 的列从固定 `repeat(2,...)` 改成 `repeat(auto-fit, minmax(210px, 1fr))`，宽屏一行三块，701–900px 两列，700px 以下一列。
+
 **验收**：`/ff` 两个、`/ws` 四个、`/lab/dp2` 一个、`/pick` 三个下拉全部展开后都在视口内、与按钮间距 6px；把视口压到 380px 高时贴底的下拉会向上翻（面板下沿 312 小于按钮上沿 316）。
 
 **约定**：以后新增下拉直接写 `<select>` 即可，`select.js` 加载时会自动增强；不要在卡片内部另写绝对定位面板。

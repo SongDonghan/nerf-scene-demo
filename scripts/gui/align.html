@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>静态对位 · person-in-scene</title>
+<meta name="description" content="阶段1 对齐：把人物按米制尺度放到场景地板上，出单帧硬对位图。">
+<link rel="stylesheet" href="/style.css?v=132">
+</head>
+<body data-pane-key="lab.align.pane">
+<div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+<div class="app">
+
+  <header class="topbar">
+    <a class="brand" href="/lab" aria-label="实验室 · 静态对位">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.5 7v10L12 21.4 3.5 17V7z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+      <h1>静态对位</h1>
+    </a>
+    <nav class="topnav dock" aria-label="静态对位分区" role="tablist">
+      <span class="tabpill" aria-hidden="true"></span>
+      <a href="#view" data-ptab="view" role="tab" class="is-on" aria-selected="true" aria-current="page">结果</a>
+    </nav>
+    <div class="topright">
+      <a class="homeBack" href="/lab">← 实验室</a>
+      <div class="status" id="state"><span class="statusRule" aria-hidden="true"></span><span id="stateText">就绪</span></div>
+    </div>
+  </header>
+
+  <main class="main" id="top">
+    <div class="pane labPane is-on" data-pane="view">
+      <section class="card" aria-label="硬对位结果">
+        <div class="evalhead">
+          <h2>单帧硬对位</h2>
+          <span class="evalmeta num" id="alMeta">阶段1 · 对齐</span>
+        </div>
+        <p class="labIntro">场景点云反推米制尺度与地平面，人物按真实身高与脚底原点放上去，机位从原照片里挑「能看见空地板」的一帧。图里的人物是静态 bind 姿势，先只验站位，不验光照。</p>
+
+        <div class="seg dock dpPrevSeg" id="alRuns" role="tablist" aria-label="场景" hidden></div>
+
+        <div class="dpBody" id="alBody" hidden>
+          <figure class="dpFig">
+            <img id="alImg" alt="单帧硬对位：人物站在场景地板上">
+            <figcaption id="alCap"></figcaption>
+          </figure>
+          <div class="dpSide">
+            <div class="alRows" id="alFigs"></div>
+            <div class="dpDl">
+              <a class="btn" id="alDl" download>下载 composite.json</a>
+            </div>
+          </div>
+        </div>
+
+        <p class="dpEmpty" id="alEmpty">还没有对位结果；先在仓库里跑 scripts/studio-align.py。</p>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/glass.js?v=4"></script>
+<script src="/panes.js?v=4"></script>
+<script src="/dock.js"></script>
+<script src="/align.js?v=1"></script>
+</body>
+</html>

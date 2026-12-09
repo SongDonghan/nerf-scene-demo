@@ -3552,3 +3552,31 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 **遗留**：`head-fit.py` 里 `_rep.fill_holes(out, length=0.03)` 在 trimesh 5.2.2 报 `fill_holes() got an unexpected keyword argument 'length'`，被 try/except 吞掉，只是日志里多一行「补洞失败」，不影响水密性。
 
 **再加一条：手指不动。** Mixamo 的握拳/张开动作套到 Anny 的手指骨上，指节会翻成几根细长尖刺（`mixamo-retarget.py` 里的 `add_fingers()` 把 Thumb/Index/Middle/Ring/Pinky 全部映射过去）。这种细枝末节的标定不值得追，`person-build.py` 现在默认给 `mixamo-retarget.py` 加 `--no-fingers`，手指保持 Anny 标准基模的静止姿势；想恢复手指动画再加 `--fingers`。person1 丢掉 9 个动作 GLB 重跑一遍即可（约 1 分钟）。
+
+## 58. 阶段1「对齐」：从点云反推米制尺度，把人物站到地板上
+
+三件新脚本 + 一条链，全部只吃现成产物（`data/ns/*/transforms.json`、`sparse_pc.ply`、`data/anny/person1/*.glb`），不需要重跑训练。
+
+**`scripts/scene-meta.py`（405 行）**：读 PLY（按 header 认 ascii / binary，不能一律按 stride 15 硬读 —— `sparse_pc.ply` 是 ASCII）、按「到相机质心的距离 < 4×相机 bbox 对角」剔离群点、RANSAC 出多个平面候选、用「相机都在这平面上方且高度一致」给候选打分（只看最大 inlier 会被墙面拉歪），选优后 LSQ 精修。尺度 `meters_per_unit = --camera-height(默认 1.5 m) / median(相机高度)`。输出 `scene.json`：intrinsics、cameras（unit/m 两套中心与高度）、plane（normal/offset/rms）、scale、bounds。
+
+**坑**：`np.linalg.svd(Q - c)` 不传 `full_matrices=False` 会对 (240091,3) 分配 429 GiB 的 U，直接 MemoryError。
+
+**`scripts/person-meta.py`（295 行）**：读人物 GLB 的 bind pose，出 `person.json`：身高（米）、脚底原点在文件帧里的 y、朝向、骨骼名映射，以及给渲染用的 `source.glb`。
+
+**`scripts/studio-align.py`（428 行）**：挑机位 → 定站位 → 硬对位成一张图。
+
+1. 机位：先按「相机在平面上方且俯角够」筛帧，再在每帧上试距离候选，用探针渲染（宽 336）打分 `2·被人物遮住的空地板比例 + 1.2·|脚在画面高度-0.88| + 惩罚·出画比例`；遮挡要靠场景点云自己的 z-buffer，所以要先给场景点喷一张深度图。
+2. 站位：`dist_m = fx · 身高 / (0.55 · 出图高)`，沿「相机前向投到地板上」的方向走，最后把脚原样投回平面（`target -= (target·up + d)·up`）。
+3. 渲染：背景用数据集原照片（缩到 896 宽），场景点云当 z-buffer，人物按 1.7 m 逐点喷上去；脚底再喷一层椭圆 AO 让它「压」在地板上。可视化只用 numpy + PIL 点喷，不引实时渲染器。
+
+**三个真踩到的坑**：
+
+- 人物上下颠倒：nerfstudio 的相机是 OpenGL 约定（朝 -Z、屏幕 +Y 向上），投影像素必须是 `v = -fy·cam.y/depth + cy`，写成 `+` 就头朝下。
+- 遮挡判断写错广播：`occ` 是全图缓冲，必须按点索引取 `occ[pvi, pui]`，否则一比较就全被误判。
+- 出画惩罚用 `v[ok]` 永远是 0 —— `ok` 已经把画外点排掉了，得先用 `project(..., size=None)` 拿原始 uv 再算。
+
+**产物**：`results/align-360_room/{align.png,composite.json}`。`composite.json` 七段：`scene` / `person` / `scale` / `ground` / `camera` / `placement` / `lighting` + `timeline`，正是 ROADMAP 里要的七字段。360_room 这张：相机 #56、高 1.62 m，人物 1.73 m 站 3.40 m 外，尺度 0.4423 m/单位，地平面 RMS 1.2 cm。
+
+**已知不好用的场景**：`360_garden` 选到相机高 2.09 m 的那帧，人物下半身被桌子挡住；`360_kitchen` 的地平面其实是餐桌桌面（相机高 1.02 m），人物会被桌子挡死。展示只用 `360_room`，其它留在切换里当对照。
+
+**GUI**：`/align` 结果页 + `/api/align`，实验室封面第三个入口。见 `docs/GUI.md` §39。

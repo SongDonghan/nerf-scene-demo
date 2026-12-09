@@ -851,6 +851,51 @@ def dp2_runs() -> list:
     return out
 
 
+def align_runs() -> list:
+    """阶段1 的硬对位结果：results/align-<dataset>/{align.png,composite.json}。
+
+    由 scripts/scene-meta.py → person-meta.py → studio-align.py 一条链产出。
+    这里只读现成产物、拼 URL，不重算几何。
+    """
+    out = []
+    if not RESULTS.exists():
+        return out
+    for d in sorted(RESULTS.iterdir(), key=lambda x: x.name):
+        if not d.is_dir() or not d.name.startswith("align-"):
+            continue
+        png = d / "align.png"
+        cj = d / "composite.json"
+        if not png.exists() or not cj.exists():
+            continue
+        try:
+            comp = json.loads(cj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        sc = comp.get("scene") or {}
+        pe = comp.get("person") or {}
+        ca = comp.get("camera") or {}
+        gr = comp.get("ground") or {}
+        out.append({
+            "name": d.name,
+            "dataset": Path(str(sc.get("dataset") or "")).name,
+            "image": "/results/%s/align.png" % d.name,
+            "composite": "/results/%s/composite.json" % d.name,
+            "points": sc.get("point_count"),
+            "frame": ca.get("frame_index"),
+            "source_image": Path(str(ca.get("image") or "")).name,
+            "camera_height_m": ca.get("height_m"),
+            "distance_m": ca.get("distance_to_person_m"),
+            "person_glb": Path(str(pe.get("glb") or "")).name,
+            "person_height_m": pe.get("height_m"),
+            "meters_per_unit": (comp.get("scale") or {}).get("meters_per_unit"),
+            "scale_source": (comp.get("scale") or {}).get("source"),
+            "ground_rms_m": gr.get("rms_m"),
+            "yaw_deg": (comp.get("placement") or {}).get("yaw_deg"),
+            "render": ca.get("render_size"),
+        })
+    return out
+
+
 def dp2_infer(image_name: str, data_b64: str, model: str) -> dict:
     """收一张图，跑 scripts/dp2-infer.py，回彩色深度图那几件产物。"""
     model = (model or "S").upper()
@@ -2113,6 +2158,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(lab_state())
         if u.path == "/api/dp2/infer/runs":
             return self.send_json({"runs": dp2_runs()})
+        if u.path == "/align":
+            # 阶段1「对齐」的结果页：人站在地板上的那几张硬对位图
+            return self.send_file(GUI_DIR / "align.html")
+        if u.path == "/align.js":
+            return self.send_file(GUI_DIR / "align.js")
+        if u.path == "/api/align":
+            return self.send_json({"runs": align_runs()})
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewers":
