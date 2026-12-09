@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="单图前馈：一张图用 TripoSR 直接出一个能走进去的高斯场景。">
 <title>单图前馈 · person-in-scene</title>
-<link rel="stylesheet" href="/style.css?v=128">
+<link rel="stylesheet" href="/style.css?v=129">
 <style>
   html, body { overflow-x: clip; }
   a:focus-visible,
@@ -78,7 +78,7 @@
 
   </main>
 </div>
-<script src="/glass.js?v=3"></script>
+<script src="/glass.js?v=4"></script>
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js"></script>
 <script src="/select.js?v=1"></script>
@@ -90,7 +90,7 @@
     var b = document.getElementById("gpuBar"), st = document.getElementById("stateText");
     if (n) { n.textContent = g.name || "GPU"; }
     if (t) { t.textContent = g.name ? (g.mem_used + " / " + g.mem_total + " MiB") : "--"; }
-    if (b && g.mem_total) { b.style.width = Math.round(100 * g.mem_used / g.mem_total) + "%"; }
+    if (b && g.mem_total) { b.style.setProperty("--fill", Math.min(1, g.mem_used / g.mem_total).toFixed(3)); }
     if (st) { st.textContent = s.job ? "运行中" : "就绪"; }
   }).catch(function () {});
 </script>

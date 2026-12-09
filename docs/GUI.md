@@ -1014,6 +1014,17 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 
 布局靠 `.homeLab` 一组规则：`.homeGrid` 单列两行（`minmax(0,1fr) auto`），上半行给打字、下半行给卡；`.homeLabCards` 两列等宽；窄屏 700px 以下退成一列。
 
+## 35. 封面标签、四块读数与两处交互修正（2026-12-09 深夜）
+
+- **实验室封面左上加了「实验性」胶囊**（`.expTag`：21px 高、`999px` 圆角、`--line-strong` 描边 + `--chip-bg` 底），右上加了「← 开始页」；`.homeLab .homeTop` 改成 flex，返回链接 `margin-left: auto` 贴右。
+- **四块读数排一行**：`.evalfigs` 默认 3 列，4 个数会甩一块到第二行、右边留一条大空白；`#runFigs`、`#dpFigs` 覆盖成 `repeat(auto-fit, minmax(150px, 1fr))`。
+- **读数块不再倾斜**：`glass.js` 的倾斜条件从「小卡」收紧成「小卡且带 `.card`」，`.figtile` / `.dpRun` 只保留光斑。四块紧挨着排的时候，2° 倾斜会让边线看起来像错位。
+- **显存条不显色**：`.gpuchip .track i` 用的是 `transform: scaleX(var(--fill, 0))`，而新写的页面设的是 `style.width`，所以永远是 0 宽的灰条。改为 `style.setProperty("--fill", ratio)`（`ff.html` 内联脚本与 `dp2.js` 各一处）。
+- **刷新后「运行 / 查看」不再空着**：`loadRuns()` 拉到历史后，如果详情区还隐藏，就把第一条 `showResult()`；`运行` 页另加 `#runEmpty` 空态（「还没有跑过；到新建里选一张图生成一次」），有结果时隐藏。
+- **场景工作台的「单图」撤掉**：前馈已经搬进实验室，`index.html` 删掉 `data-seg="single"` 按钮和 `[data-segbody="single"]` 容器，数据来源只剩「数据集 / 少图」。
+
+
+
 ### 34.2 两个页面都是三页签工作台
 `/ff` 与 `/lab/dp2` 的外壳与人物、场景、采集完全一致（`.aurora` + `.app` + `.topbar`），分区名统一是 `new` / `run` / `view`，切换走 `panes.js`（`data-pane-key` 分别是 `lab.ff.pane`、`lab.dp2.pane`）。
 

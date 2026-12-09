@@ -32,7 +32,8 @@
     live.style.setProperty("--spot-a", "1");
     live.classList.add("is-spot");
     var small = r.width <= MAX_W && r.height <= MAX_H;
-    if (small && !live.classList.contains("log")) {
+    // 倾斜只给真正的卡片：读数块（.figtile / .dpRun）紧挨着排，转 2° 会看出错位
+    if (small && live.classList.contains("card") && !live.classList.contains("log")) {
       live.classList.add("is-lit");
       live.style.setProperty("--tilt-x", ((nx - 0.5) * MAX_TILT * 2).toFixed(2) + "deg");
       live.style.setProperty("--tilt-y", ((0.5 - ny) * MAX_TILT * 2).toFixed(2) + "deg");

@@ -29,7 +29,7 @@
         var g = s.gpu || {};
         if ($("gpuName")) { $("gpuName").textContent = g.name || "GPU"; }
         if ($("gpuText")) { $("gpuText").textContent = g.name ? (g.mem_used + " / " + g.mem_total + " MiB") : "--"; }
-        if ($("gpuBar") && g.mem_total) { $("gpuBar").style.width = Math.round(100 * g.mem_used / g.mem_total) + "%"; }
+        if ($("gpuBar") && g.mem_total) { $("gpuBar").style.setProperty("--fill", Math.min(1, g.mem_used / g.mem_total).toFixed(3)); }
         if ($("stateText")) { $("stateText").textContent = s.job ? "运行中" : "就绪"; }
       })
       .catch(function () {});
@@ -75,6 +75,7 @@
     var focal = meta.f_px ? Math.round(meta.f_px) + " px" : "—";
     var spent = meta.total_seconds != null ? meta.total_seconds + " s" : (meta.seconds != null ? meta.seconds + " s" : "—");
 
+    if ($("runEmpty")) { $("runEmpty").hidden = true; }
     figs($("dpFigs"), [["焦距", focal], ["深度范围", range], ["耗时", spent]]);
     figs($("runFigs"), [
       ["模型", meta.model || "—"],
@@ -147,6 +148,8 @@
           b.appendChild(rng);
           box.appendChild(b);
         });
+        // 刷新之后把最近一次放回「运行 / 查看」，否则两个页签都是空的
+        if ($("dpBody") && $("dpBody").hidden) { showResult(runs[0]); }
       })
       .catch(function () { txt($("dpHistHint"), "未连接"); });
   }

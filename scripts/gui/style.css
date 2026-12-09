@@ -3767,7 +3767,26 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 .modSub { font-size: 13px; line-height: 1.65; color: var(--muted); }
 
 /* 三个页签里的日志：卡片已经有内边距，日志不再自带外边距 */
-.pane .srcLog { margin: 0; }
+.pane .srcLog { margin: var(--s3) 0 0; }
+
+/* 实验室封面：品牌 + 实验性胶囊 + 右上返回 */
+.homeLab .homeTop { display: flex; align-items: center; gap: 10px; }
+.homeLab .homeTop .homeBack { margin-left: auto; }
+.expTag {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--chip-bg);
+  font-size: 11.5px;
+  letter-spacing: .02em;
+  color: var(--muted);
+}
+
+/* 四块读数排一行：3 列会把第四块甩到下一行，留一条大空白 */
+#runFigs, #dpFigs { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 
 @media (max-width: 700px) {
   .homeLabCards { grid-template-columns: minmax(0, 1fr); }

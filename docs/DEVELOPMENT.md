@@ -3389,6 +3389,33 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 - `.main` 全局加 `display:flex` 会把场景工作台的网格改掉，必须限定作用域；
 - 老的 `.shellwrap` 样式与 `SourceUI.mount` 手动调用要一起删，否则 `source.js` 会往旧容器里再挂一次。
 
+## 55. 第二轮反馈：封面标识、读数排版、显存条与场景页精简（2026-12-09 深夜）
+
+**改动**
+
+| 位置 | 改动 |
+| --- | --- |
+| `scripts/gui/lab.html` | 左上「实验性」胶囊（`.expTag`）、右上「← 开始页」 |
+| `scripts/gui/style.css` | `.homeLab .homeTop` 改 flex、`#runFigs/#dpFigs` 用 `auto-fit`、`.pane .srcLog` 上留 `--s3` |
+| `scripts/gui/glass.js` | 倾斜条件收紧为 `live.classList.contains("card")`，读数块只出光斑 |
+| `scripts/gui/ff.html`、`scripts/gui/dp2.js` | 显存条改设 `--fill`（原来设 `width`，与 `transform: scaleX(var(--fill))` 不匹配） |
+| `scripts/gui/dp2.html`、`scripts/gui/dp2.js` | `#runEmpty` 空态；`loadRuns()` 拉到历史后自动 `showResult(runs[0])`，刷新不再空白 |
+| `scripts/gui/index.html` | 删 `data-seg="single"` 按钮与 `[data-segbody="single"]` 容器 |
+
+**完成定义**
+
+1. 实验室封面左上「实验性」、右上「← 开始页」都在，点击回 `/`；
+2. 深度先验「运行」页四块读数一行排开，鼠标移上去只有光斑、不歪；
+3. 顶栏显存条按实际占用显示彩色填充（当前约 25%）；
+4. 刷新「运行 / 查看」仍能看到最近一次的结果；
+5. 场景工作台「新建」的数据来源只剩「数据集 / 少图」。
+
+**坑**
+
+- `.gpuchip .track i` 的填充是 `transform: scaleX(var(--fill, 0))`，不是 `width`；只设 `style.width` 时永远是 0，看起来像「没有颜色」。
+- 倾斜只该给真正的卡片。读数块尺寸小、排得紧，2° 倾斜会让人以为对齐坏了。
+
+
 
 
 
