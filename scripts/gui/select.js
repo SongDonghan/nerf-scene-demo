@@ -34,7 +34,9 @@
     panel.appendChild(ul);
 
     wrap.appendChild(btn);
-    wrap.appendChild(panel);
+    /* 面板挂到 body 上：.pane 有 transform、.card 有 backdrop-filter，两者都会让
+       position:fixed 退回成"相对这个祖先定位"，面板就会飘到别处。放 body 才真的是视口坐标。 */
+    document.body.appendChild(panel);
 
     function options() { return Array.prototype.slice.call(sel.options); }
     function current() { return sel.options[sel.selectedIndex]; }
@@ -81,12 +83,32 @@
         ul.appendChild(li);
       });
     }
+    /* 面板贴在下拉按钮下方，用 fixed：卡片要裁圆角、.src 要裁自己的滚动，祖先一律 overflow:hidden，
+       absolute 面板会被拦腰切掉（/ff 的分辨率下拉就只剩半截）。下方放不下就翻到按钮上方。 */
+    function place() {
+      if (panel.hidden) { return; }
+      var r = btn.getBoundingClientRect();
+      var vw = window.innerWidth, vh = window.innerHeight, PAD = 8, GAP = 6;
+      var w = Math.min(Math.max(r.width, 292), vw - PAD * 2);
+      var maxH = Math.min(264, vh - PAD * 2);
+      panel.style.width = w + "px";
+      panel.style.right = "auto";
+      panel.style.left = Math.min(Math.max(r.left, PAD), vw - PAD - w) + "px";
+      panel.style.maxHeight = maxH + "px";
+      var ph = Math.min(panel.scrollHeight || 0, maxH);
+      var below = vh - r.bottom - GAP - PAD;
+      var above = r.top - GAP - PAD;
+      var up = ph > below && above > below;
+      var top = up ? r.top - GAP - ph : r.bottom + GAP;
+      panel.style.top = Math.max(PAD, Math.min(top, vh - PAD - ph)) + "px";
+    }
     function open() {
       if (selOpen && selOpen !== close) { selOpen(); }
       selOpen = close;
       build();
       panel.hidden = false;
       btn.setAttribute("aria-expanded", "true");
+      place();
       var active = ul.querySelector('[aria-selected="true"]');
       if (active && active.scrollIntoView) {
         active.scrollIntoView({ block: "center" });
@@ -118,6 +140,9 @@
     };
     panel.onclick = function (e) { e.stopPropagation(); };
     document.addEventListener("click", close);
+    /* 面板已脱离布局流，页面滚动（.main 自己滚）时得手动跟 */
+    window.addEventListener("scroll", function () { place(); }, true);
+    window.addEventListener("resize", function () { place(); });
 
     /* label[for] 默认会去激活原生 select（弹系统灰列表）；现在改成打开自绘面板 */
     if (sel.id) {

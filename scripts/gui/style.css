@@ -1585,7 +1585,8 @@ body::-webkit-scrollbar { display: none; }
 .selbtn[aria-expanded="true"] .selchev { transform: rotate(225deg) translateY(-2px); }
 
 .selpanel {
-  position: absolute;
+  /* fixed：位置由 select.js 按按钮 rect 算，避开祖先的 overflow:hidden */
+  position: fixed;
   z-index: 60;
   left: auto;
   right: 0;

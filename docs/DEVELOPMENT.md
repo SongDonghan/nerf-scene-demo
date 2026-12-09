@@ -3462,6 +3462,28 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 4. 页面里没有第二处自绘的选中态胶囊。
 
 **约定**：新增条式选择按钮不要另写样式，直接 `<div class="seg dock" role="tablist">` + `<button class="tab is-on">`，切换时只改 `is-on` / `aria-selected`，胶囊位置交给 `dock.js` 跟。
+#### 下拉面板溢出（/ff 分辨率下拉被裁）
+
+用户口径：「这里的选择框有溢出 bug，修复并检查所有的选择框是否有类似问题。」
+
+**根因**：`.selpanel` 是 `.sel` 内的 `position:absolute`，而 `/ff` 的 `.src` 有 `overflow:hidden`（生成历史要自己滚），玻璃 `.card` 也裁圆角，absolute 面板直接被祖先切掉。
+
+**改动**
+
+- `scripts/gui/select.js`：面板 `appendChild` 到 `document.body`；新增 `place()`，按按钮 rect 设 `left/top/width/max-height`（宽 `max(按钮宽,292)` 并夹进视口），下方不够且上方更宽裕时向上翻；`scroll`（capture）加 `resize` 时重算。
+- `scripts/gui/style.css`：`.selpanel` 的 `position` 由 `absolute` 改为 `fixed`。
+- 资源版本：`style.css?v=131`、`select.js?v=3`（8 个页面同步）。
+
+**为什么不能只改 CSS**：`.pane` 带 `transform`、`.card` 带 `backdrop-filter`，都会让 `fixed` 退回成相对该祖先定位，面板会偏出上百像素；必须挂到 `body`。
+
+**完成定义**
+
+1. `/ff` 的分辨率下拉整块可见，不再被卡片下沿切断；
+2. 全站下拉逐一验证：`/ff` 2 个、`/ws` 4 个、`/lab/dp2` 1 个、`/pick` 3 个，展开后都在视口内且与按钮间距 6px；
+3. 视口压到 380px 高时，贴底的下拉向上翻（面板下沿 312 小于按钮上沿 316）；
+4. 选中后原生 `select` 的值与按钮文案同步、面板收起（实测 192 变 256）。
+
+**坑**：`ego_click` 用 CSS 选择器点这类按钮有时收不到事件（document 上连 pointerdown 都没有），换成坐标点击即正常；验证下拉交互优先用坐标。
 
 
 

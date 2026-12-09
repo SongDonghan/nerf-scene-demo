@@ -1068,6 +1068,24 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 **约定（以后照此办理）：凡是条式选择按钮，都写成 `<div class="seg dock">` + `<button class="tab">`（或 `a`），页面自己不再画选中态胶囊。** 现在 `#capKind`、`#chrClips`、`#chrBody`、`#evalTabs`、数据来源、`#dpPrevSeg` 都是这一套。
 
 **坑**：`#dpPrevSeg` 初始带 `hidden`，`dock.js` boot 时量到的是 0 宽；胶囊能在元素显形后回到正确位置，靠的就是上面那两个观察器，别顺手摘掉。
+### 38. 下拉面板改成视口定位（修 /ff 的溢出）
+
+**现象**：`/ff` 的「分辨率」下拉一展开就被切掉半截，面板下沿刚好停在卡片下边。
+
+**根因**：面板原来是 `.sel` 里的 `position:absolute`。`/ff` 的 `.src` 为了自己滚加了 `overflow:hidden`（`style.css` 里「单图/少图：生成历史接着卡片剩下的高度长」那段），玻璃卡 `.card` 也要裁圆角，于是 absolute 面板被祖先直接裁掉。
+
+**做法**（`select.js`）：
+
+1. 面板不再挂在 `.sel` 里，改成 `document.body.appendChild(panel)`；
+2. `position: fixed`，展开时按按钮 `getBoundingClientRect()` 算 `left` / `width` / `max-height`，宽取 `max(按钮宽, 292)` 并夹在视口内；
+3. 下方放不下且上方更宽裕时翻到按钮上方（`place()` 里的 `up` 分支），再夹一次视口，保证面板整块可见；
+4. `scroll`（capture，`.main` 自己滚也算）与 `resize` 时重算，面板不会留在原地。
+
+**为什么要挂到 body**：`.pane` 有 `transform`（进场用），`.card` 有 `backdrop-filter`，这两个都会给后代造新的包含块，`fixed` 会退回成「相对这个祖先定位」，面板就飘到离按钮一百多像素的地方。挂到 body 才是真正的视口坐标。
+
+**验收**：`/ff` 两个、`/ws` 四个、`/lab/dp2` 一个、`/pick` 三个下拉全部展开后都在视口内、与按钮间距 6px；把视口压到 380px 高时贴底的下拉会向上翻（面板下沿 312 小于按钮上沿 316）。
+
+**约定**：以后新增下拉直接写 `<select>` 即可，`select.js` 加载时会自动增强；不要在卡片内部另写绝对定位面板。
 
 
 
