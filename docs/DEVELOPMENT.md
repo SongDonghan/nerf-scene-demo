@@ -3580,3 +3580,24 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 **已知不好用的场景**：`360_garden` 选到相机高 2.09 m 的那帧，人物下半身被桌子挡住；`360_kitchen` 的地平面其实是餐桌桌面（相机高 1.02 m），人物会被桌子挡死。展示只用 `360_room`，其它留在切换里当对照。
 
 **GUI**：`/align` 结果页 + `/api/align`，实验室封面第三个入口。见 `docs/GUI.md` §39。
+## 59. 修「轨道」黑屏：一个 norm() 当长度用（2026-12-10）
+
+用户报 `/splat` 切「轨道」后展示区一片空白。查法：`splat-view.js` 里 `?debug=1` 会在每帧 `gl.readPixels` 后写 `window.__splatDiag`（`eye` / `lit` / `max`），加载页面点「轨道」再读这个对象，`eye` 三个分量是 `null`（`JSON.stringify(NaN)` 的结果）——相机位姿在算的时候就 `NaN` 了，不是 GL 的问题。
+
+顺藤摸到 `reset()`：
+
+```js
+orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
+```
+
+这个文件里的 `norm(a)` 是「归一化向量」，不是「求长度」（长度在别处一直是 `Math.hypot`）。数组除法得 `NaN` → `d = r * zoom` 是 `NaN` → `eye` 是 `NaN` → 视图矩阵无效 → 只剩清屏色。**漫游走 `fly.pos`，不经过 `orbit`，所以只有轨道模式黑屏**。
+
+修法：长度用 `Math.hypot(...)`；`camera()` 的 orbit 分支补 `if (!(orbit.zoom > 0) || !isFinite(orbit.zoom)) orbit.zoom = 1.6;`。
+
+**排查手法记录**（WebGL 页面空白先做这个）：
+
+- 该查看器在 `location.search` 带 `debug=1` 时会把 `eye / count / lit / max / gl.getError()` 写进 `window.__splatDiag`，用 `ego_js` 读一下就知道是相机坏了还是数据没进来。
+- 判「有没有画出东西」别看 `lit`：`lit` 的阈值是 24，而清屏色 `rgb(11,11,22)` 就已经超过，等于全屏都算亮。要看 `max`，或者临时把亮像素阈值抬到 120 再算 bbox。
+- Chrome DevTools 协议截这个页面的图会超时（每帧 20 万颗高斯，`Page.captureScreenshot` 等不到稳定帧），别以为浏览器挂了；`canvas.toDataURL` 也抓不到（`preserveDrawingBuffer` 为 false，合成后缓冲就清了）。核对用 `__splatDiag` 的数值 + DOM 尺寸断言更可靠。
+
+**顺带**：`source.js` 的 `tryMount()` 放开了单图面板「页签可见才挂载」的限制（`/ff#view` 直接打开曾经是空卡片），少图面板保持懒挂载。`/splat` 的左下角 HUD 从两个各自 `fixed` 的元素改成一个竖排容器（`<p>` 的默认 margin 也是叠字的一半原因）。

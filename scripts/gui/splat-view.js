@@ -290,6 +290,7 @@
       var r = (META.radius || 1);
       if (mode === "orbit") {
         var b = planeBasis(UP);
+        if (!(orbit.zoom > 0) || !isFinite(orbit.zoom)) { orbit.zoom = 1.6; }
         var cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
         var d = r * orbit.zoom;
         var eye = vecAdd(vecAdd(c, vecMul(b[0], d * cp * Math.cos(orbit.yaw))),
@@ -478,7 +479,8 @@
       }
       fly.speed = Math.max(0.05, r * 0.6);
       orbit.yaw = 0.9; orbit.pitch = 0.35;
-      orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
+      // norm() 返回的是向量，不是长度：之前拿它除半径得到 NaN，轨道模式 eye 全是 NaN，画面直接空白
+      orbit.zoom = Math.max(0.8, Math.hypot(fly.pos[0] - c[0], fly.pos[1] - c[1], fly.pos[2] - c[2]) / Math.max(r, 1e-6));
       dirty = true;
       broadcast();
       if (!raf) raf = requestAnimationFrame(frame);

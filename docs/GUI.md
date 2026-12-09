@@ -1082,6 +1082,37 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 4. `scroll`（capture，`.main` 自己滚也算）与 `resize` 时重算，面板不会留在原地。
 
 **为什么要挂到 body**：`.pane` 有 `transform`（进场用），`.card` 有 `backdrop-filter`，这两个都会给后代造新的包含块，`fixed` 会退回成「相对这个祖先定位」，面板就飘到离按钮一百多像素的地方。挂到 body 才是真正的视口坐标。
+## 39. 动作按钮封装、漫游 HUD 叠字与「轨道」空白（2026-12-10）
+
+**三处症状**
+
+1. `/ff`「查看」页生成历史每行末尾的「漫游 / 点云」是两颗各自带玻璃底的按钮，直接漂在行尾，没有容器，看着不像一套控件。
+2. `/splat` 左下角「漫游 / 轨道」控制条与下面的操作提示压在一起；`/ws` 漫游舞台里 `.splathint` 也和 `.splatctl` 抢同一行。
+3. `/splat` 切到「轨道」整块画布全黑，什么都没有。
+
+**修法**
+
+- `.srcActs` 从「flex + 6px 间距」改成一颗胶囊容器（`height: 32px; padding: 2px; border-radius: 999px; background: var(--chip-bg)`），里面的 `.btn.srcAct` 改成无底内块（`height: 26px`、透明背景、悬停才出底色）。动作组从此是一块玻璃，两颗按钮是里面的分段。
+- `/splat` 把 `.splatctl` 与 `.hint` 一起装进 `.hudbot`（`position: fixed; left: 20px; bottom: 16px; flex-direction: column; gap: 8px`），两者不再各自 `fixed`；`.hint` 是 `<p>`，默认的上下 margin 也一并清零（原来 44px 的按钮和 16px 的提示在视觉上直接叠住，就是被这个 margin 顶上去的）。
+- `/ws` 的 `.splathint` 从「右下角贴边」改成「控制条上方整行」：`left: 10px; right: 10px; bottom: 44px`，舞台再窄也不会压到按钮。
+
+**「轨道」空白的根因**
+
+`splat-view.js` 的 `reset()` 里：
+
+```js
+orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
+```
+
+`norm()` 在这个文件里返回的是**归一化后的向量**，不是长度。拿一个数组去除半径得到 `NaN`，`orbit.zoom` 变 `NaN` 之后，`camera()` 里 `d = r * orbit.zoom`、`eye` 全都成了 `NaN`，`lookAt` 的视图矩阵整块无效，于是画布只剩清屏色。漫游模式不走 `orbit`，所以只有「轨道」黑屏。
+
+改成 `Math.hypot(fly.pos[0]-c[0], fly.pos[1]-c[1], fly.pos[2]-c[2])`，并在 `camera()` 的 orbit 分支加一道兜底：`if (!(orbit.zoom > 0) || !isFinite(orbit.zoom)) orbit.zoom = 1.6;`。
+
+**顺手修的一处**：`source.js` 的 `tryMount()` 原来要求挂载点所在 `.pane` 是 `.is-on` 才挂。`/ff` 的 `[data-src="single"]` 在「新建」页签里，直接打开 `/ff#view` 时「查看」页签永远是空的。现在 `data-src="single"` 的面板不看在不在显示中，先挂上（它很轻：一个下拉 + 一次 `/api/ff_runs`）；少图那 120 张缩略图仍然懒挂载。
+
+**验证**：`/ff#view` 有 2 条历史、动作组是 112×32、`border-radius: 999px`、`background: rgba(255,255,255,.06)`；`/splat` 切轨道后 `__splatDiag.eye` 从 `[null,null,null]` 变成 `[-1.65,0.97,2.08]`（亮像素 bbox 294×331）；`/ws` 漫游里 `#splatHint` 600–616、`#liveSplatCtl` 624–650，8px 间距不重叠。
+
+**版本**：`style.css?v=133`、`splat-view.js?v=12`、`source.js?v=4`。
 
 ### 39. 实验室多了一个入口：静态对位（阶段1 的图能在页面上看）
 

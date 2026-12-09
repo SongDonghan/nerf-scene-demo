@@ -668,7 +668,11 @@
   function tryMount(root) {
     if (!root || root.dataset.mounted === "1") { return; }
     var pane = root.closest(".pane");
-    if (pane && !pane.classList.contains("is-on")) { return; }
+    /* 单图面板很轻（一个下拉 + 一次 /api/ff_runs），页签没显示也先挂上：
+       /ff 是新建/运行/查看三页签，「生成过的」被挪进「查看」，要是等「新建」
+       第一次显示才挂载，直接落到 /ff#view 就会看到一张空卡片。少图那 120 张缩略图
+       仍然保持懒挂载。 */
+    if (root.dataset.src !== "single" && pane && !pane.classList.contains("is-on")) { return; }
     var seg = root.closest(".segbody");
     if (seg && seg.hidden) { return; }
     mount(root, {

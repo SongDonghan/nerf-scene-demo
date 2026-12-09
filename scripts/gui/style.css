@@ -1740,13 +1740,17 @@ body::-webkit-scrollbar { display: none; }
   border-radius: 999px;
   padding: 3px 9px;
 }
+/* 提示文字原先和「漫游 / 轨道」同一行（right/bottom 各贴一边），舞台一窄就压到按钮上；
+   现在整行抬到控制条上方，横向铺满，不再和按钮抢位置。 */
 .splathint {
   position: absolute;
+  left: 10px;
   right: 10px;
-  bottom: 12px;
+  bottom: 44px;
   z-index: 3;
   margin: 0;
   font-size: 11px;
+  line-height: 1.45;
   color: var(--rail-ink-3);
   pointer-events: none;
 }
@@ -2426,17 +2430,38 @@ body::-webkit-scrollbar { display: none; }
 
 /* 历史行右侧原来是「漫游查看 →」蓝字链接，和表单里的玻璃按钮不像一套。
    统一成小号胶囊按钮：漫游就地切页签，点云开新标签看稀疏点云。 */
-.srcActs { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+/* 动作组要装进同一块玻璃底子（2026-12-10）：原来两颗按钮各自一块玻璃、直接漂在
+   历史行末尾，看着不像一套。容器画胶囊，里面的按钮改成无底的内块，悬停才亮。 */
+.srcActs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--chip-bg);
+}
 .btn.srcAct {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  padding: 0 14px;
-  font-size: 12.5px;
+  height: 26px;
+  padding: 0 13px;
+  font-size: 12px;
+  border: 1px solid transparent;
   border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
   text-decoration: none;
   white-space: nowrap;
+}
+@media (hover: hover) {
+  .btn.srcAct:hover:not(:disabled) {
+    background: rgba(255, 255, 255, .12);
+    border-color: var(--line-strong);
+  }
 }
 
 /* 完成提示里按钮与说明同一行；窄屏自动换行，不挤成两截 */
