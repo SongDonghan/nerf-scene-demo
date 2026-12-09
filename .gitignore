@@ -39,3 +39,7 @@ results/pointcloud_scene/
 Thumbs.db
 .idea/
 .vscode/
+
+# seg 虚拟环境与 dp2 产物（本地生成，不入库）
+.venv-seg/
+results/dp2-infer/
