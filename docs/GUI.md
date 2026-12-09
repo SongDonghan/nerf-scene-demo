@@ -1003,6 +1003,40 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 
 截图 `.tmp/gui-bug/lab-page.png`、`.tmp/gui-bug/home-lab-card.png`。
 
+## 34. 实验室有了自己的封面，前馈与深度先验拆成「新建 / 运行 / 查看」（2026-12-09 夜）
+
+### 34.1 实验室开始页 `/lab`
+实验室不再是一进来就两张说明卡，改成一个和主开始页同构的封面：
+
+- 上半部分：与 `/` 完全相同的打字动效（`lab.js` 里复刻 `home.js` 的 `typeDelay` / `eraseDelay` 与 2.2–2.65 s 停留），词表是实验室真正用到的东西：
+  `TripoSR` / `Depth Pro 2` / `Monocular Metric Depth` / `Vision Transformer` / `Marching Cubes` / `Triplane NeRF` / `GSplat Rasterizer` / `DINOv2`；
+- 下半部分：两张入口卡，`/ff`（单图前馈）与 `/lab/dp2`（深度先验），副标题一行说清「它是什么 + 产出什么」，不再有角标和三行小字。
+
+布局靠 `.homeLab` 一组规则：`.homeGrid` 单列两行（`minmax(0,1fr) auto`），上半行给打字、下半行给卡；`.homeLabCards` 两列等宽；窄屏 700px 以下退成一列。
+
+### 34.2 两个页面都是三页签工作台
+`/ff` 与 `/lab/dp2` 的外壳与人物、场景、采集完全一致（`.aurora` + `.app` + `.topbar`），分区名统一是 `new` / `run` / `view`，切换走 `panes.js`（`data-pane-key` 分别是 `lab.ff.pane`、`lab.dp2.pane`）。
+
+- **新建**：唯一的输入区。`/ff` 是 `SourceUI` 挂载的 `[data-src="single"]`；`/lab/dp2` 是「模型 S/B + 选图 + 生成深度图」。
+- **运行**：本次运行的模型、焦距、深度范围、耗时四块数字 + 原始日志（`/ff` 是训练日志，`/lab/dp2` 是 `dp2-infer.py` 的输出）。
+- **查看**：已生成的结果。`/lab/dp2` 是彩色深度图 + 三个下载 + 生成过的缩略图；点缩略图原地换图。
+
+实现上的一个取巧：`source.js` 在挂载时把 `.srcLog` 与 `.srcHist` 两个节点 `appendChild` 到 `[data-single-slot="log"]` / `[data-single-slot="hist"]` 上。事件早就绑在节点自身，搬家不影响行为，也就不必把 `source.js` 的渲染逻辑拆开重写。
+
+### 34.3 新增路由
+| 路由 | 文件 | 说明 |
+| --- | --- | --- |
+| `GET /lab/dp2` | `scripts/gui/dp2.html` | 深度先验工作台 |
+| `GET /dp2.js` | `scripts/gui/dp2.js` | 深度先验的三页签逻辑 |
+
+`/api/lab`、`/api/dp2/infer`、`/api/dp2/infer/runs` 与 `/results/dp2-infer/` 静态产物沿用上一版，没有改动。
+
+### 34.4 坑
+- `ns-gui` 的静态路由是一个文件一条 `if`，新增页面必须同时加 `/xxx.html` 与 `/xxx.js` 两条，否则 404、页面静默退回原生控件。
+- `.pane.labPane.is-on > .card { flex: 1 1 auto }` 只有在父级是 flex 时才生效；给 `.main` 加 `display:flex` 必须限定在 `body[data-pane-key^="lab."]`，否则会改掉场景工作台的网格布局。
+
+
+
 
 
 

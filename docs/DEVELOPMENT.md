@@ -3359,6 +3359,37 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 
 53.4 坑：ns-gui 的静态路由是「一个文件一条 if」，新加的 `select.js` 忘了加路由就是 404 —— 页面不会报错，只是悄悄退回原生下拉，所以验收要看 `.sel` 的数量而不是看页面能不能开。另：`.selpanel` 的 `right: 0` 在宽下拉上没问题，配窄下拉会把面板推到屏幕外，需按容器改成 `left: 0`。
 
+## 54. 实验室封面 + 前馈/深度先验三页签（2026-12-09 夜）
+
+用户这一轮要求两件事：实验室要像开始页一样有打字动效的封面、下面两个入口；`/ff` 与深度先验要按「新建 / 运行 / 查看」三个页签组织。
+
+**改动**
+
+| 文件 | 改动 |
+| --- | --- |
+| `scripts/gui/lab.html` | 整页重写为封面：`.aurora` + `.home.homeLab`，上半 `#typeWord` 打字、下半两张 `.modcard`（`/ff`、`/lab/dp2`） |
+| `scripts/gui/lab.js` | 改为首页打字脚本，词表 8 条（TripoSR / Depth Pro 2 / Monocular Metric Depth / Vision Transformer / Marching Cubes / Triplane NeRF / GSplat Rasterizer / DINOv2），沿用 `home.js` 的节奏与 `prefers-reduced-motion` 分支 |
+| `scripts/gui/ff.html` | 由 `.shellwrap` 薄壳改为三页签工作台：`new` / `run` / `view`，外壳同 `/ws` |
+| `scripts/gui/dp2.html` | 新增。深度先验三页签工作台，新建页是模型 + 选图 + 生成 |
+| `scripts/gui/dp2.js` | 新增。`/api/lab` 取模型与指标、`POST /api/dp2/infer` 生成、`GET /api/dp2/infer/runs` 列历史；生成成功后自动切到「查看」 |
+| `scripts/gui/source.js` | 挂载时把 `.srcLog` / `.srcHist` 移到其它页签的槽位，事件已绑定所以直接搬节点 |
+| `scripts/gui/style.css` | `.homeLab` 封面布局、`.modSub` 副标题、`.pane .srcLog { margin:0 }`、`body[data-pane-key^="lab."] .main` 让三页签的卡片铺满 |
+| `scripts/ns-gui.py` | 新增 `/lab/dp2`、`/dp2.js` 两条静态路由 |
+
+**完成定义**
+
+1. `/lab` 上半是循环打字（不闪、不重叠、`prefers-reduced-motion` 下静态），下半两张卡都能进对应页面；
+2. `/ff` 与 `/lab/dp2` 的页签切换、刷新后保持、`#hash` 直达都正常，卡片铺满一屏；
+3. `/lab/dp2` 选图 → 生成 → 自动跳「查看」看到彩色深度图，三个下载可用，历史缩略图点开能换图；
+4. 场景工作台与人物页的布局不受 `body[data-pane-key^="lab."]` 规则影响。
+
+**坑**
+
+- `ns-gui` 静态路由是逐个 `if`，新增页面漏掉 js 那条只会 404，页面看起来「控件退回原生」，很难一眼看出；
+- `.main` 全局加 `display:flex` 会把场景工作台的网格改掉，必须限定作用域；
+- 老的 `.shellwrap` 样式与 `SourceUI.mount` 手动调用要一起删，否则 `source.js` 会往旧容器里再挂一次。
+
+
 
 
 

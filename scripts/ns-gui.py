@@ -2102,6 +2102,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(GUI_DIR / "lab.html")
         if u.path == "/lab.js":
             return self.send_file(GUI_DIR / "lab.js")
+        if u.path == "/lab/dp2":
+            return self.send_file(GUI_DIR / "dp2.html")
+        if u.path == "/dp2.js":
+            return self.send_file(GUI_DIR / "dp2.js")
         if u.path == "/select.js":
             # 自绘下拉：/ws、/lab、/ff、/pick 共用一份，别各写一版
             return self.send_file(GUI_DIR / "select.js")

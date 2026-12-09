@@ -123,6 +123,11 @@
     var fViews = box.querySelector("#fFfViews");
     var fRefineIters = box.querySelector("#fFfRefineIters");
     var fNobg = box.querySelector("#fFfNobg");
+    // 单图页把「运行日志」与「生成过的」分到另外两个页签：事件已绑在节点上，挪走不影响
+    var logSlot = document.querySelector('[data-single-slot="log"]');
+    if (logSlot) { logSlot.appendChild(elLog); }
+    var histSlot = document.querySelector('[data-single-slot="hist"]');
+    if (histSlot) { histSlot.appendChild(box.querySelector(".srcHist")); }
     // 分段懒挂载出来的 select 不在启动时那次批量增强里，要自己包一层自绘面板
     [fRes, fPoints].forEach(function (s) { if (window.enhanceSelect) { window.enhanceSelect(s); } });
     var picked = null;

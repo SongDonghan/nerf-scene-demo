@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>深度先验 · person-in-scene</title>
+<meta name="description" content="Depth Pro 2：单张图出每个像素的米制深度，近处红、远处蓝。">
+<link rel="stylesheet" href="/style.css?v=128">
+</head>
+<body data-pane-key="lab.dp2.pane">
+<div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+<div class="app">
+
+  <header class="topbar">
+    <a class="brand" href="/lab" aria-label="实验室 · 深度先验">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.5 7v10L12 21.4 3.5 17V7z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+      <h1>深度先验</h1>
+    </a>
+    <nav class="topnav dock" aria-label="深度先验分区" role="tablist">
+      <span class="tabpill" aria-hidden="true"></span>
+      <a href="#new" data-ptab="new" role="tab" class="is-on" aria-selected="true" aria-current="page">新建</a>
+      <a href="#run" data-ptab="run" role="tab" aria-selected="false">运行</a>
+      <a href="#view" data-ptab="view" role="tab" aria-selected="false">查看</a>
+    </nav>
+    <div class="topright">
+      <a class="homeBack" href="/lab">← 实验室</a>
+      <div class="gpuchip">
+        <span class="track" aria-hidden="true"><i id="gpuBar"></i></span>
+        <span id="gpuName">GPU</span>
+        <span class="num" id="gpuText">--</span>
+      </div>
+      <div class="status" id="state"><span class="statusRule" aria-hidden="true"></span><span id="stateText">就绪</span></div>
+    </div>
+  </header>
+
+  <main class="main" id="top">
+
+    <div class="pane labPane is-on" data-pane="new">
+      <section class="card" aria-label="新建">
+        <div class="evalhead">
+          <h2>深度先验</h2>
+          <span class="evalmeta num" id="dpMeta">Depth Pro 2</span>
+        </div>
+        <p class="labIntro">单张图出每个像素的米制深度，近处红、远处蓝。整场拟尺度 abs_rel <b class="num" id="dpAbs">—</b>，高于 0.15 阈值；参考 splatfacto <b class="num" id="dpRef">0.5005</b>。所以只做训练期正则，不替换场景几何。</p>
+
+        <div class="dpCtl">
+          <div class="field dpFieldModel">
+            <label for="dpModel">模型</label>
+            <select id="dpModel">
+              <option value="S">S · 约 0.4 秒一张</option>
+              <option value="B">B · 更准，也更慢</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dpFile">图片</label>
+            <div class="dpPickRow">
+              <label class="btn" for="dpFile">选一张图</label>
+              <span class="dpName" id="dpName">还没有选图</span>
+            </div>
+          </div>
+          <button class="btn solid dpGo" id="dpGo" type="button" disabled>生成深度图</button>
+          <input type="file" id="dpFile" accept="image/*" hidden>
+        </div>
+        <p class="dpMsg" id="dpMsg" hidden></p>
+      </section>
+    </div>
+
+    <div class="pane labPane" data-pane="run">
+      <section class="card" aria-label="运行">
+        <div class="evalhead">
+          <h2>运行</h2>
+          <span class="evalmeta">最近一次</span>
+        </div>
+        <p class="labIntro">生成是一张一张算的：选好图点「生成深度图」，这里给出这次跑的模型、焦距、深度范围与耗时；算完的图在「查看」里。</p>
+        <dl class="evalfigs" id="runFigs"></dl>
+        <pre class="srcLog" id="dpLog" hidden></pre>
+      </section>
+    </div>
+
+    <div class="pane labPane" data-pane="view">
+      <section class="card" aria-label="查看">
+        <div class="evalhead">
+          <h2>查看</h2>
+          <span class="evalmeta num" id="dpViewMeta">Depth Pro 2</span>
+        </div>
+
+        <div class="dpBody" id="dpBody" hidden>
+          <figure class="dpFig">
+            <img id="dpColor" alt="彩色深度图，近处红、远处蓝">
+            <figcaption id="dpCap"></figcaption>
+          </figure>
+          <div class="dpSide">
+            <dl class="evalfigs" id="dpFigs"></dl>
+            <div class="dpDl">
+              <a class="btn" id="dpDlColor" download>彩色深度图</a>
+              <a class="btn" id="dpDl16" download>16 位灰度</a>
+              <a class="btn" id="dpDlPly" download>点云 ply</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="dpHist">
+          <div class="dpHistHead"><b>生成过的</b><span class="dpHistHint" id="dpHistHint"></span></div>
+          <div class="dpRuns" id="dpRuns"></div>
+        </div>
+      </section>
+    </div>
+
+  </main>
+</div>
+<script src="/glass.js?v=3"></script>
+<script src="/panes.js?v=4"></script>
+<script src="/dock.js"></script>
+<script src="/select.js?v=1"></script>
+<script src="/dp2.js?v=1"></script>
+</body>
+</html>

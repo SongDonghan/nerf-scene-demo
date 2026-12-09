@@ -3687,6 +3687,7 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 .labAct { margin-top: var(--s4); }
 /* 两个分区都和另外三个工作台一样铺满一屏：卡片只有内容高度时，光标落在下方空白里
    就看不到玻璃光斑，页脚也显得空 */
+body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-height: 0; }
 .pane.labPane.is-on { flex: 1 1 auto; min-height: 0; }
 .pane.labPane.is-on > .card { flex: 1 1 auto; }
 .labAct .btn { text-decoration: none; }
@@ -3752,4 +3753,23 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
 }
 
 /* 900px 以下深度结果退成单列已在上面处理；640px 不再需要额外规则 */
+
+/* ---- 实验室开始页：上半打字、下半两个入口 ---- */
+.homeLab .homeGrid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-content: stretch;
+  align-items: stretch;
+  gap: clamp(24px, 4vh, 44px);
+}
+.homeLab .homeLeft { justify-content: center; }
+.homeLabCards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.modSub { font-size: 13px; line-height: 1.65; color: var(--muted); }
+
+/* 三个页签里的日志：卡片已经有内边距，日志不再自带外边距 */
+.pane .srcLog { margin: 0; }
+
+@media (max-width: 700px) {
+  .homeLabCards { grid-template-columns: minmax(0, 1fr); }
+}
 
