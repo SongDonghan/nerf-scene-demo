@@ -79,6 +79,10 @@ def main() -> None:
     ap.add_argument("--scan-cut", type=float, default=0.72,
                     help="切掉身体自带头的 z 阈值（米）；0.75 会把脖子留在扫描头外面，"
                          "在下颌下面翘出一圈撕开的边，0.72 让扫描头的脖子盖住接缝")
+    ap.add_argument("--gender-max", default="", help="透传给 anny-fit.py：性别概率上限，越小越男性")
+    ap.add_argument("--fingers", action="store_true",
+                    help="重定向手指骨。默认关：Mixamo 的握拳/张开动作套到 Anny 的手指骨上指节会翻，"
+                         "「细枝末节」的手指标定不值得动，手指保持 Anny 标准基模的静止姿势")
     ap.add_argument("--skip-masks", action="store_true", help="数据里已经有 masks/，别重跑分割")
     ap.add_argument("--force", action="store_true", help="所有步骤重跑，不看已有产物")
     args = ap.parse_args()
@@ -116,7 +120,10 @@ def main() -> None:
     # 4 phenotype
     fit = out / "fit.json"
     if need(fit, args.force):
-        run([PY, py("anny-fit.py"), "--joints", data / "joints3d.json", "--out", fit], "fit")
+        cmd = [PY, py("anny-fit.py"), "--joints", data / "joints3d.json", "--out", fit]
+        if args.gender_max:
+            cmd += ["--gender-max", str(args.gender_max)]
+        run(cmd, "fit")
     else:
         say("fit: 已有，跳过")
 
@@ -200,6 +207,8 @@ def main() -> None:
                 continue
             cmd = [BLENDER, "-b", "--factory-startup", "--python", py("mixamo-retarget.py"), "--",
                    "--npz", rig, "--fbx", fbx, "--out", target]
+            if not args.fingers:
+                cmd.append("--no-fingers")
         if body != "std":
             cmd += ["--uv", uv, "--tex", atlas_tex]
         if body == "tex" and scan_head.is_file():

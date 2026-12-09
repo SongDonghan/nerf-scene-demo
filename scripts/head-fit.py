@@ -102,8 +102,11 @@ def main() -> None:
     ap.add_argument("--out", default="data/anny/head1/head-anat.glb")
     ap.add_argument("--preview", default="data/anny/head1/preview-fit.glb")
     ap.add_argument("--report", default="data/anny/head1/head-fit.json")
+    ap.add_argument("--inner", type=int, default=0,
+                    help="1=用 Anny 头壳做内衬。大洞现在由圆顶封住（见补洞那段），内衬只剩兜底作用")
+    ap.add_argument("--inner-scale", type=float, default=0.90, help="内衬相对扫描头包围盒的缩放（<1 保证在壳内）")
     args = ap.parse_args()
-
+    args.inner = bool(args.inner)
     hb = load_head_build()
     cams, images = hb.read_model_txt(ROOT / args.model)
     detector = cv2.FaceDetectorYN.create(str(ROOT / args.yunet), "", (320, 320), 0.6, 0.3, 5000)
@@ -200,6 +203,18 @@ def main() -> None:
     y_shift = float(meta["y_shift"])
     V = (Vg + np.array([0.0, y_shift, 0.0])) * np.array([1.0, -1.0, -1.0]) + c_c
 
+    # head-build 用 trimesh.repair.fill_holes 把后脑那个几百条边的大洞糊成了一张平面扇形
+    # （顶点度数几百的中心点 + 一圈射线），45° 看就是一把白折扇。这里把它删掉：
+    # 度数异常高的顶点必然是这个扇形中心，删光它的面即可；洞由后面的 Anny 内衬顶住。
+    _f0 = np.asarray(head.faces)
+    _val = np.bincount(_f0.ravel(), minlength=len(V))
+    _fan = np.where(_val > 120)[0]
+    if len(_fan):
+        _bad = np.isin(_f0, _fan).any(1)
+        print("drop fan faces %d (center verts %s, valence %s)"
+              % (int(_bad.sum()), _fan[:3].tolist(), _val[_fan[:3]].tolist()))
+        head = trimesh.Trimesh(Vg, _f0[~_bad], process=False)
+
     # 缩放用「眼睛 → 头顶」的高度，而不是瞳距：五点的重投影误差 4–11 px，
     # 瞳距只有 0.67 个 COLMAP 单位，误差会被直接放大成整体大小偏差。
     up_h = float(np.max((V - eye_mid) @ up))
@@ -290,8 +305,9 @@ def main() -> None:
     _cols = np.asarray(out.visual.vertex_colors)
     C2 = [tuple(c) for c in _cols]
     _med_col = tuple(np.median(_cols, axis=0)) if len(_cols) else (200, 190, 180, 255)
+    _centroid = np.mean(np.asarray(out.vertices, np.float64), axis=0)
     seen = set()
-    loops = 0
+    loops = domes = 0
     for start in list(nxt.keys()):
         if start in seen or not nxt[start]:
             continue
@@ -307,6 +323,65 @@ def main() -> None:
             loop.append(cur)
         if len(loop) < 3:
             continue
+        # 环平面法线 + 半径：足够判断这是「头顶/后脑的开口」还是「脖子裁切面」
+        P = np.asarray([V2[i] for i in loop], np.float64)
+        c = P.mean(axis=0)
+        _u, _s, _vt = np.linalg.svd(P - c, full_matrices=False)
+        n = _vt[-1]
+        if float(np.dot(n, c - _centroid)) < 0:
+            n = -n
+        Rl = float(np.mean(np.linalg.norm(P - c, axis=1)))
+        # 大洞（后脑/头顶整片，几百条边）以前是 skip 掉交给内衬，内衬只盖后脑，
+        # 于是头顶露一个坑（用户报的「脑袋有个大坑」）。这里改成鼓一个圆顶：
+        # 沿法线收三圈 0.78/0.52/0.24，抬高 h = H*sqrt(1-s^2)，H = 0.62R，
+        # 收出来的是圆头后脑勺，不是白折扇。朝下的环（脖子裁切）仍然平面封。
+        if len(loop) >= 24 and float(n[2]) > -0.35:
+            domes += 1
+            H = 0.52 * Rl
+            _lcols = np.asarray([C2[i] for i in loop], np.float64)
+            # 破口边缘一半是皮肤色、一半是头发色，直接沿用会在后脑铺出斑块；
+            # 越靠近圆顶中心越往「头发色」（环上最暗的 40% 的中位色）过渡。
+            _lum = _lcols[:, :3].mean(1)
+            _hair = np.median(_lcols[_lum <= np.quantile(_lum, 0.4)], axis=0)
+            # 破口边缘是锯齿状的扫描边界，按比例缩放会把这串锯齿复制到每一圈上，
+            # 圆顶就成了一条条放射状褶皱（看起来像顶了个网状帽）。先沿环做两遍低通，
+            # 拿到光滑的椭圆边界再把半径归一到原均值，圆顶才是顺的。
+            n0 = len(loop)
+            K = 6
+            Ps = P.copy()
+            for _pass in range(2):
+                acc = np.zeros_like(Ps)
+                for d in range(-K, K + 1):
+                    acc += np.roll(Ps, d, axis=0)
+                Ps = acc / float(2 * K + 1)
+            Rs = float(np.mean(np.linalg.norm(Ps - c, axis=1)))
+            if Rs > 1e-6:
+                Ps = c + (Ps - c) * (Rl / Rs)
+            rings = []
+            for sc in (0.88, 0.74, 0.58, 0.42, 0.26, 0.10):
+                ring = []
+                w = min(1.0, 0.55 + (0.88 - sc) * 1.1)
+                for k in range(n0):
+                    V2.append(c + (Ps[k] - c) * sc + n * (H * np.sqrt(max(0.0, 1.0 - sc * sc))))
+                    C2.append(tuple((_lcols[k] * (1 - w) + _hair * w).astype(np.uint8)))
+                    ring.append(len(V2) - 1)
+                rings.append(ring)
+            top = len(V2)
+            V2.append(c + n * H)
+            C2.append(tuple(np.mean(np.asarray(_lcols, np.float64), axis=0).astype(np.uint8)))
+            for i in range(n0):
+                j = (i + 1) % n0
+                F2.append([loop[i], loop[j], rings[0][j]])
+                F2.append([loop[i], rings[0][j], rings[0][i]])
+            for r in range(len(rings) - 1):
+                for i in range(n0):
+                    j = (i + 1) % n0
+                    F2.append([rings[r][i], rings[r][j], rings[r + 1][j]])
+                    F2.append([rings[r][i], rings[r + 1][j], rings[r + 1][i]])
+            for i in range(n0):
+                j = (i + 1) % n0
+                F2.append([rings[-1][i], rings[-1][j], top])
+            continue
         loops += 1
         c = np.mean([V2[i] for i in loop], axis=0)
         ci = len(V2)
@@ -314,7 +389,8 @@ def main() -> None:
         C2.append(_med_col)
         for i in range(len(loop)):
             F2.append([loop[i], loop[(i + 1) % len(loop)], ci])
-    print("boundary loops filled: %d, verts %d -> %d, faces -> %d" % (loops, len(out.vertices), len(V2), len(F2)))
+    print("boundary loops filled: %d (dome %d), verts %d -> %d, faces -> %d"
+          % (loops, domes, len(out.vertices), len(V2), len(F2)))
     # 重建 Trimesh 时一定要带上顶点色：这一步之前会把 COLOR_0 丢掉，
     # 导出的头在 GUI 里变成灰色石膏像（皮肤、头发颜色全没）。
     out = trimesh.Trimesh(np.asarray(V2, np.float64), np.asarray(F2, np.int64), process=False,
@@ -324,24 +400,78 @@ def main() -> None:
     try:
         import trimesh.repair as _rep
         before = len(out.faces)
-        _rep.fill_holes(out)
+        _rep.fill_holes(out, length=0.03)  # noqa: 只补很小的洞
         print("补洞 faces %d -> %d" % (before, len(out.faces)))
     except Exception as ex:
         print("补洞失败（忽略）", ex)
+
+    # 内衬：扫描头后脑是薄壳（Poisson 只看到一侧，背面没数据，补洞只能拿平面糊），
+    # 45° 一看就是个洞。拿 Anny 自己的头壳缩一点塞进去顶住 —— 扫描壳完好的地方它在里面看不见，
+    # 破洞的地方透出来就是一张圆头的后脑皮，比白折扇强得多。
+    bV = np.asarray(rig["vertices"], np.float64)
+    bF = np.asarray(rig["faces"], np.int64)
+    is_head_v = dom == head_i
+    inner = None
+    if args.inner:
+        hv = bV[is_head_v]
+        # 面是全局顶点索引，取完子集必须重编号，否则后面按面掩码会越界
+        hidx = np.full(len(bV), -1, np.int64)
+        hidx[is_head_v] = np.arange(int(is_head_v.sum()))
+        hf = hidx[bF[is_head_v[bF].all(1)]]
+        # 单纯整体缩放不行：Anny 的头比扫描头圆，缩到 0.975 还会把脸包住。
+        # 按扫描头的包围盒把内衬逐轴压到里面（留 7% 余量），再对齐中心。
+        lo_a, hi_a = hv.min(0), hv.max(0)
+        lo_s, hi_s = Vt.min(0), Vt.max(0)
+        k = (hi_s - lo_s) / np.maximum(hi_a - lo_a, 1e-6) * args.inner_scale
+        hv = (hv - (lo_a + hi_a) / 2) * k + (lo_s + hi_s) / 2
+        # 只留后脑：内衬是给后脑的破洞兜底的，前脸必须完全用扫描头（Anny 的脸更凸，
+        # 整颗塞进去会在额头上冒出来）。Anny 脸朝 -y，所以留 y > 中线的半边。
+        y_mid = hv[:, 1].mean()
+        fc = hv[hf].mean(1)
+        # 按面法线挑：只留下朝后的面（n·+y > 0.15）。按 y 中位数切会在两耳留一圈阶梯，
+        # 而且耳朵会被切一半；用法线挑干净得多。
+        tri = hv[hf]
+        fn = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-9)
+        keep_f = (fn[:, 1] > 0.15) & (fc[:, 1] > y_mid)
+        # 只留头，不要脖子（脖子由扫描头和身体接）
+        keep = hv[:, 2] > z_cut
+        ff = keep_f & keep[hf].all(1)
+        vv = np.zeros(len(hv), bool)
+        vv[hf[ff].ravel()] = True
+        rmap = np.full(len(hv), -1, np.int64)
+        rmap[vv] = np.arange(int(vv.sum()))
+        hv, hf = hv[vv], rmap[hf[ff]]
+        # 颜色：发际线以上给扫描头自己的发色，以下给肤色（跟扫描头的观感对上）
+        lum = np.asarray(vcol[:, :3], np.float64).mean(1)
+        dark = lum < np.percentile(lum, 25)
+        hair_c = np.median(np.asarray(vcol[dark, :3], np.float64), axis=0) if dark.any() else np.array([70, 66, 60])
+        skin_c = np.median(np.asarray(vcol[~dark, :3], np.float64), axis=0)
+        # 头发：扫描头那批暗像素的中位色再压暗一点，不然内衬在后脑显成一块亮肤色
+        hair_c = np.clip(hair_c * 0.75, 0, 255)
+        hair_z = eye_a_z - 0.01
+        hc = np.where((hv[:, 2] > hair_z)[:, None], hair_c[None, :], skin_c[None, :])
+        hc = np.hstack([np.clip(hc, 0, 255), np.full((len(hv), 1), 255)]).astype(np.uint8)
+        inner = trimesh.Trimesh(hv, hf, process=False, vertex_colors=hc)
+        print("inner head: verts %d faces %d scale %.3f" % (len(hv), len(hf), args.inner_scale))
 
     # glTF 约定 Y 上：写成 Y-up，Blender / three.js 各自导入后都会回到正确的 Z-up
     Ty = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], np.float64)
     out.apply_transform(Ty)
     o = ROOT / args.out
     o.parent.mkdir(parents=True, exist_ok=True)
-    out.export(o)
+    scene = trimesh.Scene()
+    scene.add_geometry(out, node_name="head", geom_name="scan-head")
+    if inner is not None:
+        inner.apply_transform(Ty)
+        scene.add_geometry(inner, node_name="inner", geom_name="anny-inner-head")
+        scene.export(o)
+    else:
+        out.export(o)
     print("wrote", o)
 
     # 预览：Anny 身体 + 对齐后的头
     # 预览里要把 Anny 原来的头去掉，否则会和重建头叠在一起看不出对齐效果
-    bV = np.asarray(rig["vertices"], np.float64)
-    bF = np.asarray(rig["faces"], np.int64)
-    is_head_v = dom == head_i
     drop_f = is_head_v[bF].all(1)
     bF = bF[~drop_f]
     print("body faces %d -> %d (去掉 Anny 原头)" % (len(drop_f), len(bF)))

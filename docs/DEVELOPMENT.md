@@ -3522,3 +3522,30 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 **坑**
 - `rembg` 权重默认下到 `~/.u2net`，沙箱不让写用户目录 → `U2NET_HOME=.tmp/u2net` 指到仓库内；`.venv-cv` 里已有 rembg 2.0.69 + onnxruntime，不用再装（`.venv` 里没 pip、ensurepip 被临时目录权限挡住）。
 - `scripts/render-glb.py` 是 viewport 渲染，不读贴图，出来的永远是灰模 —— 判断贴图有没有生效要看 GLB 的 `images` / `materials`，或者直接开 `/char`。
+
+## 57. person1 第二轮：更像男性 + 把头顶那个坑封上（2026-12-09）
+
+用户看 `/char?person=person1` 提了两条：人还不够像男性；脑袋顶上有个「大坑」。
+
+**① 性别参数**
+`scripts/anny-fit.py` 的 `--gender-max` 之前是 0.4，拟合出来的 gender 落到 0.4 上限。现在改成 `--gender-max 0.15`（命令行显式传值，脚本默认值仍是 0.4），得到 `gender=0.15`、`age=0.5391`、`height=0.5148`、`rel_rms=0.0474`，胸廓更平、体型偏窄肩。
+
+`scripts/person-build.py` 新增 `--gender-max` 并透传给 `anny-fit.py`（原来 fit 步骤硬编码只带 `--joints/--out`，没法从一键脚本里改）；注意 fit 步骤是「`out/fit.json` 存在就跳过」，要换性别得先删 fit.json 或 `--force`。
+
+**② 头顶的坑从哪来**
+`scripts/head-build.py` 用 `trimesh.repair.fill_holes` 把后脑那圈破口糊成平面折扇；`scripts/head-fit.py` 又把「顶点度数 > 120」的折扇面整片删掉（这部分本来是 head-build 的脏数据），删完就变成一个几百条边的开口环。旧代码里对 `len(loop) > 16` 的环直接 `skip`，指望 Anny 内衬顶住——但内衬（`--inner 1`）只按面法线 `n·+y > 0.15` 保留后脑那半边，头顶没有东西，于是就是一个能看进去的坑。
+
+**③ 改法**：大洞也用「圆顶」封，但把锯齿磨平
+`head-fit.py` 补洞循环里对每个边界环：取环上顶点 `P`、质心 `c`，PCA 最小主轴得环平面法线 `n`（`dot(n, c-整网质心) < 0` 时翻向朝外），`Rl` 为平均半径。
+- `len(loop) >= 24 且 n[2] > -0.35` → 头顶/后脑的真开口：鼓一个圆顶。`H = 0.52*Rl`，沿法线收 6 圈（缩比 0.88/0.74/0.58/0.42/0.26/0.10），`p_i = c + (p-c)*sc + n*H*sqrt(1-sc²)`，圈间四边形三角化、末圈扇形收到顶点，最后再给一个中心点。顶点色从环上取色，越靠近顶心越往「环上最暗 40% 的中位色」（头发色）过渡。
+- 否则（典型是脖子裁切面，法线朝下）→ 仍是平面扇形。
+
+**关键细节：先低通再收圈。** 第一版直接按比例缩放，扫描破口边界本身是锯齿，锯齿被复制到每一圈上，顶视就是「顶了个网状帽」。现在先沿环做两遍半径 K=6 的滑动平均（`np.roll` 累加）得到光滑边界 `Ps`，再把半径归一到原均值 `Rl`，圆顶才是顺的。
+
+`--inner` 默认由 1 改成 0（圆顶已经封住，内衬只剩兜底），`--inner-scale 0.90` 保留。
+
+**结果**：`head-fit` 打印 `boundary loops filled: 0 (dome 1), verts 30287 -> 33144, faces -> 66284`；`data/anny/head1/head-anat.glb` 与 `data/anny/person1/scan-head.glb`（v 33153 / f 66302）都是 `watertight True`、`boundary 0`。顶视截图里已经没有黑洞；圆顶的贴图在正上方俯视时还能看出一圈圈条纹（新顶点只有顶点色、没有扫描 UV），正常前后视角看不出来，要彻底干净得重拍头部扫描。
+
+**遗留**：`head-fit.py` 里 `_rep.fill_holes(out, length=0.03)` 在 trimesh 5.2.2 报 `fill_holes() got an unexpected keyword argument 'length'`，被 try/except 吞掉，只是日志里多一行「补洞失败」，不影响水密性。
+
+**再加一条：手指不动。** Mixamo 的握拳/张开动作套到 Anny 的手指骨上，指节会翻成几根细长尖刺（`mixamo-retarget.py` 里的 `add_fingers()` 把 Thumb/Index/Middle/Ring/Pinky 全部映射过去）。这种细枝末节的标定不值得追，`person-build.py` 现在默认给 `mixamo-retarget.py` 加 `--no-fingers`，手指保持 Anny 标准基模的静止姿势；想恢复手指动画再加 `--fingers`。person1 丢掉 9 个动作 GLB 重跑一遍即可（约 1 分钟）。
