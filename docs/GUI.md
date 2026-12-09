@@ -1022,6 +1022,19 @@ E8 的负结果（多视角 abs_rel 0.2485/0.2763）留在页签上半屏；新�
 - **显存条不显色**：`.gpuchip .track i` 用的是 `transform: scaleX(var(--fill, 0))`，而新写的页面设的是 `style.width`，所以永远是 0 宽的灰条。改为 `style.setProperty("--fill", ratio)`（`ff.html` 内联脚本与 `dp2.js` 各一处）。
 - **刷新后「运行 / 查看」不再空着**：`loadRuns()` 拉到历史后，如果详情区还隐藏，就把第一条 `showResult()`；`运行` 页另加 `#runEmpty` 空态（「还没有跑过；到新建里选一张图生成一次」），有结果时隐藏。
 - **场景工作台的「单图」撤掉**：前馈已经搬进实验室，`index.html` 删掉 `data-seg="single"` 按钮和 `[data-segbody="single"]` 容器，数据来源只剩「数据集 / 少图」。
+## 36. 三种产物都能在页面上看（2026-12-09 深夜）
+
+「查看」页原来只有彩色深度图能看，另外两个只能下载。现在图上方有一排分段切换：**彩色深度图 / 16 位灰度 / 点云**，三个都在同一块画布位置换：
+
+- **彩色深度图**：就是 `*-depth.png`（turbo 配色，近红远蓝）。
+- **16 位灰度**：`*-depth16.png`，近白远黑，浏览器直接显示。它适合当进一步处理的输入（16 位精度比 8 位彩色高）。
+- **点云**：`*-cloud.ply`（binary_little_endian，xyz float32 + rgb uint8）。不再依赖 `pointcloud.js`——那个查看器读的是 `export-pointcloud.py` 的 20 字节格式，跟这里的 ply 不兼容，所以在 `dp2.js` 里写了一个 90 行的 2D canvas 预览器：`fetch` 二进制 → 解析 header 里的 `element vertex N` → 按 bbox 居中 → 球形归一化 → 逐点投影写 `ImageData`。
+
+点云可以拖动旋转（`pointerdown` + `pointermove` 改 yaw/pitch）、滚轮缩放。归一化半径取**抽样的 92 分位**而不是最大半径：单视角深度图的点云在 Z 方向拉得很长，按最大值归一化会把画面压成一条线。
+
+三块读数改成固定三列（`#dpFigs`），`auto-fit` 会因为 3×150px + 间隙略微超出右侧栏而退成两列、把第三块甩到下一行。
+
+
 
 
 

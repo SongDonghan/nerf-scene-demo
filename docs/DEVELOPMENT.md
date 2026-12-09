@@ -3415,6 +3415,37 @@ results/dp2-seed-ab.json 的 control 字段；GUI 多一个「对照组提速」
 - `.gpuchip .track i` 的填充是 `transform: scaleX(var(--fill, 0))`，不是 `width`；只设 `style.width` 时永远是 0，看起来像「没有颜色」。
 - 倾斜只该给真正的卡片。读数块尺寸小、排得紧，2° 倾斜会让人以为对齐坏了。
 
+## 56. 三个产物都能在页面上预览（2026-12-09 深夜）
+
+**为什么做**：`/lab/dp2` 的「查看」页原来只显示彩色深度图，16 位灰度与点云 ply 只能下载下来另开工具看。用户要求「这些都能预览吗，能的话做一下预览」。
+
+**改动**
+
+| 文件 | 改动 |
+| --- | --- |
+| `scripts/gui/dp2.html` | 图上方加 `div.seg.dpPrevSeg#dpPrevSeg`（三个 `button[data-pv]`：color / gray / cloud）；`.dpFig` 里加 `canvas#dpCloud[hidden]`；下载按钮文案改为「下载彩色图 / 下载 16 位 / 下载点云」 |
+| `scripts/gui/dp2.js` | 新增 `PcView(canvas)`（约 90 行）+ `cur` / `mode` / `capBase` / `setMode(m)`；`showResult` 末尾按当前模式重绘 |
+| `scripts/gui/style.css` | `.dpPrevSeg`、`.dpFig canvas`（100% 宽、`min(46vh,360px)` 高、圆角、`cursor: grab`、`touch-action: none`）；`#dpFigs` 改固定三列 |
+
+**PcView 的做法**
+
+`fetch` 整份 ply 成 `ArrayBuffer` → 在 header 里找到 `end_header` 与 `element vertex N` → 按 15 字节步长（xyz 三个 float32 + rgb 三个 uint8）读点 → 用 bbox 中心居中 → 逐点做 yaw/pitch 旋转投影、写进 `ImageData`（每点横向 splat 2px，否则单点会太稀）。拖动改 yaw/pitch，滚轮改 zoom，`resize` 时重绘。
+
+归一化半径取**抽样的 92 分位**（`step = max(1, n/4000)`）：单视角深度图的点云在 Z 方向拉得很长，按最大半径归一化会把画面压成一条线；按 92 分位，远处少数点可以出画。
+
+**完成定义**
+
+1. 「查看」页三个切换都能在同一位置看到东西：彩色图、16 位灰度、可拖动旋转的点云；
+2. 点云拖动/缩放有反馈（拖动后像素和从 19820 变 46497）；
+3. 切换模式不重新请求图片以外的东西，图注跟着模式变（点云时追加「拖动旋转，滚轮缩放」）；
+4. 三块读数（焦距 / 深度范围 / 耗时）在一行内。
+
+**坑**
+
+- 现成的 `scripts/gui/pointcloud.js` 读不了这份 ply：它按 `export-pointcloud.py` 的 20 字节定长记录解析，而 `dp2-infer.py` 写的是标准 `binary_little_endian` ply。与其改那个查看器，不如在 `dp2.js` 里写个只认 xyz+rgb 的小预览器。
+- `#dpFigs` 用 `auto-fit, minmax(150px, 1fr)` 时，3×150px 加间隙略超右侧栏宽度，会退成两列把第三块甩到下一行；固定 `repeat(3, minmax(0,1fr))` 更稳。
+
+
 
 
 

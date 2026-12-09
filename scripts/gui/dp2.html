@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>深度先验 · person-in-scene</title>
 <meta name="description" content="Depth Pro 2：单张图出每个像素的米制深度，近处红、远处蓝。">
-<link rel="stylesheet" href="/style.css?v=129">
+<link rel="stylesheet" href="/style.css?v=130">
 </head>
 <body data-pane-key="lab.dp2.pane">
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -85,17 +85,24 @@
           <span class="evalmeta num" id="dpViewMeta">Depth Pro 2</span>
         </div>
 
+        <div class="seg dpPrevSeg" id="dpPrevSeg" role="tablist" aria-label="预览" hidden>
+          <button class="tab is-on" type="button" data-pv="color" role="tab" aria-selected="true">彩色深度图</button>
+          <button class="tab" type="button" data-pv="gray" role="tab" aria-selected="false">16 位灰度</button>
+          <button class="tab" type="button" data-pv="cloud" role="tab" aria-selected="false">点云</button>
+        </div>
+
         <div class="dpBody" id="dpBody" hidden>
           <figure class="dpFig">
             <img id="dpColor" alt="彩色深度图，近处红、远处蓝">
+            <canvas id="dpCloud" hidden aria-label="点云预览，拖动旋转，滚轮缩放"></canvas>
             <figcaption id="dpCap"></figcaption>
           </figure>
           <div class="dpSide">
             <dl class="evalfigs" id="dpFigs"></dl>
             <div class="dpDl">
-              <a class="btn" id="dpDlColor" download>彩色深度图</a>
-              <a class="btn" id="dpDl16" download>16 位灰度</a>
-              <a class="btn" id="dpDlPly" download>点云 ply</a>
+              <a class="btn" id="dpDlColor" download>下载彩色图</a>
+              <a class="btn" id="dpDl16" download>下载 16 位</a>
+              <a class="btn" id="dpDlPly" download>下载点云</a>
             </div>
           </div>
         </div>
@@ -113,6 +120,6 @@
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js"></script>
 <script src="/select.js?v=1"></script>
-<script src="/dp2.js?v=2"></script>
+<script src="/dp2.js?v=5"></script>
 </body>
 </html>

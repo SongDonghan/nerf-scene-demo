@@ -3715,6 +3715,19 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 }
 .dpFig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s2); min-width: 0; }
 .dpFig figcaption { align-self: flex-start; }
+/* 查看页的预览切换：彩色图 / 16 位灰度 / 点云，都在同一块画布位置换 */
+.dpPrevSeg { margin: 0 0 var(--s3); align-self: flex-start; }
+.dpFig canvas {
+  display: block;
+  width: 100%;
+  height: min(46vh, 360px);
+  border-radius: var(--r-sub);
+  background: var(--surface-2);
+  cursor: grab;
+  touch-action: none;
+}
+.dpFig canvas:active { cursor: grabbing; }
+
 .dpFig img {
   display: block; width: auto; height: auto;
   max-width: 100%; max-height: min(46vh, 360px);
@@ -3786,7 +3799,9 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 }
 
 /* 四块读数排一行：3 列会把第四块甩到下一行，留一条大空白 */
-#runFigs, #dpFigs { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+#runFigs { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+/* 右侧只有三块读数：固定三列，auto-fit 会因为 3×150+间隙 略宽于侧栏而退成两列 */
+#dpFigs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 @media (max-width: 700px) {
   .homeLabCards { grid-template-columns: minmax(0, 1fr); }
