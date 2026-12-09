@@ -1113,6 +1113,24 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 **验证**：`/ff#view` 有 2 条历史、动作组是 112×32、`border-radius: 999px`、`background: rgba(255,255,255,.06)`；`/splat` 切轨道后 `__splatDiag.eye` 从 `[null,null,null]` 变成 `[-1.65,0.97,2.08]`（亮像素 bbox 294×331）；`/ws` 漫游里 `#splatHint` 600–616、`#liveSplatCtl` 624–650，8px 间距不重叠。
 
 **版本**：`style.css?v=133`、`splat-view.js?v=12`、`source.js?v=4`。
+## 40. 点云页与漫游页换成同一套外壳（2026-12-10）
+
+`/pc?ff=<set>` 与 `/splat?ff=<set>` 原来各写各的：`/pc` 用 `.shellwrap` + `.shellhead`（没有 aurora、没有顶栏），`/splat` 干脆是一张 `position:fixed` 的画布加几颗自己画颜色的按钮。两页现在都换成和 `/ff`、`/lab/dp2` 一模一样的外壳：
+
+```
+body[data-pane-key] > .aurora + .app > header.topbar + main.main > .pane.labPane > section.card
+```
+
+- 顶栏品牌位写「点云」/「漫游」，`.topright` 是 `← 单图前馈`、GPU chip、状态灯。
+- 漫游页的「漫游 / 轨道」从浮在左下角的裸按钮升格成顶栏的 `.topnav.dock` 停靠栏：胶囊由 `dock.js` 投放，选中态认 `.is-on`（`splat.js` 的 `syncBtns()` 随之改成切 `is-on` + `aria-selected`，不再切 `on`）。这也是全站约定 —— 条式选择按钮一律 `.seg.dock` / `.topnav.dock` 加胶囊，页面自己不要画选中态。
+- 卡片是 `evalhead`（标题 + 等宽读数）+ 一块 `.splatStage` / `.pcStage` 舞台 + `splatFoot` / `pcfoot` 控制行。读数、提示、按钮都在卡片流里，没有再 `position:fixed` 贴在视口上。
+- 舞台边框 / 圆角 / 底色全部用令牌（`--line`、`--r-sub`、`--stage`），换主题跟着变。
+
+**CSS 补的一条**：`.topnav a` 之前只认 `<a>`，漫游页的模式切换是 `<button>`（要触发行为不跳转），补了 `.topnav .tab` 一并清掉浏览器默认外观，选中/悬停/胶囊三个状态的规则也扩到它。
+
+**返回入口跟着来路走**：`splat.js` 里 `/splat?ff=` 回 `/ff#view`（← 单图前馈），`/splat?run=` 回 `/`（← 工作台）。`/pc` 永远是 `/ff#view`，它的「去漫游看高斯」链到同名 set 的 `/splat`。
+
+**验证**：`/splat` 顶栏两颗 `.tab`、胶囊 175px 正压「轨道」、舞台 1106×453、控制行 638–704（视口 774）；`/pc` 画布 1106×480、读数 200,000 点、`.pccard h2` 为「稀疏点云」（品牌位已经有一个「点云」，不再重复）。
 
 ### 39. 实验室多了一个入口：静态对位（阶段1 的图能在页面上看）
 

@@ -9,6 +9,9 @@
   var QS = new URLSearchParams(location.search);
   var RUN = QS.get("run") || "";
   var FF = QS.get("ff") || "";  // 单图生成的结果（outputs/_ff/<set>），跟训练的 run 不是一个来源
+  /* 返回入口跟着来路走：/ff 的生成历史进来回 /ff，训练 run 进来回工作台 */
+  var elBack = document.getElementById("backLink");
+  if (elBack && !FF) { elBack.href = "/"; elBack.textContent = "← 工作台"; }
   var elTitle = document.getElementById("title");
   var elSub = document.getElementById("sub");
   var elEmpty = document.getElementById("empty");
@@ -36,8 +39,9 @@
   function syncBtns() {
     for (var i = 0; i < modeBtns.length; i++) {
       var on = modeBtns[i].dataset.sm === view.mode();
-      modeBtns[i].classList.toggle("on", on);
-      modeBtns[i].setAttribute("aria-pressed", on ? "true" : "false");
+      /* 顶栏是 .dock 停靠栏：选中态只认 .is-on（aria-selected 同步），胶囊由 dock.js 投放 */
+      modeBtns[i].classList.toggle("is-on", on);
+      modeBtns[i].setAttribute("aria-selected", on ? "true" : "false");
     }
   }
   for (var i = 0; i < modeBtns.length; i++) {

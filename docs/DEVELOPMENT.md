@@ -3601,3 +3601,18 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 - Chrome DevTools 协议截这个页面的图会超时（每帧 20 万颗高斯，`Page.captureScreenshot` 等不到稳定帧），别以为浏览器挂了；`canvas.toDataURL` 也抓不到（`preserveDrawingBuffer` 为 false，合成后缓冲就清了）。核对用 `__splatDiag` 的数值 + DOM 尺寸断言更可靠。
 
 **顺带**：`source.js` 的 `tryMount()` 放开了单图面板「页签可见才挂载」的限制（`/ff#view` 直接打开曾经是空卡片），少图面板保持懒挂载。`/splat` 的左下角 HUD 从两个各自 `fixed` 的元素改成一个竖排容器（`<p>` 的默认 margin 也是叠字的一半原因）。
+## 60. `/pc`、`/splat` 收进统一外壳（2026-12-10）
+
+这两页是早期的「薄壳页」写法：`/pc` 用 `.shellwrap/.shellhead`，`/splat` 是一张全屏 canvas 加 `position:fixed` 的按钮，颜色写死 `#0b0b16` / `rgba(255,255,255,.08)`。视觉上和工作台其它页面像两个产品。
+
+改成 `aurora + topbar + .pane.labPane + .card`（和 `/ff`、`/lab/dp2` 同一外壳，见 `docs/GUI.md` §40）：
+
+- 画布放进 `.splatStage` / `.pcStage`，边框圆角底色全走 `--line` / `--r-sub` / `--stage`。
+- 「漫游 / 轨道」搬到顶栏 `.topnav.dock`，胶囊仍然由 `dock.js` 投；`splat.js` 的选中态从 `on` 改成 `is-on`（dock 只认这个和 `aria-selected`）。
+- GPU chip 与状态灯在顶栏，值来自 `/api/state`（和其它页同一段内联脚本）。
+
+**改 dock 选中态这类事情的教训**：`dock.js` 只认 `.is-on` / `aria-selected="true"`，页面里另起一套 `on` 类会导致胶囊不动、还以为 dock 坏了；遇到「胶囊不跟随」先搜页面里有没有别的选中类名。
+
+**验证**：`/splat?ff=…` 200,000 高斯正常出图，胶囊 175px 压住「轨道」（按钮左边 174），舞台 1106×453；`/pc?ff=…` 画布 1106×480、读数 200,000 点、「去漫游看高斯」链到 `/splat?ff=<set>`。`/ff#view` 复核未受影响（胶囊 259/53、两行动作组仍是胶囊）。
+
+**版本**：`style.css?v=134`（`.topnav .tab` 规则）、`splat.js?v=13`。

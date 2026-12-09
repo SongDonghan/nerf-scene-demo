@@ -1273,13 +1273,24 @@ body {
 }
 
 .topnav { display: flex; gap: 2px; position: relative; }
-.topnav a {
+.topnav a,
+.topnav .tab {
   padding: 6px 14px;
   border-radius: 999px;
   color: var(--muted);
   text-decoration: none;
   font-size: 12.5px;
   transition: color var(--dur-fast) var(--ease-out);
+}
+/* 漫游页的模式切换是 <button>（要触发行为，不是跳转），把浏览器默认外观清掉再交给 .dock */
+.topnav .tab {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: inherit;
+  cursor: pointer;
 }
 
 .topright { margin-left: auto; display: flex; align-items: center; gap: 12px; }
@@ -2275,9 +2286,13 @@ body::-webkit-scrollbar { display: none; }
 
 /* 选中态是一块会走的玻璃：底色、描边、高光都在胶囊上，链接只做文字颜色过渡 */
 .topnav a,
+.topnav .tab,
 .topnav a:hover,
+.topnav .tab:hover,
 .topnav a:active,
-.topnav a.is-on {
+.topnav .tab:active,
+.topnav a.is-on,
+.topnav .tab.is-on {
   position: relative;
   z-index: 1;
   background: none;
@@ -2285,8 +2300,10 @@ body::-webkit-scrollbar { display: none; }
   transform: none;
 }
 
-.topnav a:hover { color: var(--ink); }
-.topnav a.is-on { color: var(--ink); }
+.topnav a:hover,
+.topnav .tab:hover { color: var(--ink); }
+.topnav a.is-on,
+.topnav .tab.is-on { color: var(--ink); }
 
 .tabpill {
   position: absolute;
