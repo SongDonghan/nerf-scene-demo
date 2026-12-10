@@ -180,6 +180,7 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 | [docs/ROADMAP.md](docs/ROADMAP.md) | **唯一的路线图**：三层架构、合成六步管线、光照三档、判据、排期、明确不做 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 原理、本机实测配置、Windows 安装实录、数据规范、命令手册、**14 条 Windows 坑** |
 | [docs/GUI.md](docs/GUI.md) | 工作台 UI 规范：令牌、布局、交互层、控件与文案规则、自检清单 |
+| [docs/TECH-MAP.md](docs/TECH-MAP.md) | **技术 → 功能对照**：每项技术做成了什么功能、用哪个脚本、当前是在用还是已被证否 |
 | [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | **自研与开源的边界**：模块归属、第三方组件与许可、数据来源、贡献表述 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 技术选型与排除理由、统一评测协议、实验 E1–E7 |
 | [docs/INNOVATION.md](docs/INNOVATION.md) | 两个创新点的定义、协议、判据与实测回填 |
