@@ -3680,3 +3680,40 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 
 **版本**：`comp.js?v=12`、`comp-view.js?v=26`、`style.css?v=139`、`select.js?v=3`。
 
+## 64. 阶段 2.6 A/B：DP2 深度当遮挡挡板，点云退居「有没有观测」（2026-12-11）
+
+新增 `scripts/dp2-depth.py`；改 `scripts/gui/comp-view.js`（深度网格挡板）、`comp.js`（载入与联动）、`comp.html`（「深度」勾选）、`scripts/ns-gui.py`（`comp_depth_pack()` 自动生成 + `/comp/depth.bin` 路由 + payload `depth` 字段）。DP2 环境是 `.venv-dp2`，普通环境没有 torch，所以生成动作放在后端。
+
+**相机朝向这个坑值得单列**：composite.json 的 `c2w` 是 three/OpenGL 朝向 —— 相机朝 `-z`、`y` 朝上。把稀疏点投回这一帧必须用 `d = -q[:,2]`（正深度）、`u = fx*qx/d + cx`、`v = fy*(-qy)/d + cy`。第一版按 COLMAP 习惯用 `z>0` 判正深度，112,627 个点里只剩 41 个落在画面内（z>0.3 的才 2,795 个，中位 z 是 -5.35），锚定直接崩。**判据：锚定参与点数应该和「画面内点数」同量级（实测 41,867），差三个数量级就是朝向搞反了。**
+
+**锚定不是逐帧独立尺度**。`s = median(z_sparse / z_dp2)`，360_room 这一帧得 2.0704（单位换算参考 1/mpu = 2.2609，说明 DP2 的米制在这帧小了约 8%），shift 只有在把 abs_rel 压低 10% 以上时才启用（实测不需要）。深度带用「稀疏点处的 DP2 深度」的 p05–p95 自动取（这一帧 2.59–7.49 m），写死 1.2–7 m 会把远处点全滤掉。结果 **abs_rel 0.0447**（旧基线 global_median 0.2763，好 6 倍），序关系错判 14.33%（对象是稀疏点、全深度带，稀疏点本身的噪声也计在内）。
+
+**为什么不用 `gl_FragDepth`**：WebGL2 下 GLSL1 拿不到 `EXT_frag_depth`，升 GLSL3 又要给整个渲染器换版本，风险大于收益。改成**把深度图铺成网格几何**：`cols = min(640, max(160, W/2.5))`、`rows = cols*H/W`，每个顶点直接落在相机空间 `((u-cx)/fx*d, -(v-cy)/fy*d, -d)`，配 `MeshBasicMaterial({colorWrite:false, depthWrite:true, depthTest:true, side:DoubleSide})`、`renderOrder=-6`，每帧把 `matrixWorld` 抄成当前相机 —— 它就是一个不出颜色的深度挡板，three 的深度缓冲天然帮我们比前后。缺深度的像素把 `d` 推到 `FAR*0.95`（宁可漏挡，也不能凭空挡人）。
+
+**联动条件写成一处**：`depthActive() = depthMesh && depthOn && occlusion && viewMode==="frame" && lockCam`。为真时点云 `visible=false`（除非手动勾「点云」）、`splatMat.depthWrite=false`；为假时点云恢复兼职挡板。切到漫游/点云视图会自动退出深度挡板（那两张视图本来就不该有照片机位的深度）。
+
+**验收（浏览器读数）**：`__compDiag` = `{count:103377,w:578,h:385,fps:167,tris:600658,calls:4,err:0,depth:1,dverts:258545}`（dverts 258,545 就是网格顶点数）；A/B 图：人推到沙发后深度开=零洞、深度关=成片缺口；半身遮挡边缘干净。
+
+**B 档的两档消费**（写进 ROADMAP §2.6）：机位视图 → 全屏深度铺成网格当深度缓冲（本次做的）；全局 → 311 帧各自反投影、体素去重融成稠密点云替 `splat.bin`（C 档，`scripts/dp2-fuse.py`）。
+
+**版本**：`comp.js?v=14`、`comp-view.js?v=28`。
+## 65. 阶段 2.6 C 档：311 帧 DP2 深度反投影融合成稠密点云（2026-12-11）
+
+**目标**：311 帧各出一个 DP2 深度，按各帧 `c2w` 反投影成彩色点云、体素去重后替 `splat.bin`，让点云与漫游视图成片。脚本 `scripts/dp2-fuse.py`。
+
+**四个关键决定**：
+
+1. **整场一个尺度**，不逐帧独立拟合。尺度直接读 A/B 档算好的 `comp/depth.json` 的 `scale`（2.0704），311 帧共用。逐帧拟尺度会让每帧各自漂一点，融合后同一面墙被切成几层 —— 这正是 ROADMAP §2.6「不做」清单里那条。
+2. **逐帧缓存深度**。`fused/frames/<stem>-depth.npy`（float32 米制，DP2 原始），存在即跳过推理。第一遍 55 min，之后调融合参数重跑只要几分钟。
+3. **抽样 + 体素去重**。每帧 stride 3（约 174k 点/帧，311 帧约 5,400 万点），反投影后按 2 cm 体素去重；占用表用「稀疏点 p0.5–p99.5 ± 2 单位」定界、bool 占用表上限 1.5 亿格 —— 不定界会按整场包围盒开表，内存直接爆。去重后按点数上限 1.5 M 截断。
+4. **输出沿用 32 B/点布局**（xyz f32×3 / scale f32×3 / quat u8×4 / rgb u8×4 / opacity u8×4），因为 `comp-view.js` 与 `splat-view.js` 都认这个布局，融合点云可被两者直接读，不用改渲染器。
+
+**反投影公式**（和 A/B 档的相机约定必须一致）：`x=(u-cx)/fx*d`、`y=-(v-cy)/fy*d`、`z=-d`（three/OpenGL 朝向，相机朝 -z），再 `p_world = [x,y,z,1] @ c2w.T`。写反 `y` 或 `z` 的号，融合出来的房间会上下颠倒或左右镜像，一眼能看出。
+
+**后端接入**：`comp_payload()` 里若 `comp/fused/meta.json` 与 `splat.bin` 都在，就把 `scene.url` 指到 `/comp/fused.bin` 并把 meta 换成 fused 的；新路由 `/comp/fused.bin` → `comp/fused/splat.bin`；日志追加「稠密点云 N 点 · DP2 311 帧融合 · 5 cm 格密度 p50 X」。**改 .py 必须重启服务**（静态文件不用）。
+
+**实测（360_room · 311 帧 · stride 3 · 2 cm 体素）**：耗时 3317 s（55 min）；输出 1,500,000 点 / 48 MB（命中上限）；5 cm 格密度 `p50/p75/p90/p99 = 3/6/12/31`（原 1/1/2）；bounds `min[-5.381,-20.398,-12.236] max[6.193,7.799,4.256]`。浏览器验收：`count=1500000`，点云与漫游视图墙、地板、沙发成片，人物站在地板上。
+
+**坑**：长任务必须 `run_in_background`（55 min 远超单次上限），用 `job_output` 收尾；不缓存逐帧深度的话每改一次融合逻辑就要重付 55 min。
+
+
