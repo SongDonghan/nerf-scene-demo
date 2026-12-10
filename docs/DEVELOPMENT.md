@@ -3660,3 +3660,23 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 
 **版本**：`comp.js?v=10`、`comp-view.js?v=22`、`style.css?v=138`。
 
+---
+
+## 63. 阶段 2.5：漫游与点云查看，以及「朝向别重建、存四元数」（2026-12-10）
+
+改的文件：`scripts/gui/comp-view.js`（漫游相机 + 三视图 + 点径分档）、`scripts/gui/comp.js`（视图切换、checkbox 联动、下拉文案）、`scripts/gui/comp.html`（`#cvModes` 胶囊、`/select.js`）、`scripts/gui/align.html`（补 `/select.js`）、`scripts/gui/style.css`。后端与打包器这一轮没动（`comp-pack.py` 的 32 B/点布局就是 splat-view.js 布局，直接复用）。
+
+**漫游相机为什么翻面**：第一版把朝向存成 `yaw/pitch`，每帧用 `basis()` 重建矩阵，而 `basis()` 的 up 被 splat meta 的 `m.up` 覆盖成数据集估的斜向量 (-0.0202,-0.4531,0.8912)。实测 frame 的 camZ = 0.303/0.737/0.604、roam 的 camZ = -0.303/-0.737/-0.604，eye 与 camY 都一样 —— 说明不是位置错，是朝向被镜像。改法：`const roam = { pos: Vector3, q: Quaternion, speed: 1.6 }`，前进方向 = `(0,0,-1).applyQuaternion(roam.q)`，右向 = `(1,0,0).applyQuaternion(roam.q)`；转视角 `roam.q.premultiply(绕 up 的 yaw)` 再绕 `roamRight()` 转 pitch；seed 时从 `baseCam` 直接 `setFromRotationMatrix`，`roamToCamera()` 用 `compose` 写回 `camera.matrixWorld`。**教训：已知一个正确矩阵时不要反解成欧拉角再重建，直接抄四元数/矩阵。**
+
+**点径必须按视图分档**：机位视图要和照片逐像素对齐，点径只能 `splatScale`；漫游里那套是给照片配的，进屋后点太小看不见；点云视图要能看出「哪里没有观测」，放大到 ×1.6。同时片元 discard 阈值 0.78→1.0（画满圆）、颜色 ×1.15。这几个数字都在 `applyView()` 一处，改的时候别只改一个分支。
+
+**下拉重复的真因**：`#cvAction` 里的 8 个 option 是 `data/anny/person1` 与 `person2` 各 4 个同名文件（`comp_options()` 已带 `person` 字段），而 label 只用了 `a.name`；运行结果下拉又把「360_room · 01:54」和 `dataset` 各拼一次。现在 `op.textContent = a.person ? a.name + " · " + a.person : a.name`、`m.dataset && lab.indexOf(m.dataset) < 0 ? lab + " · " + m.dataset : lab`。`select.js` 自带 `MutationObserver`（select.js:163），动态填 option 后 label 与展开中的面板都会自己同步，不需要手动调 `enhanceSelect`。
+
+**测漫游移动量的坑**：`ego_js` 往返会拖慢页面 rAF，1 秒按键在 `ego_js` 里测只走 0.1 m 左右，看着像「移动失效」。要测速度就用 `ego_script` + `page.evaluate(async () => { keydown; await sleep(1200); ... })` 在页内计时，实测 1.6 m/s × 1.2 s = 1.92 m，与 `roam.speed` 一致。另外 `ego_js` 只吃单表达式，读矩阵元素得一个一个取（`camera.matrixWorld.elements[8]`）。
+
+**服务**：`scripts/ns-gui.py` 的静态文件是 `cache=no-store`，改 html/css/js **不用重启服务**；只有改 Python 才重启。这一轮前误以为是缓存问题，白重启了好几遍。
+
+**验收数据**：机位 `{count:103377,w:578,h:385,fps:167,tris:85642,calls:4,err:0,view:"frame"}`；漫游 `{bg:false,pts:true,lock:false,pos:[1.86,3.15,1.92]}`；点云 `{tris:0,calls:1}`；按键 W 1.2 s 位移 1.92 m、F 回位；拖拽后 camZ 从 (0.303,0.737,0.604) → (-0.186,0.685,0.704)。
+
+**版本**：`comp.js?v=12`、`comp-view.js?v=26`、`style.css?v=139`、`select.js?v=3`。
+

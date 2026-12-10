@@ -3899,6 +3899,10 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 .cvRng b { font-weight: 500; color: var(--fg); min-width: 44px; }
 .cvStat { margin: 0; font-size: 12.5px; color: var(--muted); }
 #cvClip { max-width: 210px; }
+.cvModes { margin: 0 0 10px; }
+.cvModes .tab { height: 30px; padding: 0 15px; font-size: 12.5px; }
+.cvCtl .cvSw input[disabled] + span,
+.cvCtl .cvSw:has(input[disabled]) { opacity: .45; }
 
 @media (max-width: 900px) and (min-width: 701px) {
   .homeLabCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }

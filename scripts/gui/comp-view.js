@@ -32,8 +32,9 @@ const SPLAT_FS = [
   "varying vec3 vColor;",
   "void main() {",
   "  vec2 p = gl_PointCoord * 2.0 - 1.0;",
-  "  if (dot(p, p) > 0.78) { discard; }",
-  "  gl_FragColor = vec4(vColor, 1.0);",
+  "  if (dot(p, p) > 1.0) { discard; }",
+  // 点云本身很稀，稍微提亮一点，暗部才不至于在黑底上消失
+  "  gl_FragColor = vec4(vColor * 1.15, 1.0);",
   "}"
 ].join("\n");
 
@@ -88,6 +89,10 @@ export function createCompViewer(canvas) {
   let raf = 0;
   let prev = 0;
   let dirty = true;
+  let viewMode = "frame";      // frame 机位 / roam 漫游 / points 点云
+  let userPts = false;         // 「点云」勾选框，只在机位视图生效
+  const roam = { pos: new THREE.Vector3(), q: new THREE.Quaternion(), speed: 1.6 };
+  const keys = Object.create(null);
 
   let intr = { w: 1600, h: 1000, fx: 1200, fy: 1200, cx: 800, cy: 500 };
   let baseCam = null;
@@ -153,8 +158,72 @@ export function createCompViewer(canvas) {
     metrics = { w: w, h: h, fx: fx, fy: fy, cx: cx, cy: cy };
   }
 
+  /* ---------- 漫游相机：自由飞行，不受 composite 内参约束 ---------- */
+  // 朝向直接存四元数：机位的世界 up 是数据集估出来的斜的（不是 (0,1,0)），
+  // 用 yaw/pitch 再拼回去会出现左右翻面，这里只做「绕世界 up 转 + 绕相机 right 转」。
+  const ONE = new THREE.Vector3(1, 1, 1);
+  const AXIS_X = new THREE.Vector3(1, 0, 0);
+  const AXIS_Z = new THREE.Vector3(0, 0, -1);
+
+  function roamForward() {
+    return AXIS_Z.clone().applyQuaternion(roam.q);
+  }
+
+  function roamRight() {
+    return AXIS_X.clone().applyQuaternion(roam.q).normalize();
+  }
+
+  function roamToCamera() {
+    camera.matrixWorld.compose(roam.pos, roam.q, ONE);
+  }
+
+  // 从 composite 机位接管：切到漫游的第一帧不跳
+  function seedRoamFromCamera() {
+    const m = baseCam ? new THREE.Matrix4().fromArray(baseCam) : camera.matrixWorld;
+    roam.pos.setFromMatrixPosition(m);
+    roam.q.setFromRotationMatrix(m);
+  }
+
+  // 拖拽转视角：水平绕世界 up、垂直绕当前相机的 right
+  function turnRoam(dyaw, dpitch) {
+    const qy = new THREE.Quaternion().setFromAxisAngle(up, dyaw);
+    roam.q.premultiply(qy);
+    const qp = new THREE.Quaternion().setFromAxisAngle(roamRight(), dpitch);
+    roam.q.premultiply(qp);
+    roam.q.normalize();
+  }
+
+  function stepRoam(dt) {
+    let mx = 0;
+    let mz = 0;
+    let my = 0;
+    if (keys.w || keys.arrowup) { mz += 1; }
+    if (keys.s || keys.arrowdown) { mz -= 1; }
+    if (keys.d || keys.arrowright) { mx += 1; }
+    if (keys.a || keys.arrowleft) { mx -= 1; }
+    if (keys.e) { my += 1; }
+    if (keys.q) { my -= 1; }
+    if (!mx && !mz && !my) { return; }
+    const fwd = roamForward();
+    const ground = new THREE.Vector3().copy(fwd).addScaledVector(up, -fwd.dot(up));
+    if (ground.lengthSq() < 1e-9) { ground.copy(AXIS_X).addScaledVector(up, -AXIS_X.dot(up)); }
+    ground.normalize();
+    const right = new THREE.Vector3().crossVectors(ground, up).normalize();
+    const dir = new THREE.Vector3()
+      .addScaledVector(ground, mz)
+      .addScaledVector(right, mx)
+      .addScaledVector(up, my);
+    if (dir.lengthSq() < 1e-9) { return; }
+    dir.normalize();
+    const boost = (keys.shift ? 4 : 1) / Math.max(mpu, 1e-6);
+    roam.pos.addScaledVector(dir, roam.speed * boost * dt);
+    dirty = true;
+  }
+
   function syncCamera() {
-    if (lockCam && baseCam) {
+    if (viewMode !== "frame") {
+      roamToCamera();
+    } else if (lockCam && baseCam) {
       camera.matrixWorld.fromArray(baseCam);
     } else {
       const b = basis();
@@ -258,6 +327,7 @@ export function createCompViewer(canvas) {
         splat.frustumCulled = false;
         scene.add(splat);
         count = n;
+        applyView();
         dirty = true;
         return count;
       });
@@ -267,8 +337,10 @@ export function createCompViewer(canvas) {
   function applyPlacement() {
     if (!person || !personBase) { return; }
     const k = 1 / Math.max(mpu, 1e-6);
-    const fwd = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-1);
-    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    // 站位偏移固定按 composite 机位算：漫游转头时人物不能跟着飘
+    const camM = baseCam ? new THREE.Matrix4().fromArray(baseCam) : camera.matrixWorld;
+    const fwd = new THREE.Vector3().setFromMatrixColumn(camM, 2).multiplyScalar(-1);
+    const right = new THREE.Vector3().setFromMatrixColumn(camM, 0);
     person.position.copy(personBase)
       .addScaledVector(fwd, depthM * k)
       .addScaledVector(right, latM * k);
@@ -332,6 +404,7 @@ export function createCompViewer(canvas) {
         person = grp;
         person.visible = showPerson;
         applyPlacement();
+        applyView();
         clips = gltf.animations || [];
         duration = clips.length ? clips[0].duration : 0;
         current = 0;
@@ -373,15 +446,45 @@ export function createCompViewer(canvas) {
   function setLock(v) { lockCam = !!v; dirty = true; }
   function setOcclusion(v) { occlusion = !!v; dirty = true; }
   function setPoints(v) {
-    showPts = !!v;
-    if (splatMat) { splatMat.colorWrite = showPts; }
+    userPts = !!v;
+    applyView();
+  }
+
+  /* ---------- 三种视图：机位 / 漫游 / 点云 ---------- */
+  function applyView() {
+    const frame = viewMode === "frame";
+    if (frame) { lockCam = true; }
+    // 机位视图里点云默认只当深度挡板；漫游与点云要真看见它
+    showPts = frame ? userPts : true;
+    if (splatMat) {
+      splatMat.colorWrite = showPts;
+      // 点云视图要看清结构：点画大一点；漫游略放大，机位视图保持 1.0 好跟照片对齐
+      splatMat.uniforms.uScale.value = viewMode === "points"
+        ? splatScale * 1.6
+        : splatScale * (frame ? 1 : 1.3);
+    }
+    if (person) { person.visible = showPerson && viewMode !== "points"; }
     dirty = true;
+  }
+
+  function setView(name) {
+    const next = name === "roam" || name === "points" ? name : "frame";
+    if (next !== "frame" && viewMode === "frame") { seedRoamFromCamera(); }
+    viewMode = next;
+    lockCam = next === "frame";
+    applyView();
+    return viewMode;
   }
   function setShowPerson(v) { showPerson = !!v; if (person) { person.visible = showPerson; } }
   function resetView() {
-    lockCam = true;
-    orbit.yaw = 0;
-    orbit.pitch = 0.15;
+    if (viewMode === "frame") {
+      lockCam = true;
+      orbit.yaw = 0;
+      orbit.pitch = 0.15;
+    } else {
+      // 漫游里按 F：回到 composite 机位那个位置（仍留在漫游视图）
+      seedRoamFromCamera();
+    }
     dirty = true;
   }
   function play(i) {
@@ -413,8 +516,13 @@ export function createCompViewer(canvas) {
       const dx = (e.clientX - drag.x) / 260;
       const dy = (e.clientY - drag.y) / 260;
       drag = { x: e.clientX, y: e.clientY };
-      orbit.yaw -= dx;
-      orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + dy));
+      if (viewMode === "frame") {
+        orbit.yaw -= dx;
+        orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + dy));
+      } else {
+        // 拖动时「抓着场景转」：往右拖视角左转、往下拖视角上抬
+        turnRoam(dx * 1.1, -dy * 1.1);
+      }
     });
     canvas.addEventListener("pointerup", function (e) {
       drag = null;
@@ -422,10 +530,36 @@ export function createCompViewer(canvas) {
     });
     canvas.addEventListener("wheel", function (e) {
       e.preventDefault();
+      if (viewMode !== "frame") {
+        // 漫游里滚轮调的是步速（m/s），不是距离
+        roam.speed = Math.max(0.2, Math.min(20, roam.speed * (e.deltaY > 0 ? 0.9 : 1.1)));
+        return;
+      }
       orbit.dist = Math.max(0.4, Math.min(80, orbit.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
       lockCam = false;
     }, { passive: false });
     canvas.addEventListener("dblclick", function () { lockCam = true; });
+
+    window.addEventListener("keydown", function (e) {
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") { return; }
+      const k = String(e.key || "").toLowerCase();
+      if (k === "shift") { keys.shift = true; return; }
+      if (viewMode === "frame") { return; }
+      if (k === "f") { resetView(); e.preventDefault(); return; }
+      if ("wasdqe".indexOf(k) >= 0 || k.indexOf("arrow") === 0) {
+        keys[k] = true;
+        e.preventDefault();
+      }
+    });
+    window.addEventListener("keyup", function (e) {
+      const k = String(e.key || "").toLowerCase();
+      if (k === "shift") { keys.shift = false; return; }
+      keys[k] = false;
+    });
+    window.addEventListener("blur", function () {
+      Object.keys(keys).forEach(function (k) { keys[k] = false; });
+    });
   }
 
   function drawFrame() {
@@ -440,7 +574,7 @@ export function createCompViewer(canvas) {
       splatMat.depthWrite = occlusion;
       splat.renderOrder = occlusion ? -5 : -8;
     }
-    if (person) { person.visible = showPerson; }
+    if (person) { person.visible = showPerson && viewMode !== "points"; }
     renderer.render(scene, camera);
     renderer.autoClear = true;
   }
@@ -459,6 +593,7 @@ export function createCompViewer(canvas) {
       mixer.update(dt);
       time = action ? action.time : time + dt;
     }
+    if (viewMode !== "frame") { stepRoam(dt); }
     syncCamera();
     if (splatMat) { splatMat.uniforms.uFocal.value = metrics.fy; }
     drawFrame();
@@ -470,7 +605,9 @@ export function createCompViewer(canvas) {
       play: playing, eye: eyeOf(), clips: clips.length, clip: current,
       t: Math.round(time * 100) / 100,
       tris: renderer.info.render.triangles, calls: renderer.info.render.calls,
-      scale: splatScale, err: gl.getError()
+      scale: splatScale, err: gl.getError(),
+      view: viewMode, speed: Math.round(roam.speed * 100) / 100,
+      pos: [roam.pos.x, roam.pos.y, roam.pos.z].map(function (v) { return Math.round(v * 100) / 100; })
     };
     raf = window.requestAnimationFrame(render);
   }
@@ -487,6 +624,12 @@ export function createCompViewer(canvas) {
   applyIntrinsic();
 
   return {
+    // 调试用：ego_js / 控制台可以直接摸到 scene、相机和点云对象
+    scene: scene,
+    camera: camera,
+    renderer: renderer,
+    splatObj: function () { return splat; },
+    matObj: function () { return splatMat; },
     loadSplat: loadSplat,
     loadPerson: loadPerson,
     setDepth: setDepth,
@@ -517,6 +660,8 @@ export function createCompViewer(canvas) {
     setLock: setLock,
     setOcclusion: setOcclusion,
     setPoints: setPoints,
+    setView: setView,
+    getView: function () { return viewMode; },
     setShowPerson: setShowPerson,
     setSplatScale: setSplatScale,
     resetView: resetView,

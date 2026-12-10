@@ -1,6 +1,6 @@
 // 合成预览页（阶段2 遮挡）：把 comp-view.js 的渲染器接到三页签上。
 // 三个页签：新建（选对位结果 + 动作）→ 运行（打包/读数/日志）→ 查看（实时合成画面）。
-import { createCompViewer } from "/comp-view.js?v=22";
+import { createCompViewer } from "/comp-view.js?v=27";
 
 var $ = function (id) { return document.getElementById(id); };
 function txt(el, s) { if (el) { el.textContent = s; } }
@@ -8,6 +8,8 @@ function show(el, v) { if (el) { el.hidden = !v; } }
 
 var viewer = null;
 var payload = null;
+var view = "frame";          // frame 机位 / roam 漫游 / points 点云
+var photoUrl = null;         // composite 的原图，只在机位视图里当底图
 var duration = 0;
 var playing = true;
 var dragging = false;
@@ -48,7 +50,9 @@ function loadOptions() {
       runs.forEach(function (m) {
         var op = document.createElement("option");
         op.value = m.name;
-        op.textContent = (m.label || m.name) + " · " + (m.dataset || "");
+        var lab = m.label || m.name || "";
+        // 新结果 label 已经是「数据集 · HH:MM」，老结果只是数据集名，别拼成「360_room · 360_room」
+        op.textContent = m.dataset && lab.indexOf(m.dataset) < 0 ? lab + " · " + m.dataset : lab;
         selR.appendChild(op);
       });
       // 默认选 360_room 那次对位：garden 的地平面估计不稳，当展示图会误导
@@ -60,13 +64,19 @@ function loadOptions() {
       (o.actions || []).forEach(function (a) {
         var op = document.createElement("option");
         op.value = a.path;
-        op.textContent = a.name;
+        // data/anny 下有多个人物目录，文件名一模一样，必须带目录名才分得清
+        op.textContent = a.person ? a.name + " · " + a.person : a.name;
         selA.appendChild(op);
       });
       // 默认挑一个带动作的完整人体：排在最前的是头部/未绑动作的 GLB，选中会「人不动」
       var want = 0;
       for (var i = 0; i < selA.options.length; i++) {
-        if (/walk/i.test(selA.options[i].value)) { want = i; break; }
+        if (/person1[\\/].*walk/i.test(selA.options[i].value)) { want = i; break; }
+      }
+      if (!want) {
+        for (var k = 0; k < selA.options.length; k++) {
+          if (/walk/i.test(selA.options[k].value)) { want = k; break; }
+        }
       }
       for (var j = 0; j < selA.options.length && !want; j++) {
         if (/(dance|idle)/i.test(selA.options[j].value)) { want = j; break; }
@@ -76,6 +86,33 @@ function loadOptions() {
       return o;
     })
     .catch(function () { say("接口没起来？"); return null; });
+}
+
+var VIEW_NAME = { frame: "机位", roam: "漫游", points: "点云" };
+
+function setViewMode(name) {
+  var mode = name === "roam" || name === "points" ? name : "frame";
+  view = mode;
+  Array.prototype.forEach.call(document.querySelectorAll("#cvModes [data-view]"), function (b) {
+    var on = b.dataset.view === mode;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  // 照片底图只在 composite 机位成立，漫游/点云必须关掉
+  if (viewer) {
+    viewer.setView(mode);
+    viewer.setBackground(mode === "frame" ? photoUrl : null);
+  }
+  // 「点云」只在机位视图里是「底板上叠点云」，漫游/点云视图它一直是亮的
+  var pts = $("cvPts");
+  if (pts) { pts.disabled = mode !== "frame"; }
+  // 锁定机位只在机位视图成立：镜头已经交给漫游控制，勾选状态要跟着走
+  var lk = $("cvLock");
+  if (lk) {
+    lk.checked = mode === "frame";
+    lk.disabled = mode !== "frame";
+  }
+  return mode;
 }
 
 function ensureViewer() {
@@ -176,7 +213,11 @@ function loadRuntime(p) {
   if ($("cvPts")) { v.setPoints($("cvPts").checked); }
   if ($("cvDist")) { v.setDepth(parseFloat($("cvDist").value) || 0); }
   if ($("cvLat")) { v.setLateral(parseFloat($("cvLat").value) || 0); }
-  v.setBackground(p.photo || null).then(function (ok) { logline(ok ? "底图已加载" : "没有底图，只画点云"); });
+  photoUrl = p.photo || null;
+  v.setView(view);
+  v.setBackground(view === "frame" ? photoUrl : null).then(function (ok) {
+    logline(ok ? "底图已加载" : (view === "frame" ? "没有底图，只画点云" : "漫游/点云视图：底图已关"));
+  });
   v.start();
   return v.loadSplat(p.scene.url, p.scene.meta).then(function () {
     return v.loadPerson(p.person.url, p.person);
@@ -186,7 +227,9 @@ function loadRuntime(p) {
 function tickStat() {
   var d = window.__compDiag;
   if (d) {
-    txt($("cvStat"), d.count + " 高斯 · " + d.w + "×" + d.h + " · " + d.fps + " fps · 动作 " + fmt(d.t, 2) + " s" + (d.err ? " · glErr " + d.err : ""));
+    var line = d.count + " 高斯 · " + (VIEW_NAME[d.view] || "机位") + " · " + d.w + "×" + d.h + " · " + d.fps + " fps · 动作 " + fmt(d.t, 2) + " s";
+    if (d.view && d.view !== "frame") { line += " · 步速 " + fmt(d.speed, 1) + " m/s"; }
+    txt($("cvStat"), line + (d.err ? " · glErr " + d.err : ""));
     if (!dragging && duration && d.play) {
       $("cvTime").value = String(Math.round((d.t / duration) * 1000));
     }
@@ -200,6 +243,13 @@ function tickStat() {
 
 function wire() {
   $("cvGo").addEventListener("click", loadScene);
+  var modes = $("cvModes");
+  if (modes) {
+    modes.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("[data-view]") : null;
+      if (b) { setViewMode(b.dataset.view); }
+    });
+  }
   $("cvLock").addEventListener("change", function () {
     if (viewer) { viewer.setLock(this.checked); }
   });
@@ -219,6 +269,7 @@ function wire() {
   });
   $("cvReset").addEventListener("click", function () {
     if (!viewer) { return; }
+    setViewMode("frame");
     viewer.resetView();
     $("cvLock").checked = true;
     if ($("cvDist")) { $("cvDist").value = "0"; txt($("cvDistV"), "0.0 m"); viewer.setDepth(0); }

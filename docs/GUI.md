@@ -119,8 +119,9 @@ cd D:\Document\Github\person-in-scene
 
 ## 7. 控件
 
-- **原生 `<select>` 一律 `display:none`**，由 `app.js` 的 `enhanceSelect()` 包成 `.sel / .selbtn / .selpanel` 自绘面板（面板底部用 `--panel-solid` 实色）。`visibility:hidden` 会露出系统灰列表，不行（坑 51）。
-- 懒挂载出来的 `select` 不会被启动时那次批量增强覆盖，必须在挂载函数里手动调 `window.enhanceSelect(el)`，并给原生 `select` 加 `id`、给 `label` 加 `for`（坑 57）。
+- **页面上只要有 `<select>`，就必须加载 `/select.js?v=N`，且原生 `<select>` 一律 `display:none`。** 自绘下拉（`.sel / .selbtn / .selpanel`，面板底部 `--panel-solid` 实色）已经从 `app.js` 抽成独立脚本，全站共用一份；漏掉这一行就会掉回系统灰列表 —— `/lab/comp` 与 `/lab/align` 2026-12-10 都漏过，补上 `<script src="/select.js?v=3">` 才对齐 `/ff`、`/pick` 的样式。`visibility:hidden` 会露出系统灰列表，不行（坑 51）。
+- **下拉选项文案不许重复**：后端 label 已经带数据集名（`360_room · 01:54`）时不要再拼一次，否则会出现「360_room · 360_room」「360_room · 01:54 · 360_room」（`comp.js` 里用 `lab.indexOf(m.dataset) < 0` 判重）。同名文件来自不同目录时补目录名，例如 `walk_fit_tex.glb · person2`，不要只显示 basename。
+- 懒挂载出来的 `select` 不会被启动时那次批量增强覆盖：`select.js` 自带 `MutationObserver` 会同步 label 与展开中的面板，但给原生 `select` 加 `id`、给 `label` 加 `for` 仍然必须（坑 57）。
 - 输入框/下拉统一高 38px、内边距 `0 12px`、圆角 10、边框 `1px solid var(--line)`、底色 `var(--field-bg)`、字号 13；数字框定宽 160。
 - 表单布局：两列 `grid-template-columns: repeat(2, minmax(0, 1fr))` + `gap: 12px 18px`；字段名在控件上方（`label` 单独一行）；主按钮与次按钮同一行，主按钮固定宽、次按钮右对齐、最小宽 110。
 - **文案**：不要在控件旁堆「选数据来源 → 起任务」这类小字说明；状态提示只留一句、能随状态变化的那句。禁止 `eyebrow` / 全大写小标签 / 中黑点串（`·` 夹在句子中间）/ 箭头贴在链接文字后面。
@@ -1176,6 +1177,32 @@ body[data-pane-key] > .aurora + .app > header.topbar + main.main > .pane.labPane
 **验收**：`/lab/comp` 载入 360_room → 103,377 个高斯、画布 647×431、人物带肤色贴图（之前是灰的，见 DEVELOPMENT.md §62 的贴图坑）。把「左右」推到 +1.6 m、「前后」+0.6 m，人站到沙发与落地灯后面：开「遮挡」时灯罩和沙发会在人身上切出前后关系，关掉则人物整片盖在家具上（`.tmp/comp-occ-a.png` / `comp-occ-b.png`）。勾「点云」能看到那层点压在照片上的分布。
 
 **版本**：`comp.js?v=10`、`comp-view.js?v=22`、`style.css?v=138`。
+
+---
+
+## 43. 合成查看页的三种视图：机位 / 漫游 / 点云（2026-12-10）
+
+阶段 2.5。不新开页面 —— `/lab/comp` 的「查看」页里多一排胶囊 `#cvModes`（机位 / 漫游 / 点云），和人物状态共用一份 viewer，切视图不丢动作时间与站位。
+
+| 视图 | 相机 | 画什么 | 用来判断 |
+|---|---|---|---|
+| **机位**（默认） | 锁 composite 内参 | 照片底图 + 人物 + 点云当深度挡板 | 单帧对不对（与阶段 2 逐像素一致） |
+| **漫游** | 自由，起始点就是 composite 机位 | 高斯 + 人物，**关掉照片底图** | 人站得对不对、侧面背面会不会穿帮 |
+| **点云** | 同漫游 | 103,377 个稀疏点按真实颜色画圆点，人物隐藏 | 这个角度有没有观测支持（盲区一眼可见） |
+
+**键位（漫游/点云两视图通用）**：拖动转视角、`W/A/S/D` 平移、`Q/E` 升降、`Shift` 加速 4×、滚轮调速、`F` 回机位。页脚读数补上「点云 / 578×385 / 166 fps / 步速 1.6 m/s」，步速随滚轮变。
+
+**为什么两视图必须关掉照片底图**：那张照片只在 composite 那一个机位、那一个视锥里成立。一转身还贴着它看，透视就是错的，比没有底图更误导。所以切到漫游/点云就 `setBackground(null)`，并同步把「锁定机位」勾选置灰（镜头已经交给漫游了，勾着不动等于骗人）、「点云」勾选置灰（这两种视图本来就是点云）。
+
+**坑：漫游相机翻面**。第一版用 `yaw/pitch` 绕「世界 up」重建朝向，而 `up` 被 splat meta 里数据集估出来的斜向量 (-0.0202, -0.4531, 0.8912) 覆盖，结果漫游的 camZ 与机位 camZ 符号完全相反（frame 0.303/0.737/0.604，roam -0.303/-0.737/-0.604，eye 与 camY 却一样），满屏只剩十几个近点点斑。改成**朝向直接存四元数**（`roam.q`，`roamForward = AXIS_Z.applyQuaternion`），转视角时 `premultiply` 绕 up 转 yaw、绕 `roamRight()` 转 pitch，从机位 seed 时 `setFromRotationMatrix` 直接抄矩阵 —— 从此不存在「重建朝向」这一步，也就不会翻面。
+
+**坑：点云在漫游里太大/太暗**。点径按视图分：机位 `splatScale`（必须跟照片对齐）、漫游 ×1.3、点云 ×1.6（原来取 `min(splatScale, 0.55)` 在漫游里只有零星几个小点）；片元 discard 阈值从 0.78 放到 1.0（画满整圆，不再留缺口），颜色乘 1.15（稀疏点云在黑底上太暗）。
+
+**坑：下拉（两处，已写进 §7 规范）**：`/lab/comp` 与 `/lab/align` 之前都漏了 `/select.js`，掉回系统灰列表；`#cvAction` 的选项还把 `data/anny/person1`、`person2` 的同名 GLB 显示成两行一样的字，运行结果下拉又拼出「360_room · 01:54 · 360_room」。现在文件名补目录名（`walk_fit_tex.glb · person1`）、后端 label 已含数据集名就不再拼。
+
+**验收**：载入 360_room → 机位视图与阶段 2 一致（`105–103k` 高斯、人物带肤色贴图）；切漫游能走进房间、绕到钢琴背面、`F` 回位；切点云人物隐藏、地面与墙的轮廓和照片对得上；下拉面板是玻璃实色、文案不重复。
+
+**版本**：`comp.js?v=12`、`comp-view.js?v=26`、`style.css?v=139`、`select.js?v=3`。
 
 
 

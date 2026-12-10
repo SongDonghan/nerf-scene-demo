@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>合成预览 · person-in-scene</title>
-<meta name="description" content="阶段2 遮挡：高斯场景与人物网格同一帧互相遮挡，可切动作、锁机位对比。">
-<link rel="stylesheet" href="/style.css?v=138">
+<meta name="description" content="阶段2 遮挡：高斯场景与人物网格同一帧互相遮挡，机位 / 漫游 / 点云三种视图，可切动作对比。">
+<link rel="stylesheet" href="/style.css?v=140">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
@@ -86,7 +86,13 @@
           <h2>合成画面</h2>
           <span class="evalmeta num" id="cvViewMeta">阶段2 · 遮挡</span>
         </div>
-        <p class="labIntro">同一帧里场景和人物互相遮挡。锁定机位 = 用原照片那个相机；关掉遮挡可以对比「人永远在最前」的老办法。</p>
+        <p class="labIntro">同一帧里场景和人物互相遮挡。锁定机位 = 用原照片那个相机；关掉遮挡可以对比「人永远在最前」的老办法。漫游与点云可以自己走进去看：拖动转视角、WASD 平移、Q/E 升降、Shift 加速、滚轮调速、F 复位 —— 这两个视图会关掉照片底图（照片只在原机位成立）。</p>
+
+        <div class="seg dock cvModes" id="cvModes" role="tablist" aria-label="查看视图">
+          <button class="tab is-on" type="button" role="tab" data-view="frame" aria-selected="true">机位</button>
+          <button class="tab" type="button" role="tab" data-view="roam" aria-selected="false">漫游</button>
+          <button class="tab" type="button" role="tab" data-view="points" aria-selected="false">点云</button>
+        </div>
 
         <div class="cvStage" id="cvStage">
           <canvas id="cvCanvas"></canvas>
@@ -129,7 +135,8 @@ addEventListener("unhandledrejection", function (e) { window.__bootErr.push("rej
 <script src="/glass.js?v=4"></script>
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js"></script>
-<script type="module" src="/comp.js?v=10"></script>
+<script src="/select.js?v=3"></script>
+<script type="module" src="/comp.js?v=13"></script>
 <script>
   fetch("/api/state", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) {
     var g = s.gpu || {};
