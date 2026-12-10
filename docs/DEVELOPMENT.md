@@ -3636,3 +3636,27 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 **验证**：`POST /api/align/run`（360_room + walk_fit_tex，1.6 m）→ 15 s 出图，日志三段的 `exit 0` 都在；页面「运行」页签状态从「运行中」到「完成」，`/api/align/runs` 里新记录 `label` 为 `360_room · 01:54`、`image` 为 `/results/align-runs/.../align.png`（HTTP 200）。
 
 **版本**：`align.js?v=3`、`style.css?v=136`。
+
+## 62. 动态合成渲染器：three 单 pass + 照片底图 + 点云深度遮挡（2026-12-10）
+
+阶段 2「遮挡」的前端。文件：`scripts/gui/comp.html`、`comp.js`、`comp-view.js`、`scripts/comp-pack.py`，服务端 `ns-gui.py` 的 `/lab/comp`、`/comp.js`、`/comp-view.js`、`/api/comp/options|scene`、`/comp/splat.bin`、`/comp/person.glb`、`/comp/photo`。
+
+**第一版是自研 WebGL（四 pass）**：点云只写 `gl_FragDepth` 的深度 pass、高斯混合 pass、人物渲染到带 `DepthTexture` 的 RT、全屏 pass 比深度合成。结果全黑：eye 正确、`tris:27420`（人物确实画了）、`checkFramebufferStatus` = 36053 FRAMEBUFFER_COMPLETE、纹理探针（`texelFetch` 画全屏三角）能读出非零色、`getError()` 全 0、uniform 位置全非 null —— 但 fbo 颜色读回只有清屏色。**教训：自研 GL pass 和 three.js 共用同一个 WebGL2 context 时，实例化高斯 draw 出不了像素**；已在同一条路上耗掉一轮，最后整体换掉。
+
+**第二版（现在这版）是纯 three.js 单 pass**：`renderer = new THREE.WebGLRenderer({canvas})` 自己建 context；
+- 底图：正交相机 `bgScene/bgCam` + `PlaneGeometry` + `MeshBasicMaterial`（`depthTest/depthWrite false`），`setBackground(url)` 载 `/comp/photo`；`drawFrame()` 里 `autoClear=true` 先画底图，再 `autoClear=false` 画主场景。
+- 点云：`THREE.Points` + `ShaderMaterial`，顶点 `gl_PointSize = clamp(uScale*aRadius*uFocal/max(0.05,-mv.z),1,64)`，片元 `discard` 掉圆外。**默认 `colorWrite=false`：它只当深度挡板**，勾「点云」才打开颜色。遮挡关 = `depthWrite=false`（人物最后画，自然盖上去）。
+- 相机：`applyIntrinsic()` 用内参矩阵（含 `cx/cy` 偏移）直接覆盖 `camera.projectionMatrix`；`matrixAutoUpdate=false`，锁定时 `matrixWorld.fromArray(c2w16)`，解锁走 `probe.lookAt` 的轨道视角。
+- 互相遮挡由 three 的深度缓冲天然完成，不再需要深度纹理和合成 pass。
+
+**三个踩过的坑**：
+1. **人物是灰石膏像**：动作下拉把 `data/anny/person1/dance_hiphop.glb` 也列了进去，那个文件没有贴图（成品是 `*_fit_tex.glb`）。`comp_options()` 改成只列 `*_fit_tex.glb`，默认挑 `walk`。排查手段：给 viewer 加 `personInfo()`，打印每个 mesh 的 `material.map` / `map.image` 尺寸 —— 一眼看出 `map:false`。
+2. **脚下地板点把人脚切掉**：点云在脚同一平面，z 比较时把脚判成被遮挡。点云顶点着色器加 `uBias`（`mv.z -= uBias`，取 4 cm / 米每单位），整体往远推 4 cm，既保住脚又保留真遮挡。
+3. **点云太稀，遮挡是一堆洞**：COLMAP 稀疏云 0.05 单位格子里点数中位数只有 1–2 个，直接当遮挡板会在人身上打出麻点。`comp-pack.py` 加 `voxel_keep()`（按 5 cm 格子统计，格内 ≥2 点才留，`--min-voxel` / `--voxel-m`），360_room 从 112,126 降到 103,377 点；洞没消干净（数据本身稀），但不再是麻点。
+
+**站位滑条**：`setDepth(m)` / `setLateral(m)` 用相机矩阵的第三列（视线）与第一列（右向）从 `personBase` 推人物位置，单位换算用 `mpu`（米每单位），所以滑条以米为单位、和页面其它读数一致。有了它才能把人推到沙发/灯后面，遮挡效果才看得出来。
+
+**文档编码事故**：这一轮发现工作区的 `docs/DEVELOPMENT.md` / `docs/GUI.md` / `docs/ROADMAP.md` 被写成「UTF-8 文本再按 GBK 解码」的双编码（DEVELOPMENT.md 908 KB，HEAD 里只有 359 KB），全文变成 `闂傚牊鐟` 那种乱码。`git checkout HEAD -- docs/...` 复原后才继续加节。**写中文文档一律走 UTF-8 明确的通道**（`tools.edit` / `open(..., encoding="utf-8")`），别用默认编码的 `open(w)`。
+
+**版本**：`comp.js?v=10`、`comp-view.js?v=22`、`style.css?v=138`。
+

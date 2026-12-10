@@ -1009,6 +1009,102 @@ def align_start(body: dict) -> dict:
     return {"ok": True, "set": set_name}
 
 
+COMP_CACHE: dict = {}
+
+
+def comp_run_dir(set_name: str):
+    """对齐结果目录（results/align-runs/<set>，或早期落在 results/align-<ds> 的那几张）。"""
+    if not SAFE_NAME.match(set_name or ""):
+        return None
+    for base in (ALIGN_DIR, RESULTS):
+        d = base / set_name
+        if (d / "composite.json").exists():
+            return d
+    return None
+
+
+def comp_options() -> dict:
+    """「新建」页：能当场景的对位结果 + 能当动作的人物 glb。"""
+    runs = [r for r in align_runs() if r.get("composite")]
+    actions = []
+    anny = ROOT / "data" / "anny"
+    if anny.exists():
+        for d in sorted(anny.iterdir(), key=lambda x: x.name):
+            if not d.is_dir():
+                continue
+            for g in sorted(d.glob("*.glb")):
+                # 只列带贴图的成品（*_fit_tex.glb）：中间文件 dance_hiphop.glb / walk.glb 没 uv 图，
+                # 合成出来是一尊灰石膏像。
+                if g.name.startswith("scan-head") or not g.name.endswith("_fit_tex.glb"):
+                    continue
+                actions.append({"name": g.name, "path": "data/anny/%s/%s" % (d.name, g.name),
+                                "person": d.name})
+    return {"runs": runs, "actions": actions}
+
+
+def comp_scene_pack(d: Path):
+    """点云 → 32 字节/高斯；composite.json 比 splat.bin 新才重打。"""
+    out = d / "comp"
+    binp, metap = out / "splat.bin", out / "meta.json"
+    cj = d / "composite.json"
+    fresh = binp.exists() and metap.exists() and binp.stat().st_mtime >= cj.stat().st_mtime
+    log = []
+    if not fresh:
+        t0 = time.time()
+        r = subprocess.run([str(FF_PY), str(ROOT / "scripts" / "comp-pack.py"),
+                            "--composite", str(cj), "--out", str(out)],
+                           cwd=str(ROOT), env=tool_env(), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=900)
+        log = [ln for ln in (r.stdout or "").strip().splitlines() if ln][-6:]
+        if r.returncode != 0:
+            raise RuntimeError(((r.stdout or "")[-300:] + (r.stderr or "")[-300:]).strip())
+        log.insert(0, "-- 打包点云 %.1f s" % (time.time() - t0))
+    return binp, json.loads(metap.read_text(encoding="utf-8")), log
+
+
+def comp_payload(set_name: str, action: str) -> dict:
+    """给 /lab/comp 一帧合成要的全部东西：高斯 URL、人物 URL、机位、摆放与动作。"""
+    d = comp_run_dir(set_name)
+    if d is None:
+        return {"error": "没有这次对位结果"}
+    try:
+        comp = json.loads((d / "composite.json").read_text(encoding="utf-8"))
+        _binp, meta, log = comp_scene_pack(d)
+    except Exception as exc:
+        return {"error": "点云打包失败：%s" % exc}
+    pe = comp.get("person") or {}
+    rel = (action or pe.get("glb") or "").replace("\\", "/")
+    p = (ROOT / rel).resolve()
+    try:
+        p.relative_to(ROOT.resolve())
+    except Exception:
+        return {"error": "人物路径必须在仓库里"}
+    if not p.exists():
+        return {"error": "没有这个动作 glb"}
+    ca = comp.get("camera") or {}
+    pl = comp.get("placement") or {}
+    sc = comp.get("scale") or {}
+    gl = comp.get("ground") or {}
+    return {
+        "set": d.name,
+        "log": log,
+        "scene": {"url": "/comp/splat.bin?set=" + quote(d.name), "count": meta.get("count"),
+                  "bytes": meta.get("bytes"), "point_m": meta.get("point_m"), "meta": meta},
+        "person": {"url": "/comp/person.glb?p=" + quote(rel), "name": p.name,
+                   "height_m": pe.get("height_m"), "origin": pl.get("origin_unit") or [0, 0, 0],
+                   "rotation": pl.get("rotation") or [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                   "units_per_meter": sc.get("units_per_meter") or 1.0,
+                   "foot_y": gl.get("person_foot_unit"), "yaw_deg": pl.get("yaw_deg")},
+        "photo": ("/comp/photo?set=" + quote(d.name)) if ca.get("image") else None,
+        "camera": {"c2w": ca.get("c2w"), "width": ca.get("width"), "height": ca.get("height"),
+                   "fl_x": ca.get("fl_x"), "fl_y": ca.get("fl_y"), "cx": ca.get("cx"), "cy": ca.get("cy"),
+                   "frame_index": ca.get("frame_index"), "render_size": ca.get("render_size") or [896, 597],
+                   "distance": ca.get("distance_to_person_m") or 3.4},
+        "meters_per_unit": sc.get("meters_per_unit"),
+    }
+
+
+
 def dp2_infer(image_name: str, data_b64: str, model: str) -> dict:
     """收一张图，跑 scripts/dp2-infer.py，回彩色深度图那几件产物。"""
     model = (model or "S").upper()
@@ -2284,6 +2380,50 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(align_options())
         if u.path == "/api/align/log":
             return self.send_json(align_log((q.get("set") or [""])[0]))
+        if u.path == "/lab/comp":
+            # 阶段2「遮挡」：高斯场景 + 会动的人物，同一帧互相遮挡
+            return self.send_file(GUI_DIR / "comp.html")
+        if u.path == "/comp-view.js":
+            return self.send_file(GUI_DIR / "comp-view.js")
+        if u.path == "/comp.js":
+            return self.send_file(GUI_DIR / "comp.js")
+        if u.path == "/api/comp/options":
+            return self.send_json(comp_options())
+        if u.path == "/api/comp/scene":
+            return self.send_json(comp_payload((q.get("set") or [""])[0],
+                                               unquote((q.get("action") or [""])[0])))
+        if u.path == "/comp/splat.bin":
+            d = comp_run_dir((q.get("set") or [""])[0])
+            if d is None:
+                return self.send_error(404)
+            return self.send_file(d / "comp" / "splat.bin", cache="no-store")
+        if u.path == "/comp/photo":
+            d = comp_run_dir((q.get("set") or [""])[0])
+            if d is None:
+                return self.send_error(404)
+            try:
+                comp = json.loads((d / "composite.json").read_text(encoding="utf-8"))
+                img = (comp.get("camera") or {}).get("image") or ""
+            except Exception:
+                img = ""
+            if not img:
+                return self.send_error(404)
+            try:
+                f = Path(img).resolve()
+                f.relative_to((ROOT / "data").resolve())
+            except Exception:
+                return self.send_error(403)
+            return self.send_file(f, cache="max-age=3600")
+        if u.path == "/comp/person.glb":
+            rel = unquote((q.get("p") or [""])[0]).replace("\\", "/")
+            f = (ROOT / rel).resolve()
+            try:
+                f.relative_to((ROOT / "data").resolve())
+            except Exception:
+                return self.send_error(403)
+            if not f.exists():
+                return self.send_error(404)
+            return self.send_file(f, cache="no-store")
         if u.path == "/api/viewer_status":
             return self.send_json(self.do_viewer_status())
         if u.path == "/api/viewers":

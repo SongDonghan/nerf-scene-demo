@@ -1,0 +1,533 @@
+// 合成预览渲染器（阶段2 遮挡）：three.js 单 pass + 照片背景 + 点云深度遮挡。
+// 布局：底图 = 该帧原照片（和 composite 内参同源，所以人物落点不会漂）；
+//       场景点云默认只写深度（colorWrite=false）当作「看不见的挡板」，把人物切出前后关系；
+//       勾上「点云」才把点云染色显示出来看结构。
+// 早先那套自研 GL（深度 pass + 混合 pass + 人物 RT + 全屏合成）在本页始终出不了像素，已整体废弃。
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const CLEAR = 0x0b0b16;
+const NEAR = 0.05;
+const FAR = 300;
+
+const SPLAT_VS = [
+  "attribute float aRadius;",
+  "attribute vec3 aColor;",
+  "uniform float uFocal;",
+  "uniform float uScale;",
+  "uniform float uBias;",
+  "varying vec3 vColor;",
+  "void main() {",
+  "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
+  "  float d = max(0.05, -mv.z);",
+  "  vec4 mvB = vec4(mv.xyz - vec3(0.0, 0.0, uBias), 1.0);",
+  "  gl_Position = projectionMatrix * mvB;",
+  "  gl_PointSize = clamp(uScale * aRadius * uFocal / d, 1.0, 64.0);",
+  "  vColor = aColor;",
+  "}"
+].join("\n");
+
+const SPLAT_FS = [
+  "precision highp float;",
+  "varying vec3 vColor;",
+  "void main() {",
+  "  vec2 p = gl_PointCoord * 2.0 - 1.0;",
+  "  if (dot(p, p) > 0.78) { discard; }",
+  "  gl_FragColor = vec4(vColor, 1.0);",
+  "}"
+].join("\n");
+
+export function createCompViewer(canvas) {
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false, alpha: false });
+  renderer.setPixelRatio(1);
+  renderer.setClearColor(CLEAR, 1);
+  renderer.autoClear = true;
+
+  const scene = new THREE.Scene();
+
+  // 底图：正交相机 + 铺满的 2×2 面片，深度不参与
+  const bgScene = new THREE.Scene();
+  const bgCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const bgMat = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false });
+  const bgMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat);
+  bgMesh.frustumCulled = false;
+  bgScene.add(bgMesh);
+  let bgVisible = false;
+
+  const camera = new THREE.PerspectiveCamera(50, 1, NEAR, FAR);
+  camera.matrixAutoUpdate = false;
+  camera.matrixWorldAutoUpdate = false;
+
+  // anny 的 GLB 是 PBR 材质，没灯会黑成剪影
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x30303c, 2.4));
+  const key = new THREE.DirectionalLight(0xffffff, 1.5);
+  key.position.set(1.0, 1.6, 2.2);
+  scene.add(key);
+
+  let count = 0;
+  let splat = null;
+  let splatMat = null;
+  let splatScale = 1.0;
+  let person = null;
+  let personBase = null;      // 站位原点（单位）
+  let depthM = 0;            // 人物前后偏移（米，正=远离相机）
+  let latM = 0;              // 人物左右偏移（米，正=画面右侧）
+  let mpu = 1;               // 1 单位 = mpu 米
+  let mixer = null;
+  let action = null;
+  let clips = [];
+  let duration = 0;
+  let current = 0;
+  let playing = true;
+  let time = 0;
+  let lockCam = true;
+  let occlusion = true;
+  let showPts = false;
+  let showPerson = true;
+  let fps = 0;
+  let raf = 0;
+  let prev = 0;
+  let dirty = true;
+
+  let intr = { w: 1600, h: 1000, fx: 1200, fy: 1200, cx: 800, cy: 500 };
+  let baseCam = null;
+  let metrics = { w: 1, h: 1, fx: 1, fy: 1, cx: 0, cy: 0 };
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const orbit = { target: new THREE.Vector3(0, 0, 0), dist: 4, yaw: 0, pitch: 0.15 };
+  const probe = new THREE.Object3D();
+
+  function basis() {
+    const a = Math.abs(up.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const b0 = new THREE.Vector3().crossVectors(up, a).normalize();
+    const b1 = new THREE.Vector3().crossVectors(up, b0).normalize();
+    return [b0, b1];
+  }
+
+  /* 画布按内参比例贴边放置，照片与人物才不会被拉歪 */
+  function syncSize() {
+    const host = canvas.parentElement || canvas;
+    const bw = Math.max(1, Math.round(host.clientWidth || 1));
+    const bh = Math.max(1, Math.round(host.clientHeight || 1));
+    const ar = Math.max(0.2, (intr.w || 16) / (intr.h || 10));
+    let w = bw;
+    let h = Math.round(bw / ar);
+    if (h > bh) {
+      h = bh;
+      w = Math.round(bh * ar);
+    }
+    w = Math.max(1, w);
+    h = Math.max(1, h);
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    canvas.style.display = "block";
+    canvas.style.margin = "0 auto";
+    const s = renderer.getSize(new THREE.Vector2());
+    if (s.x !== w || s.y !== h) {
+      renderer.setSize(w, h, false);
+      return true;
+    }
+    return false;
+  }
+
+  function applyIntrinsic() {
+    const s = renderer.getSize(new THREE.Vector2());
+    const w = Math.max(1, s.x);
+    const h = Math.max(1, s.y);
+    const kx = w / Math.max(1, intr.w);
+    const ky = h / Math.max(1, intr.h);
+    const fx = Math.max(1, intr.fx * kx);
+    const fy = Math.max(1, intr.fy * ky);
+    const cx = intr.cx * kx;
+    const cy = intr.cy * ky;
+    const m = new THREE.Matrix4().set(
+      2 * fx / w, 0, 1 - 2 * cx / w, 0,
+      0, 2 * fy / h, 2 * cy / h - 1, 0,
+      0, 0, -(FAR + NEAR) / (FAR - NEAR), -2 * FAR * NEAR / (FAR - NEAR),
+      0, 0, -1, 0
+    );
+    camera.projectionMatrix.copy(m);
+    camera.projectionMatrixInverse.copy(m).invert();
+    camera.fov = 2 * Math.atan(h / (2 * fy)) * 180 / Math.PI;
+    camera.aspect = w / h;
+    metrics = { w: w, h: h, fx: fx, fy: fy, cx: cx, cy: cy };
+  }
+
+  function syncCamera() {
+    if (lockCam && baseCam) {
+      camera.matrixWorld.fromArray(baseCam);
+    } else {
+      const b = basis();
+      const cp = Math.cos(orbit.pitch);
+      const eye = new THREE.Vector3().copy(orbit.target)
+        .addScaledVector(b[0], cp * Math.cos(orbit.yaw) * orbit.dist)
+        .addScaledVector(b[1], cp * Math.sin(orbit.yaw) * orbit.dist)
+        .addScaledVector(up, Math.sin(orbit.pitch) * orbit.dist);
+      probe.position.copy(eye);
+      probe.up.copy(up);
+      probe.lookAt(orbit.target);
+      probe.updateMatrix();
+      camera.matrixWorld.copy(probe.matrix);
+    }
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  }
+
+  function eyeOf() {
+    const e = camera.matrixWorld.elements;
+    return [e[12], e[13], e[14]].map(function (v) { return Math.round(v * 1000) / 1000; });
+  }
+
+  /* ---------- 底图 ---------- */
+  function setBackground(url) {
+    if (!url) {
+      bgVisible = false;
+      return Promise.resolve(false);
+    }
+    return new Promise(function (resolve) {
+      new THREE.TextureLoader().load(url, function (tex) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        bgMat.map = tex;
+        bgMat.needsUpdate = true;
+        bgVisible = true;
+        dirty = true;
+        resolve(true);
+      }, undefined, function () {
+        bgVisible = false;
+        resolve(false);
+      });
+    });
+  }
+
+  /* ---------- 点云（默认只写深度） ---------- */
+  function loadSplat(url, m) {
+    return fetch(url, { cache: "no-store" })
+      .then(function (r) { return r.arrayBuffer(); })
+      .then(function (buf) {
+        const n = Math.floor(buf.byteLength / 32);
+        const dv = new DataView(buf);
+        const pos = new Float32Array(n * 3);
+        const rad = new Float32Array(n);
+        const col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+          const o = i * 32;
+          pos[i * 3] = dv.getFloat32(o, true);
+          pos[i * 3 + 1] = dv.getFloat32(o + 4, true);
+          pos[i * 3 + 2] = dv.getFloat32(o + 8, true);
+          const s0 = dv.getFloat32(o + 12, true);
+          const s1 = dv.getFloat32(o + 16, true);
+          const s2 = dv.getFloat32(o + 20, true);
+          rad[i] = Math.max(0.002, 1.9 * (s0 + s1 + s2) / 3);
+          col[i * 3] = dv.getUint8(o + 28) / 255;
+          col[i * 3 + 1] = dv.getUint8(o + 29) / 255;
+          col[i * 3 + 2] = dv.getUint8(o + 30) / 255;
+        }
+        if (m && m.up && m.up.length === 3) {
+          up.set(m.up[0], m.up[1], m.up[2]);
+          if (up.lengthSq() > 1e-9) { up.normalize(); }
+        }
+        if (splat) {
+          scene.remove(splat);
+          splat.geometry.dispose();
+        }
+        if (!splatMat) {
+          splatMat = new THREE.ShaderMaterial({
+            uniforms: { uFocal: { value: 1000 }, uScale: { value: splatScale }, uBias: { value: 0.0 } },
+            vertexShader: SPLAT_VS,
+            fragmentShader: SPLAT_FS,
+            transparent: false,
+            depthTest: true,
+            depthWrite: true,
+            colorWrite: showPts
+          });
+        }
+        // 深度偏置：把点云整体往远推 4 cm，免得脚下地板点把人脚切掉，
+        // 又保留真正的「前面有东西」遮挡。
+        if (splatMat && m) {
+          mpu = Math.max(Number(m.meters_per_unit) || 1, 1e-6);
+          splatMat.uniforms.uBias.value = 0.04 / mpu;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("aRadius", new THREE.BufferAttribute(rad, 1));
+        g.setAttribute("aColor", new THREE.BufferAttribute(col, 3));
+        g.computeBoundingSphere();
+        splat = new THREE.Points(g, splatMat);
+        splat.frustumCulled = false;
+        scene.add(splat);
+        count = n;
+        dirty = true;
+        return count;
+      });
+  }
+
+  // 人物沿视线前后挪：把站位推到沙发/钢琴后面，遮挡才看得出来
+  function applyPlacement() {
+    if (!person || !personBase) { return; }
+    const k = 1 / Math.max(mpu, 1e-6);
+    const fwd = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-1);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    person.position.copy(personBase)
+      .addScaledVector(fwd, depthM * k)
+      .addScaledVector(right, latM * k);
+    dirty = true;
+  }
+
+  function setDepth(meters) {
+    depthM = Number(meters) || 0;
+    applyPlacement();
+  }
+
+  function setLateral(meters) {
+    latM = Number(meters) || 0;
+    applyPlacement();
+  }
+
+  function setSplatScale(v) {
+    splatScale = Math.max(0.2, Math.min(4, Number(v) || 1));
+    if (splatMat) { splatMat.uniforms.uScale.value = splatScale; }
+  }
+
+  /* ---------- 人物 ---------- */
+  function loadPerson(url, opts) {
+    const placement = (opts && opts.rotation) || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const origin = (opts && opts.origin) || [0, 0, 0];
+    const unitsPerMeter = (opts && opts.units_per_meter) || 1;
+    const footY = opts ? opts.foot_y : null;
+    return new Promise(function (resolve, reject) {
+      new GLTFLoader().load(url, function (gltf) {
+        const root = gltf.scene;
+        root.traverse(function (o) {
+          if (o.isMesh || o.isSkinnedMesh) {
+            o.frustumCulled = false;
+            if (o.material) {
+              o.material.side = THREE.DoubleSide;
+              if (o.material.map) { o.material.map.colorSpace = THREE.SRGBColorSpace; }
+            }
+          }
+        });
+        const box = new THREE.Box3().setFromObject(root);
+        const lift = isFinite(footY) && footY !== null ? -footY : -box.min.y;
+        const grp = new THREE.Group();
+        const m4 = new THREE.Matrix4().set(
+          placement[0][0], placement[0][1], placement[0][2], 0,
+          placement[1][0], placement[1][1], placement[1][2], 0,
+          placement[2][0], placement[2][1], placement[2][2], 0,
+          0, 0, 0, 1
+        );
+        if (m4.determinant() < 0) {
+          const e = m4.elements;
+          e[0] = -e[0]; e[1] = -e[1]; e[2] = -e[2];
+        }
+        grp.quaternion.setFromRotationMatrix(m4);
+        grp.position.fromArray(origin);
+        personBase = new THREE.Vector3().fromArray(origin);
+        grp.scale.setScalar(unitsPerMeter);
+        root.position.y = lift;
+        grp.add(root);
+        if (person) { scene.remove(person); }
+        scene.add(grp);
+        person = grp;
+        person.visible = showPerson;
+        applyPlacement();
+        clips = gltf.animations || [];
+        duration = clips.length ? clips[0].duration : 0;
+        current = 0;
+        if (clips.length) {
+          mixer = new THREE.AnimationMixer(root);
+          action = mixer.clipAction(clips[0]);
+          action.play();
+          playing = true;
+          time = 0;
+        } else {
+          mixer = null;
+          action = null;
+        }
+        dirty = true;
+        resolve({ clips: clips.map(function (c) { return c.name; }), duration: duration, lift: lift });
+      }, undefined, function (err) { reject(err); });
+    });
+  }
+
+  /* ---------- 对外 ---------- */
+  function setCamera(c2w, cam) {
+    baseCam = c2w;
+    intr = {
+      w: cam.width || 1600, h: cam.height || 1000,
+      fx: cam.fl_x || 1200, fy: cam.fl_y || 1200,
+      cx: cam.cx != null ? cam.cx : (cam.width || 1600) / 2,
+      cy: cam.cy != null ? cam.cy : (cam.height || 1000) / 2
+    };
+    orbit.target.set(c2w[12], c2w[13], c2w[14]);
+    orbit.dist = Math.max(0.5, cam.distance || 4);
+    orbit.yaw = 0;
+    orbit.pitch = 0.15;
+    lockCam = true;
+    syncSize();
+    applyIntrinsic();
+    dirty = true;
+  }
+
+  function setLock(v) { lockCam = !!v; dirty = true; }
+  function setOcclusion(v) { occlusion = !!v; dirty = true; }
+  function setPoints(v) {
+    showPts = !!v;
+    if (splatMat) { splatMat.colorWrite = showPts; }
+    dirty = true;
+  }
+  function setShowPerson(v) { showPerson = !!v; if (person) { person.visible = showPerson; } }
+  function resetView() {
+    lockCam = true;
+    orbit.yaw = 0;
+    orbit.pitch = 0.15;
+    dirty = true;
+  }
+  function play(i) {
+    if (!mixer || !clips.length) { return; }
+    const idx = Math.max(0, Math.min(clips.length - 1, i || 0));
+    mixer.stopAllAction();
+    action = mixer.clipAction(clips[idx]);
+    action.reset().play();
+    current = idx;
+    playing = true;
+    time = 0;
+    duration = clips[idx].duration;
+  }
+  function setPlaying(v) { playing = !!v; }
+  function setTime(t) {
+    time = Math.max(0, Number(t) || 0);
+    if (mixer) { mixer.setTime(time); }
+  }
+
+  function bindInput() {
+    let drag = null;
+    canvas.addEventListener("pointerdown", function (e) {
+      if (lockCam) { return; }
+      drag = { x: e.clientX, y: e.clientY };
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener("pointermove", function (e) {
+      if (!drag) { return; }
+      const dx = (e.clientX - drag.x) / 260;
+      const dy = (e.clientY - drag.y) / 260;
+      drag = { x: e.clientX, y: e.clientY };
+      orbit.yaw -= dx;
+      orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + dy));
+    });
+    canvas.addEventListener("pointerup", function (e) {
+      drag = null;
+      try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      orbit.dist = Math.max(0.4, Math.min(80, orbit.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+      lockCam = false;
+    }, { passive: false });
+    canvas.addEventListener("dblclick", function () { lockCam = true; });
+  }
+
+  function drawFrame() {
+    renderer.autoClear = true;
+    if (bgVisible) {
+      renderer.render(bgScene, bgCam);
+      renderer.autoClear = false;
+    }
+    if (splat && splatMat) {
+      // 遮挡开：点云写深度当挡板；遮挡关：点云不写深度，人物最后画上去自然盖住
+      splatMat.colorWrite = showPts;
+      splatMat.depthWrite = occlusion;
+      splat.renderOrder = occlusion ? -5 : -8;
+    }
+    if (person) { person.visible = showPerson; }
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+  }
+
+  function render(ts) {
+    raf = 0;
+    const now = (ts || performance.now()) / 1000;
+    const dt = prev ? Math.min(0.1, now - prev) : 0.016;
+    prev = now;
+    fps = fps ? fps * 0.9 + (1 / Math.max(dt, 1e-4)) * 0.1 : 1 / Math.max(dt, 1e-4);
+    if (syncSize() || dirty) {
+      applyIntrinsic();
+      dirty = false;
+    }
+    if (playing && mixer) {
+      mixer.update(dt);
+      time = action ? action.time : time + dt;
+    }
+    syncCamera();
+    if (splatMat) { splatMat.uniforms.uFocal.value = metrics.fy; }
+    drawFrame();
+    const gl = renderer.getContext();
+    window.__compDiag = {
+      mode: "three",
+      count: count, w: metrics.w, h: metrics.h, fps: Math.round(fps),
+      person: !!person, lock: lockCam, occ: occlusion, pts: showPts, bg: bgVisible,
+      play: playing, eye: eyeOf(), clips: clips.length, clip: current,
+      t: Math.round(time * 100) / 100,
+      tris: renderer.info.render.triangles, calls: renderer.info.render.calls,
+      scale: splatScale, err: gl.getError()
+    };
+    raf = window.requestAnimationFrame(render);
+  }
+
+  function start() {
+    if (raf) { return; }
+    syncSize();
+    applyIntrinsic();
+    raf = window.requestAnimationFrame(render);
+  }
+
+  bindInput();
+  syncSize();
+  applyIntrinsic();
+
+  return {
+    loadSplat: loadSplat,
+    loadPerson: loadPerson,
+    setDepth: setDepth,
+    setLateral: setLateral,
+    personInfo: function () {
+      const out = [];
+      if (person) {
+        person.traverse(function (o) {
+          if (o.material) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(function (m, i) {
+              out.push({
+                mesh: o.name + (mats.length > 1 ? "#" + i : ""),
+                type: m.type,
+                map: !!m.map,
+                img: m.map && m.map.image ? (m.map.image.width + "x" + m.map.image.height) : null,
+                color: m.color ? m.color.getHexString() : null,
+                vcol: !!(o.geometry && o.geometry.attributes && o.geometry.attributes.color)
+              });
+            });
+          }
+        });
+      }
+      return out;
+    },
+    setBackground: setBackground,
+    setCamera: setCamera,
+    setLock: setLock,
+    setOcclusion: setOcclusion,
+    setPoints: setPoints,
+    setShowPerson: setShowPerson,
+    setSplatScale: setSplatScale,
+    resetView: resetView,
+    play: play,
+    setPlaying: setPlaying,
+    setTime: setTime,
+    start: start,
+    state: function () {
+      return { count: count, person: !!person, clips: clips.length, playing: playing, t: time };
+    }
+  };
+}
+
+window.createCompViewer = createCompViewer;

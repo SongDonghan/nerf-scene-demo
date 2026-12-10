@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>合成预览 · person-in-scene</title>
+<meta name="description" content="阶段2 遮挡：高斯场景与人物网格同一帧互相遮挡，可切动作、锁机位对比。">
+<link rel="stylesheet" href="/style.css?v=138">
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
+</script>
+</head>
+<body data-pane-key="lab.comp.pane">
+<div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+<div class="app">
+
+  <header class="topbar">
+    <a class="brand" href="/lab" aria-label="实验室 · 合成预览">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.5 7v10L12 21.4 3.5 17V7z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+      <h1>合成预览</h1>
+    </a>
+    <nav class="topnav dock" aria-label="合成预览分区" role="tablist">
+      <span class="tabpill" aria-hidden="true"></span>
+      <a href="#new" data-ptab="new" role="tab" class="is-on" aria-selected="true" aria-current="page">新建</a>
+      <a href="#run" data-ptab="run" role="tab" aria-selected="false">运行</a>
+      <a href="#view" data-ptab="view" role="tab" aria-selected="false">查看</a>
+    </nav>
+    <div class="topright">
+      <a class="homeBack" href="/lab">← 实验室</a>
+      <div class="gpuchip">
+        <span class="track" aria-hidden="true"><i id="gpuBar"></i></span>
+        <span id="gpuName">GPU</span>
+        <span class="num" id="gpuText">--</span>
+      </div>
+      <div class="status" id="state"><span class="statusRule" aria-hidden="true"></span><span id="stateText">就绪</span></div>
+    </div>
+  </header>
+
+  <main class="main" id="top">
+
+    <div class="pane labPane is-on" data-pane="new">
+      <section class="card" aria-label="新建">
+        <div class="evalhead">
+          <h2>高斯合成</h2>
+          <span class="evalmeta num" id="cvNewMeta">阶段2 · 遮挡</span>
+        </div>
+        <p class="labIntro">拿一次静态对位的产物（composite.json + 点云）当场景，把人换成会动的动作 GLB，渲染到同一个相机里。人物画进自己的深度缓冲，再和场景深度逐像素比较 —— 人走到钢琴后面就会被挡住。</p>
+
+        <div class="dpCtl alCtl">
+          <div class="field alFieldScene">
+            <label for="cvRun">对位结果</label>
+            <select id="cvRun"></select>
+          </div>
+          <div class="field alFieldPerson">
+            <label for="cvAction">动作</label>
+            <select id="cvAction"></select>
+          </div>
+          <button class="btn solid dpGo" id="cvGo" type="button" disabled>载入合成</button>
+        </div>
+        <p class="dpMsg" id="cvMsg" hidden></p>
+        <p class="alNote">「对位结果」里选一次跑过的场景；动作取 data/anny/person1 下的 GLB。第一次载入会把点云打包成 32 字节/高斯，几秒钟。</p>
+      </section>
+    </div>
+
+    <div class="pane labPane" data-pane="run">
+      <section class="card" aria-label="运行">
+        <div class="evalhead">
+          <h2>运行</h2>
+          <span class="evalmeta num" id="cvRunSet">—</span>
+        </div>
+        <p class="labIntro">点云打包 → 读 composite.json → 载入人物与动作。打包只做一次，后面切动作不再重算。</p>
+        <dl class="evalfigs" id="cvFigs">
+          <div class="figtile"><dt>状态</dt><dd id="cvRunState">空闲</dd></div>
+          <div class="figtile"><dt>场景</dt><dd id="cvRunScene">—</dd></div>
+          <div class="figtile"><dt>人物</dt><dd id="cvRunPerson">—</dd></div>
+          <div class="figtile"><dt>高斯</dt><dd id="cvRunCount" class="num">—</dd></div>
+        </dl>
+        <pre class="srcLog" id="cvLog" hidden></pre>
+        <p class="dpEmpty" id="cvRunEmpty">还没有载入过；到「新建」里选一次对位结果。</p>
+      </section>
+    </div>
+
+    <div class="pane labPane" data-pane="view">
+      <section class="card" aria-label="合成画面">
+        <div class="evalhead">
+          <h2>合成画面</h2>
+          <span class="evalmeta num" id="cvViewMeta">阶段2 · 遮挡</span>
+        </div>
+        <p class="labIntro">同一帧里场景和人物互相遮挡。锁定机位 = 用原照片那个相机；关掉遮挡可以对比「人永远在最前」的老办法。</p>
+
+        <div class="cvStage" id="cvStage">
+          <canvas id="cvCanvas"></canvas>
+          <p class="cvEmpty" id="cvEmpty">还没有载入合成；到「新建」里选一次对位结果。</p>
+        </div>
+
+        <div class="cvFoot">
+          <div class="cvCtl">
+            <label class="cvSw"><input type="checkbox" id="cvLock" checked> 锁定机位</label>
+            <label class="cvSw"><input type="checkbox" id="cvOcc" checked> 遮挡</label>
+            <label class="cvSw"><input type="checkbox" id="cvPts"> 点云</label>
+            <span class="cvSep" aria-hidden="true"></span>
+            <select id="cvClip" aria-label="动作"></select>
+            <button class="btn" id="cvPlay" type="button" disabled>暂停</button>
+            <input class="cvTime" id="cvTime" type="range" min="0" max="1000" value="0" aria-label="动作时间轴" disabled>
+            <span class="cvSep" aria-hidden="true"></span>
+            <label class="cvRng" for="cvDist">前后
+              <input id="cvDist" type="range" min="-2" max="3" step="0.1" value="0" aria-label="人物前后站位">
+              <b class="num" id="cvDistV">0.0 m</b>
+            </label>
+            <label class="cvRng" for="cvLat">左右
+              <input id="cvLat" type="range" min="-3" max="3" step="0.1" value="0" aria-label="人物左右站位">
+              <b class="num" id="cvLatV">0.0 m</b>
+            </label>
+            <button class="btn" id="cvReset" type="button" disabled>复位视角</button>
+          </div>
+          <p class="cvStat num" id="cvStat">—</p>
+        </div>
+      </section>
+    </div>
+
+  </main>
+</div>
+<script>
+/* 载入期错误留痕：页面里的模块脚本失败时 __compDiag 不会出现，至少这里能看到原因 */
+window.__bootErr = [];
+addEventListener("error", function (e) { window.__bootErr.push((e.message || "error") + " @" + (e.filename || "")); });
+addEventListener("unhandledrejection", function (e) { window.__bootErr.push("reject: " + ((e.reason && e.reason.message) || e.reason)); });
+</script>
+<script src="/glass.js?v=4"></script>
+<script src="/panes.js?v=4"></script>
+<script src="/dock.js"></script>
+<script type="module" src="/comp.js?v=10"></script>
+<script>
+  fetch("/api/state", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) {
+    var g = s.gpu || {};
+    var n = document.getElementById("gpuName"), t = document.getElementById("gpuText");
+    var b = document.getElementById("gpuBar"), st = document.getElementById("stateText");
+    if (n) { n.textContent = g.name || "GPU"; }
+    if (t) { t.textContent = g.name ? (g.mem_used + " / " + g.mem_total + " MiB") : "--"; }
+    if (b && g.mem_total) { b.style.setProperty("--fill", Math.min(1, g.mem_used / g.mem_total).toFixed(3)); }
+    if (st) { st.textContent = s.job ? "运行中" : "就绪"; }
+  }).catch(function () {});
+</script>
+</body>
+</html>
