@@ -220,6 +220,8 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 8. **手、配饰、换装、多人、动作控制器都未开工**：手是 Anny 通用手（4a 补扫描）；配饰只有 socket 机制、没有资产；服装还不能换；求解按单角色设计；动作全部来自 Mixamo GLB（4c 换控制器）。这五项都已写进 ROADMAP §4 与 §7，按 4a → 4b → 4c → 4d 顺序推进。
 9. **Depth Pro 2 的身份变了**：当 nerfstudio 训练先验不达标（整场拟尺度后 abs_rel 0.2485（S）/ 0.2763（B），判据 0.15 不通过），但锚定 COLMAP 尺度后当几何深度输入是 **0.0447**。现在它离线喂几何重建，不再做运行时深度（ROADMAP §2.6）；评测页「深度先验」页签可直接看数。
 
+10. **角色资产包会到 150–300 MB**：发丝卡片 + 服装分件 + 眼球贴图，已确认可接受；靠 Draco mesh 压缩 + KTX2 贴图 + 分区流式加载，首进压在 3 s 内。
+
 ## 许可
 
 本项目基于 [MIT License](LICENSE) 开源。第三方模型与二进制（Brush、COLMAP、Anny、TripoSR 等）各自遵循其原始许可，归属与边界见 [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md)。
