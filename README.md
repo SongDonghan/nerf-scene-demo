@@ -189,6 +189,7 @@ $env:PYTHONPATH = "src"    # mininerf 在 src/ 下
 | 文档 | 读它做什么 |
 |---|---|
 | [docs/ROADMAP.md](docs/ROADMAP.md) | **唯一的路线图**：四层资产架构、采集标准、漫游验收判据、合成管线、光照三档、服装资产线、排期、明确不做 |
+| [docs/RESOURCE-PROPOSAL.md](docs/RESOURCE-PROPOSAL.md) | **算力与基础设施申请技术方案**：逐阶段步骤与技术成熟度、原理、资源需求推导、评估标准、6 周并行排期、风险 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 原理、本机实测配置、Windows 安装实录、数据规范、命令手册、**14 条 Windows 坑** |
 | [docs/GUI.md](docs/GUI.md) | 工作台 UI 规范：令牌、布局、交互层、控件与文案规则、自检清单 |
 | [docs/TECH-MAP.md](docs/TECH-MAP.md) | **技术 → 功能对照**：每项技术做成了什么功能、用哪个脚本、当前是在用还是已被证否 |
