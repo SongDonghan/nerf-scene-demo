@@ -3716,4 +3716,38 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 
 **坑**：长任务必须 `run_in_background`（55 min 远超单次上限），用 `job_output` 收尾；不缓存逐帧深度的话每改一次融合逻辑就要重付 55 min。
 
+## 66. 视觉十九版的三件底料：着色器丝绸、OKLCH 主题生成、滚轮数字组件（2026-12-11）
+
+**目标**：把全站背景从「CSS 光斑」换成真着色器丝绸；主题由写死一套变成 15 套可切；数字跳动由生硬替换变成滚轮。要求「零负担」—— 低端核显也不掉帧。
+
+**一、丝绸着色器（`scripts/gui/silk.js`，约 7 KB）**
+
+- 一个全屏三角 + 一个片元着色器，WebGL1。**形态用三组正弦**造竖向褶皱：`foldA/B/C` 频率 2.6 / 6.4 / 13.0，各自被 fbm 的 `warp`（两层 domain warp）推弯，`pow(max(fold,0),2.6/4.0/6.0)` 取亮棱 → 三档叠成绸面受光的折光带；再乘一层 `p.y*120` 的极细纬线（`threads`，只调亮部 ±12%）和沿高度 `uv.y` 的缓变。
+- **第一版是错的**：用「低频 fbm 当 drapes + 横向拉伸 fibres + `smoothstep` 阈值」那套，在大留白的首页上呈**大片迷彩斑块**，不是绸，还压住打字机标题。改成上面的正弦折棱模型后才对 —— 绸缎的视觉特征不是噪声斑块，是**连续、方向一致的折棱 + 窄高光**。
+- 颜色只读令牌：`--silk-1/2/3`、`--bg-0`，用 `getComputedStyle(document.documentElement).getPropertyValue()` 解析（支持 `#rrggbb` 与 `rgb()` 两种写法，解析失败回退写死的兜底色）。`MutationObserver` 盯 `data-bloom`/`data-mode`，主题一换立刻重取色。
+- 负担控制：分辨率取 `innerWidth*0.8` 且上限 1600 宽；30 fps 上限（`now-last<33` 跳过）；`document.hidden` 停；`prefers-reduced-motion` 只画一帧；WebGL 编译/链接失败就置 `html[data-silk="off"]` 并退回 CSS 渐变，不留报错。
+- 振幅 `uAmp`：暗 0.42 / 亮 0.44。亮色不能更低，否则丝绸在浅底上几乎看不见；但亮色的对比靠 `silk.css` 的 `--muted/--faint` 下限来保，不靠压暗背景。
+
+**二、主题生成（`scripts/gui/themes.css`，73 KB，生成物）**
+
+- 数据源是 `dsh-bloom-theme` 插件的 `src/palette.ts`：15 个 key，每个含 `accentL/accentD`（可读轨，过 WCAG AA）、`morandi`（气质轨，只铺大面）、`bgL/bgD/sfL/sfD/sf2L/sf2D/txL/txD`、`motionL[3]/motionD[3]`（动画/丝绸用的三个运动色）。色值全是 OKLCH。
+- 用一次性脚本 `.tmp/gen-themes.mjs` 做 OKLCH→sRGB 转换后，逐个主题算出整套令牌：`--bg-0..3`、`--surface`、`--ink`、`--muted/--faint`（`color-mix` 由 ink 与 bg 混合）、`--line`、`--accent`、`--pearl-1..3`、`--silk-1/2/3`（= motion 三色）以及 track/log/panel/glass/sidebar/card 等暗色件。语义色 ok/warn/fail 用固定低彩度色相 165/80/22，不随主题变。
+- 产出 30 个块：`html[data-bloom="<key>"]`（亮色，只覆盖核心令牌）+ `html[data-bloom="<key>"][data-mode="dark"]`（暗色整套）。**文件头写明「生成物，勿手改」**，改色回去改 `.tmp` 脚本重生成。
+- 之所以用「令牌末尾覆盖」而不是改 `style.css` 结构：全站 4000 行样式都只认令牌名，新增 `themes.css` 放在 `style.css` 之后即整站换肤，无一条选择器要动。
+
+**三、滚轮数字（`scripts/gui/numflow.js`）**
+
+- 自动扫描 `.num`，把文本按字符拆：数字位渲染成竖列 0–9（`translate3d(0, -10*d%, 0)` 定位，`em.nf > span.nf-c > span.nf-s > i`），非数字字符（`.`、`%`、`/`）原样留。
+- 位数不变时**原地改列**，只滚变化的位并做 240 ms 过渡（更快的连续更新退化成 170 ms）；位数变了才重建。
+- 自身写入会触发 `MutationObserver`，用「记下自己写的字符串再比对」跳过自激回环；`aria-label` 保留完整新值，滚动列 `aria-hidden`。
+
+**四、后端路由（`scripts/ns-gui.py`）**
+
+`/themes.css`、`/silk.css`、`/silk.js`、`/theme.js`、`/numflow.js` 五个静态文件是**显式路由**（这套 GUI 的静态文件不走通配目录），接在 `/select.js` 之后；漏注册就是 404 且页面白底。改 `.py` 必须重启服务，`.css/.js/.html` 不用（`no-store`）。
+
+**实测**：12 条路由逐页 `pageerror` 全空；`/char` 上 406 个 `.num`、接管 25 个（其余无数字位）；主题面板 15 项、切 `mist` 画面转青蓝、`localStorage` 同步；亮色 `--faint` 由 2.22:1 修到过 AA；暗色 `/lab/comp` 与 `/char` 丝绸只在面板边缘可见，不抢内容。
+
+**坑**：①`ego_js` 里写多语句/IIFE 会**静默返回 null**，测状态一律走 `ego_script` + `page.evaluate`；②着色器调试不要只看面板密集页，**大留白的首页才是照妖镜**；③主题切换要先改 `data-*` 属性再重取色，取色函数若在模块初始化时只跑一次，切主题后丝绸颜色会停在旧主题上。
+
+
 

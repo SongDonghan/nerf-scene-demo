@@ -1062,6 +1062,33 @@ def comp_scene_pack(d: Path):
     return binp, json.loads(metap.read_text(encoding="utf-8")), log
 
 
+def comp_depth_pack(d: Path):
+    """DP2 深度挡板：<run>/comp/depth.bin + depth.json；composite 比它新才重跑。
+
+    有它之后遮挡不再靠稀疏点云当挡板（那玩意儿会把人切出一个个小洞），
+    前端铺一张贴着机位的深度网格，人物在同一个深度缓冲里被连续地切。
+    """
+    out = d / "comp"
+    binp, metap = out / "depth.bin", out / "depth.json"
+    cj = d / "composite.json"
+    fresh = binp.exists() and metap.exists() and binp.stat().st_mtime >= cj.stat().st_mtime
+    log = []
+    if not fresh:
+        if not DP2_PY.exists():
+            return None, None, ["-- 缺 .venv-dp2，跳过深度挡板（退回稀疏点云遮挡）"]
+        t0 = time.time()
+        r = subprocess.run([str(DP2_PY), str(ROOT / "scripts" / "dp2-depth.py"),
+                            "--composite", str(cj), "--out", str(out)],
+                           cwd=str(ROOT), env=tool_env(), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=1200)
+        log = [ln for ln in (r.stdout or "").strip().splitlines() if ln][-4:]
+        if r.returncode != 0:
+            tail = ((r.stdout or "")[-200:] + (r.stderr or "")[-300:]).strip()
+            return None, None, log + ["-- 深度挡板失败：" + tail]
+        log.insert(0, "-- 生成深度挡板 %.1f s" % (time.time() - t0))
+    return binp, json.loads(metap.read_text(encoding="utf-8")), log
+
+
 def comp_payload(set_name: str, action: str) -> dict:
     """给 /lab/comp 一帧合成要的全部东西：高斯 URL、人物 URL、机位、摆放与动作。"""
     d = comp_run_dir(set_name)
@@ -1085,10 +1112,31 @@ def comp_payload(set_name: str, action: str) -> dict:
     pl = comp.get("placement") or {}
     sc = comp.get("scale") or {}
     gl = comp.get("ground") or {}
+    depth = None
+    try:
+        _dbin, dmeta, dlog = comp_depth_pack(d)
+        log = log + dlog
+        if dmeta:
+            depth = {"url": "/comp/depth.bin?set=" + quote(d.name), "meta": dmeta}
+    except Exception as exc:
+        log = log + ["-- 深度挡板异常：%s" % exc]
+    # C 档：DP2 311 帧融合出的稠密点云在就优先用它（漫游/点云视图靠它才不稀）
+    scene_url = "/comp/splat.bin?set=" + quote(d.name)
+    fused_dir = d / "comp" / "fused"
+    try:
+        fmeta = json.loads((fused_dir / "meta.json").read_text(encoding="utf-8"))
+        if (fused_dir / "splat.bin").exists():
+            scene_url = "/comp/fused.bin?set=" + quote(d.name)
+            meta = fmeta
+            log = log + ["稠密点云 %d 点 · DP2 %d 帧融合 · 5 cm 格密度 p50 %.1f"
+                         % (fmeta.get("count") or 0, fmeta.get("frames") or 0,
+                            (fmeta.get("cell_density_p50_p75_p90_p99") or [0])[0])]
+    except Exception:
+        pass
     return {
         "set": d.name,
         "log": log,
-        "scene": {"url": "/comp/splat.bin?set=" + quote(d.name), "count": meta.get("count"),
+        "scene": {"url": scene_url, "count": meta.get("count"),
                   "bytes": meta.get("bytes"), "point_m": meta.get("point_m"), "meta": meta},
         "person": {"url": "/comp/person.glb?p=" + quote(rel), "name": p.name,
                    "height_m": pe.get("height_m"), "origin": pl.get("origin_unit") or [0, 0, 0],
@@ -1096,6 +1144,7 @@ def comp_payload(set_name: str, action: str) -> dict:
                    "units_per_meter": sc.get("units_per_meter") or 1.0,
                    "foot_y": gl.get("person_foot_unit"), "yaw_deg": pl.get("yaw_deg")},
         "photo": ("/comp/photo?set=" + quote(d.name)) if ca.get("image") else None,
+        "depth": depth,
         "camera": {"c2w": ca.get("c2w"), "width": ca.get("width"), "height": ca.get("height"),
                    "fl_x": ca.get("fl_x"), "fl_y": ca.get("fl_y"), "cx": ca.get("cx"), "cy": ca.get("cy"),
                    "frame_index": ca.get("frame_index"), "render_size": ca.get("render_size") or [896, 597],
@@ -2363,6 +2412,21 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/select.js":
             # 自绘下拉：/ws、/lab、/ff、/pick 共用一份，别各写一版
             return self.send_file(GUI_DIR / "select.js")
+        if u.path == "/themes.css":
+            # 15 套 Bloom 配色（生成物，源在 .tmp/gen-themes.mjs，别手改）
+            return self.send_file(GUI_DIR / "themes.css")
+        if u.path == "/silk.css":
+            # 视觉十九版：丝绸背景底与主题面板的样式
+            return self.send_file(GUI_DIR / "silk.css")
+        if u.path == "/silk.js":
+            # 动态丝绸背景（WebGL 片元着色器，零依赖、按屏率和可见性限流）
+            return self.send_file(GUI_DIR / "silk.js")
+        if u.path == "/theme.js":
+            # 主题切换：读写 data-bloom / data-mode，注入右上角主题按钮与 15 色面板
+            return self.send_file(GUI_DIR / "theme.js")
+        if u.path == "/numflow.js":
+            # 机械滚轮数字：自动接管 .num，逐位竖直滚动
+            return self.send_file(GUI_DIR / "numflow.js")
         if u.path == "/api/lab":
             return self.send_json(lab_state())
         if u.path == "/api/dp2/infer/runs":
@@ -2397,6 +2461,16 @@ class Handler(BaseHTTPRequestHandler):
             if d is None:
                 return self.send_error(404)
             return self.send_file(d / "comp" / "splat.bin", cache="no-store")
+        if u.path == "/comp/depth.bin":
+            d = comp_run_dir((q.get("set") or [""])[0])
+            if d is None:
+                return self.send_error(404)
+            return self.send_file(d / "comp" / "depth.bin", cache="no-store")
+        if u.path == "/comp/fused.bin":
+            d = comp_run_dir((q.get("set") or [""])[0])
+            if d is None:
+                return self.send_error(404)
+            return self.send_file(d / "comp" / "fused" / "splat.bin", cache="no-store")
         if u.path == "/comp/photo":
             d = comp_run_dir((q.get("set") or [""])[0])
             if d is None:

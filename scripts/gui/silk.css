@@ -1,0 +1,179 @@
+/* silk.css · 视觉十九版（2026-12-11）
+   丝绸背景层、Bloom 主题切换面板、机械滚轮数字三件套的样式。
+   颜色全部走 style.css + themes.css 的令牌，这里不出现任何裸色值（阴影 alpha 除外）。 */
+
+/* ── 1. 背景：一块全屏 WebGL 画布取代原来的三个流光色块 ─────────────── */
+#silk {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  /* 丝绸是底子，不要盖住内容：轻微压一层暗角交给着色器自己做 */
+}
+/* 着色器不可用（老浏览器 / 关掉 WebGL）时退回 tokens 的底色渐变 */
+html[data-silk="off"] body {
+  background:
+    radial-gradient(900px 640px at 14% 4%, var(--pearl-1), transparent 62%),
+    radial-gradient(820px 600px at 88% 92%, var(--pearl-2), transparent 60%),
+    var(--bg-0);
+}
+/* 旧的 .aurora 节点由 theme.js 摘除；万一没跑（JS 错），样式层也让它不参与布局 */
+.aurora { display: none; }
+
+/* 外壳面板透出丝绸：底色交给画布，body 只留一层极薄的纱 */
+body { background-color: transparent; }
+
+/* ── 2. 顶栏的主题按钮 ─────────────────────────────────────────────── */
+.themeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+.themeBtn:hover { background: var(--veil-90); }
+.themeBtn:active { transform: scale(.94); }
+.themeBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.themeBtnFloat { position: fixed; right: 18px; bottom: 18px; z-index: 60; }
+.themeGlyph {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1;
+}
+.themeName { letter-spacing: .02em; }
+.themeMode {
+  font-size: 10px;
+  color: var(--faint);
+  border-left: 1px solid var(--line);
+  padding-left: 6px;
+}
+
+/* ── 3. 主题面板：15 色网格 + 明暗开关 ───────────────────────────── */
+.themePanel {
+  position: fixed;
+  top: 64px;
+  right: 24px;
+  z-index: 70;
+  width: 332px;
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--panel-line, var(--line-strong));
+  border-radius: var(--r-card);
+  background: var(--panel-bg, var(--surface));
+  box-shadow: var(--panel-shadow, var(--shadow-lg));
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+.themePanel[hidden] { display: none; }
+.tpHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.tpHead b { font-size: 13px; color: var(--ink); }
+.tpSub { font-size: 11px; color: var(--faint); }
+.tpMode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--veil-42);
+}
+.tpModeBtn {
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tpModeBtn.is-on { background: var(--accent); color: var(--on-solid); }
+.tpModeBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tpGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tpItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sub);
+  background: var(--veil-42);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.tpItem:hover { background: var(--veil-80); }
+.tpItem.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.tpItem:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tpSwatch {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-style: normal;
+  line-height: 1;
+}
+.tpBody { display: flex; flex-direction: column; min-width: 0; }
+.tpBody b { font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.tpBody em { font-size: 10px; font-style: normal; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpHint { margin: 10px 0 0; font-size: 10px; color: var(--faint); }
+
+/* ── 4. 机械滚轮数字 ─────────────────────────────────────────────── */
+.num.nf { display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; }
+.nf-c {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+  line-height: 1em;
+  vertical-align: baseline;
+}
+.nf-s { display: block; will-change: transform; }
+.nf-s i {
+  display: block;
+  height: 1em;
+  line-height: 1em;
+  font-style: normal;
+  text-align: center;
+}
+.nf-fix { display: inline-block; }
+
+/* ── 4.5 亮色对比下限 ─────────────────────────────────────────────
+   15 套亮色是按大面渐变算的，正文色够，但 --muted / --faint 落在近白
+   玻璃上只有 4.5 / 2.2 的对比，导航次级项与提示字会糊。这里统一把这两档
+   往 --ink 拽回来；暗色本来过 AA，不动。 */
+html[data-mode="light"] {
+  --muted: color-mix(in srgb, var(--ink) 72%, var(--bg-0));
+  --faint: color-mix(in srgb, var(--ink) 58%, var(--bg-0));
+}
+
+/* ── 5. 减动效：丝绸只画一帧、滚轮不接管、面板去模糊 ─────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .themeBtn, .tpItem { transition: none; }
+  .themePanel { backdrop-filter: none; }
+}

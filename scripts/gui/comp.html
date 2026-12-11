@@ -9,6 +9,8 @@
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/jsm/"}}
 </script>
+<link rel="stylesheet" href="/themes.css?v=2">
+<link rel="stylesheet" href="/silk.css?v=2">
 </head>
 <body data-pane-key="lab.comp.pane">
 <div class="aurora" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
@@ -104,6 +106,7 @@
             <label class="cvSw"><input type="checkbox" id="cvLock" checked> 锁定机位</label>
             <label class="cvSw"><input type="checkbox" id="cvOcc" checked> 遮挡</label>
             <label class="cvSw"><input type="checkbox" id="cvPts"> 点云</label>
+            <label class="cvSw"><input type="checkbox" id="cvDepth" checked> 深度</label>
             <span class="cvSep" aria-hidden="true"></span>
             <select id="cvClip" aria-label="动作"></select>
             <button class="btn" id="cvPlay" type="button" disabled>暂停</button>
@@ -136,7 +139,7 @@ addEventListener("unhandledrejection", function (e) { window.__bootErr.push("rej
 <script src="/panes.js?v=4"></script>
 <script src="/dock.js"></script>
 <script src="/select.js?v=3"></script>
-<script type="module" src="/comp.js?v=13"></script>
+<script type="module" src="/comp.js?v=14"></script>
 <script>
   fetch("/api/state", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) {
     var g = s.gpu || {};
@@ -148,5 +151,8 @@ addEventListener("unhandledrejection", function (e) { window.__bootErr.push("rej
     if (st) { st.textContent = s.job ? "运行中" : "就绪"; }
   }).catch(function () {});
 </script>
+<script src="/theme.js?v=2"></script>
+<script src="/silk.js?v=2"></script>
+<script src="/numflow.js?v=2"></script>
 </body>
 </html>

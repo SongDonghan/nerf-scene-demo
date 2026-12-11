@@ -1241,6 +1241,44 @@ cd nerf-scene-demo
 
 **注意**：`.py` 改过要重启 `ns-gui.py` 才生效；`fused/` 不进 git（`results/` 已被忽略），换机器要按上面的命令重跑。
 
+## 46. 视觉十九版：动态丝绸背景、15 套 Bloom 主题、滚轮数字（2026-12-11）
+
+**之前什么样**：12 个页面各自带一段 `.aurora` 三团模糊光斑（CSS 动画），全站只有一套暗玫瑰令牌，颜色写死在 `style.css` 的「视觉十八版」段里，换配色只能改代码。
+
+**现在**：
+
+- **背景**是 WebGL 片元着色器画的动态丝绸（`silk.js`），铺在所有页面最底层。颜色不写死，只读 CSS 令牌 `--silk-1/2/3`（绸面三色）、`--bg-0`（底）、`--ink`；换主题等于换这三个色，着色器不认识任何具体色值。
+- **主题**有 15 套，取自 dsh-bloom-theme 插件的 OKLCH 色板，每套一个「印记字 + 中文名 + 一句诗」：黛蓝·黛、朱砂·朱、桃夭·桃、天青·天、竹青·竹、赭石·赭、青金·金、琥珀·琥、落霞·霞、青莲·莲、草色·草、橙黄·橙、银红·银、粉霞·晓、轻黄·桂。每套都有浅色/深色两种模式。
+- **数字**凡带 `.num` 类的，自动变成机械滚轮：每位数字是一列 0–9，值变了只滚动变化的那几位（不重建 DOM）。`aria-label` 保留完整数值，给读屏用。
+
+**怎么用**：
+
+1. 右上角（没有顶栏的页面在右下角）有一枚主题按钮，显示当前主题的印记字，点开是面板：上面「浅色 / 深色」二选，下面 15 项网格。
+2. 也可以代码切：`window.__bloom.set("mist", "dark")`、`window.__bloom.get()`、`window.__bloom.themes`。选择存 `localStorage` 的 `bloom-theme` / `bloom-mode`，跨页面保持；默认 `dawn` + `dark`（延续原玫瑰暗调）。
+3. 页面上写 `class="num"` 就会被滚轮接管；`prefers-reduced-motion` 下不接管，直接显示静态数字。
+
+**接入要写什么**（新页面照抄）：
+
+```html
+<link rel="stylesheet" href="/themes.css?v=2">
+<link rel="stylesheet" href="/silk.css?v=2">
+...
+<script src="/theme.js?v=2"></script>
+<script src="/silk.js?v=2"></script>
+<script src="/numflow.js?v=2"></script>
+```
+
+`theme.js` 会自己摘掉页面上残留的 `.aurora` 节点，所以旧页面不用手工删光斑。`home.html`（独立落地页，没有顶栏）不在 12 页里，仍是旧样式。
+
+**亮色模式的对比下限**：`silk.css` 末尾有一段 `html[data-mode="light"]`，把 `--muted` / `--faint` 压到 `color-mix(in srgb, var(--ink) 72%/58%, var(--bg-0))`。不加这段时 `--faint` 实测只有 **2.22:1**（AFA5A9 on 近白底），次级导航项发灰读不出来；加了之后过 AA。暗色令牌本来就够，不动。
+
+**回退**：删掉三个 `<script>` 与两个 `<link>` 就回到纯 CSS 背景（页面底色由 `--bg-0` 决定，不会白屏）。`window.__silk` 若为 undefined 说明 WebGL 不可用，`html[data-silk="off"]` 下走 `silk.css` 里的静态渐变兜底。
+
+**验收读数**：12 条路由（`/`、`/index.html`、`/pick`、`/ff`、`/pc`、`/splat`、`/char`、`/cap`、`/lab`、`/lab/dp2`、`/align`、`/lab/comp`）逐页 `pageerror` 全空；每页 `canvas#silk` 在、`.themeBtn` 在、`.aurora` 数量 0；`/char` 上 `.num` 命中 406 个、实际接管 25 个；切 `mist` 后画面整片转青蓝且 `localStorage` 同步。
+
+**注意**：静态文件不加缓存（`no-store`），改 html/css/js 刷新即生效；但新增的 5 个路由在 `ns-gui.py` 里是显式注册的，**第一次加要重启服务**。
+
+
 
 
 
