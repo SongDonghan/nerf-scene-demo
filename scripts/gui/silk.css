@@ -171,6 +171,11 @@ html[data-mode="light"] {
   --muted: color-mix(in srgb, var(--ink) 80%, var(--bg-0));
   --faint: color-mix(in srgb, var(--ink) 68%, var(--bg-0));
 
+  /* 侧栏/日志条的那套 rail 令牌是给暗色写的，亮色下标题会变成白字印在浅底上 */
+  --rail-ink: var(--ink);
+  --rail-ink-2: var(--muted);
+  --rail-ink-3: var(--faint);
+
   /* 日志/终端：亮色下必须换深字浅底（themes.css 的亮色块沿用了暗色的白字） */
   --log-ink: color-mix(in srgb, var(--ink) 88%, var(--bg-0));
   --log-bg: color-mix(in srgb, var(--bg-1) 72%, #fff);
