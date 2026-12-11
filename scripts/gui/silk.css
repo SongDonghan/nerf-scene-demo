@@ -167,8 +167,13 @@ body { background-color: transparent; }
 html[data-mode="light"] {
   /* 十八版把 color-scheme 定成 dark，亮色下原生勾选框会画成黑块 */
   color-scheme: light;
-  --muted: color-mix(in srgb, var(--ink) 72%, var(--bg-0));
-  --faint: color-mix(in srgb, var(--ink) 58%, var(--bg-0));
+  /* 对比下限：次级文字不低于 5:1（72%/58% 在近白上仍偏糊，实测次导航与日志行发灰） */
+  --muted: color-mix(in srgb, var(--ink) 80%, var(--bg-0));
+  --faint: color-mix(in srgb, var(--ink) 68%, var(--bg-0));
+
+  /* 日志/终端：亮色下必须换深字浅底（themes.css 的亮色块沿用了暗色的白字） */
+  --log-ink: color-mix(in srgb, var(--ink) 88%, var(--bg-0));
+  --log-bg: color-mix(in srgb, var(--bg-1) 72%, #fff);
 
   --veil-40: rgba(255, 255, 255, .30);
   --veil-42: rgba(255, 255, 255, .34);
@@ -183,23 +188,23 @@ html[data-mode="light"] {
   --glass-border: var(--line-strong);
   --glass-highlight: rgba(255, 255, 255, .92);
 
-  --card-bg: rgba(255, 255, 255, .58);
+  --card-bg: rgba(255, 255, 255, .76);
   --card-shadow: 0 14px 36px rgba(20, 24, 32, .14);
   --card-sheen: rgba(255, 255, 255, .50);
-  --topbar-bg: rgba(255, 255, 255, .44);
+  --topbar-bg: rgba(255, 255, 255, .62);
   --hover-veil: rgba(20, 24, 32, .06);
-  --chip-bg: rgba(255, 255, 255, .56);
-  --field-bg: rgba(255, 255, 255, .68);
+  --chip-bg: rgba(255, 255, 255, .72);
+  --field-bg: rgba(255, 255, 255, .80);
   --option-bg: var(--bg-1);
   --track-bg: var(--line);
   --track-fill: var(--accent);
 
-  --panel-bg: color-mix(in srgb, var(--bg-1) 86%, #fff);
+  --panel-bg: color-mix(in srgb, var(--bg-1) 94%, #fff);
   --panel-solid: var(--bg-1);
   --panel-line: var(--line-strong);
   --panel-shadow: 0 26px 60px rgba(20, 24, 32, .18);
 
-  --lg-bg: rgba(255, 255, 255, .46);
+  --lg-bg: rgba(255, 255, 255, .62);
   --lg-bg-hover: rgba(255, 255, 255, .72);
   --lg-on-a: rgba(255, 255, 255, .90);
   --lg-on-b: rgba(255, 255, 255, .55);

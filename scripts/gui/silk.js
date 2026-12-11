@@ -23,17 +23,19 @@
     "  vec2 uv = gl_FragCoord.xy/uRes;",
     "  float asp = uRes.x/uRes.y;",
     "  vec2 p = vec2(uv.x*asp, uv.y);",
-    "  float t = uTime*0.35;",
+    "  float t = uTime*0.55;",
+    // 丝带整体缓慢横向漂移 + 轻微竖向摆动：折棱要真的在走，不是一张会呼吸的静态图
+    "  vec2 q = p + vec2(t*0.16, sin(t*0.7 + p.x*1.1)*0.06);",
     // 低频摆幅：决定褶皱在哪儿弯
-    "  float warp = fbm(p*vec2(1.1,0.65) + vec2(t*0.05, t*0.02));",
-    "  warp += 0.5*fbm(p*vec2(2.3,1.4) - vec2(t*0.04, 0.0));",
-    // 竖向褶皱：三组正弦，折棱受光发亮，是绸缎的主要形态
-    "  float foldA = sin((p.x*2.6 + warp*2.4 + p.y*0.35)*3.14159);",
-    "  float foldB = sin((p.x*6.4 - warp*1.8 + p.y*0.90)*3.14159);",
-    "  float foldC = sin((p.x*13.0 + warp*3.2 - p.y*0.50)*3.14159);",
+    "  float warp = fbm(q*vec2(1.1,0.65) + vec2(t*0.06, t*0.03));",
+    "  warp += 0.5*fbm(q*vec2(2.3,1.4) - vec2(t*0.05, t*0.02));",
+    // 竖向褶皱：三组正弦，折棱受光发亮，是绸缎的主要形态；各自带一点时间相位，免得整体平移
+    "  float foldA = sin((q.x*2.6 + warp*2.4 + q.y*0.35 + t*0.35)*3.14159);",
+    "  float foldB = sin((q.x*6.4 - warp*1.8 + q.y*0.90 + t*0.55)*3.14159);",
+    "  float foldC = sin((q.x*13.0 + warp*3.2 - q.y*0.50 + t*0.85)*3.14159);",
     "  float sheen = pow(max(foldA,0.0),2.6)*0.62 + pow(max(foldB,0.0),4.0)*0.26 + pow(max(foldC,0.0),6.0)*0.12;",
-    // 丝缕：极细的纬线，只让亮部微微起伏，不参与造型
-    "  float threads = fbm(vec2(p.x*3.0, p.y*120.0));",
+    // 丝缕：极细的纬线，只让亮部微微起伏，不参与造型；沿竖向往上流
+    "  float threads = fbm(vec2(q.x*3.0, (q.y + t*0.10)*120.0));",
     "  sheen *= 0.88 + 0.24*threads;",
     // 沿高度缓慢推移，避免整屏一个亮度
     "  sheen *= 0.85 + 0.30*smoothstep(0.0, 1.0, uv.y);",
@@ -101,7 +103,8 @@
     gl.uniform3fv(U.bg, token("--bg-0", dark ? [0.08, 0.05, 0.08] : [0.95, 0.95, 0.96]));
     gl.uniform1f(U.dark, dark ? 1 : 0);
     // 暗底上丝绸要压暗才不抢内容；亮底上要淡
-    gl.uniform1f(U.amp, dark ? 0.42 : 0.44);
+    // 亮底压到 0.36：内容面上的文字要压得住，绸面只在边角出现
+    gl.uniform1f(U.amp, dark ? 0.42 : 0.36);
     document.documentElement.setAttribute("data-silk", "on");
   }
 

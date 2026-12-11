@@ -3532,7 +3532,8 @@ body[data-pane-key="ws.char.pane"] .pane[data-pane="eval"].is-on > .card {
   border-radius: 12px;
   background: var(--line);
   font-size: 12px;
-  line-height: 1.7;
+  /* 整数行高：1.7 会算出 20.4px，单行内容量出 1px 溢出，空态下也长出一条滚动条 */
+  line-height: 20px;
   color: var(--ink);
   white-space: pre-wrap;
   word-break: break-all;
@@ -3910,6 +3911,239 @@ body[data-pane-key^="lab."] .main { display: flex; flex-direction: column; min-h
 @media (max-width: 700px) {
   .cvStage { height: min(48vh, 380px); }
   .cvTime { width: 120px; }
+}
+
+/* ============================================================ 视觉十八版 2026-12-10
+   玫瑰流光：把「视觉二版」的深蓝紫极光整体换成暖梅黑 + 粉光。
+   底色、玻璃、面板、胶囊全走令牌，只在这里覆盖一遍值，组件不动结构；
+   背景三层：.b1/.b2/.b3 三个粉色块（慢速变形漂移）+ .aurora::before 旋转光带
+   + .aurora::after 斜向流苏。三层都是 screen 叠加，流光只提亮、不遮内容。 */
+
+:root {
+  /* 暖梅黑底：比纯黑多一层红，粉色打上去才不会发灰 */
+  --bg-0: #140910;
+  --bg-1: #1A0C14;
+  --bg-2: #170A11;
+  --bg-3: #100609;
+  --surface: #261320;
+  --surface-2: #2F1826;
+  --ink: #FBF0F3;
+  --muted: #CDB1BC;
+  --faint: #A98D98;
+  --line: rgba(255, 219, 230, .11);
+  --line-strong: rgba(255, 219, 230, .22);
+  --accent: #F4819F;
+  --accent-soft: rgba(244, 129, 159, .20);
+  --accent-wash: rgba(244, 129, 159, .24);
+  --sel: rgba(244, 129, 159, .38);
+  --stage: #070305;
+  --press: rgba(255, 226, 236, .12);
+  --focus-wash: rgba(255, 226, 236, .16);
+  --scrim: rgba(16, 4, 10, .88);
+  --veil-40: rgba(255, 231, 239, .045);
+  --veil-42: rgba(255, 231, 239, .05);
+  --veil-46: rgba(255, 231, 239, .06);
+  --veil-55: rgba(255, 231, 239, .07);
+  --veil-60: rgba(255, 231, 239, .08);
+  --veil-70: rgba(255, 231, 239, .10);
+  --veil-80: rgba(255, 231, 239, .12);
+  --veil-90: rgba(255, 231, 239, .14);
+  --veil-95: rgba(255, 231, 239, .16);
+  --glass-bg: linear-gradient(135deg, rgba(255, 226, 236, .11), rgba(255, 200, 218, .045));
+  --glass-border: rgba(255, 208, 224, .16);
+  --glass-highlight: rgba(255, 240, 245, .22);
+  --shadow-sm: 0 1px 1px rgba(18, 2, 10, .40);
+  --shadow-md: 0 18px 40px rgba(20, 2, 12, .48);
+  --shadow-lg: 0 40px 90px rgba(16, 2, 10, .58);
+  --warn-wash: rgba(252, 206, 150, .16);
+  --warn-ink: #F8DCA8;
+  --ok-wash: rgba(104, 220, 178, .16);
+  --ok-ink: #98EBC8;
+  --fail-wash: rgba(255, 138, 156, .16);
+  --fail-ink: #FFB1C0;
+  --stop-wash: rgba(255, 138, 156, .14);
+  --stop-ink: #FFB1C0;
+
+  /* 极光：同一玫红色相，只变亮度与透明度 */
+  --aurora-1: rgba(255, 108, 150, .55);
+  --aurora-2: rgba(255, 128, 165, .46);
+  --aurora-3: rgba(240, 88, 132, .40);
+  --aurora-4: rgba(255, 160, 178, .30);
+  --pearl-1: rgba(255, 122, 158, .82);
+  --pearl-2: rgba(255, 163, 189, .68);
+  --pearl-3: rgba(255, 96, 138, .55);
+  --pearl-4: rgba(255, 190, 168, .45);
+
+  --shell-line: rgba(255, 201, 219, .15);
+  --shell-bg: rgba(255, 226, 236, .05);
+  --shadow-app: 0 30px 80px rgba(18, 2, 10, .58);
+  --card-shadow: 0 14px 36px rgba(24, 3, 14, .40);
+  --card-bg: rgba(39, 18, 29, .55);
+  --card-sheen: rgba(255, 220, 232, .10);
+  --topbar-bg: rgba(255, 226, 236, .04);
+  --hover-veil: rgba(255, 226, 236, .10);
+  --track-bg: rgba(255, 226, 236, .14);
+  --track-fill: #FFC0D2;
+  --chip-bg: rgba(255, 226, 236, .07);
+  --hero-a: rgba(96, 36, 58, .60);
+  --hero-b: rgba(30, 12, 21, .52);
+  --hero-line: rgba(255, 205, 222, .18);
+  --field-bg: rgba(255, 226, 236, .08);
+  --option-bg: #271420;
+  --log-bg: rgba(14, 5, 10, .55);
+  --log-ink: #F4DCE4;
+  --sb-thumb: rgba(255, 210, 224, .18);
+  --sb-thumb-hover: rgba(255, 210, 224, .34);
+  --sb-thumb-2: rgba(255, 210, 224, .20);
+  --sb-thumb-2hover: rgba(255, 210, 224, .36);
+  --sb-line: rgba(255, 210, 224, .22);
+  --btn-shadow: 0 1px 1px rgba(18, 2, 10, .20);
+  --btn-shadow-hover: 0 10px 24px rgba(20, 2, 12, .48);
+  --btn-shadow-active: 0 2px 6px rgba(20, 2, 12, .42);
+  --btn-shadow-soft: 0 8px 18px rgba(20, 2, 12, .38);
+  --btn-shadow-solid: 0 14px 30px rgba(20, 2, 12, .55);
+  --on-solid: #1C0A12;
+  --toast-bg: rgba(36, 15, 25, .90);
+  --toast-line: rgba(255, 214, 228, .16);
+
+  /* 浮层：下拉/面板的实色底也换成梅色，玻璃才透得干净 */
+  --panel-bg: rgba(34, 14, 24, .94);
+  --panel-solid: #22101A;
+  --panel-line: rgba(255, 214, 228, .17);
+  --panel-shadow: 0 26px 60px rgba(18, 2, 10, .66);
+
+  /* 胶囊与实心按钮的粉调玻璃 */
+  --lg-bg: rgba(255, 226, 236, .075);
+  --lg-bg-hover: rgba(255, 226, 236, .14);
+  --lg-on-a: rgba(255, 228, 238, .26);
+  --lg-on-b: rgba(255, 205, 222, .09);
+  --lg-line: rgba(255, 214, 228, .22);
+  --lg-line-2: rgba(255, 224, 234, .44);
+  --lg-top: rgba(255, 241, 245, .52);
+  --lg-bottom: rgba(20, 3, 10, .24);
+  --lg-shadow: 0 12px 30px rgba(18, 2, 10, .46);
+  --lg-accent-a: rgba(244, 129, 159, .42);
+  --lg-accent-b: rgba(244, 129, 159, .15);
+  --lg-accent-ah: rgba(244, 129, 159, .58);
+  --lg-accent-bh: rgba(244, 129, 159, .27);
+}
+
+/* 底色本身也带一层粉色环境光，极光色块负责底部两层流动 */
+body {
+  background:
+    radial-gradient(1100px 760px at 16% 4%, rgba(255, 112, 152, .10), transparent 62%),
+    radial-gradient(900px 680px at 88% 94%, rgba(226, 96, 130, .10), transparent 60%),
+    var(--bg-0);
+}
+
+/* 色块：半径更大、更糊，像隔着毛玻璃看灯，不像气球 */
+.aurora .blob {
+  width: 86vmax;
+  height: 78vmax;
+  filter: blur(96px) saturate(1.18);
+  opacity: .92;
+}
+.aurora .b1 {
+  left: -24vmax;
+  top: -22vmax;
+  background: radial-gradient(closest-side, var(--pearl-1), transparent 70%);
+  animation: roseA 26s ease-in-out infinite alternate;
+}
+.aurora .b2 {
+  right: -20vmax;
+  bottom: -24vmax;
+  background: radial-gradient(closest-side, var(--pearl-2), transparent 70%);
+  animation: roseB 34s ease-in-out infinite alternate;
+}
+.aurora .b3 {
+  left: 30vmax;
+  top: 20vmax;
+  background: radial-gradient(closest-side, var(--pearl-3), transparent 72%);
+  animation: roseC 30s ease-in-out infinite alternate;
+}
+
+/* 扫光两层：::before 是一束绕中心慢转的锥形光，::after 是斜着来回的流苏带。
+   都只做 transform 动画，走合成层；减动效时在下面整段关掉。 */
+.aurora::before,
+.aurora::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+.aurora::before {
+  inset: -45%;
+  z-index: 1;
+  background: conic-gradient(
+    from 210deg at 50% 50%,
+    transparent 0deg,
+    rgba(255, 132, 165, .10) 26deg,
+    rgba(255, 226, 236, .22) 44deg,
+    rgba(255, 132, 165, .10) 62deg,
+    transparent 96deg,
+    transparent 360deg
+  );
+  filter: blur(58px);
+  animation: roseBeam 44s linear infinite;
+  will-change: transform;
+}
+.aurora::after {
+  left: -30%;
+  right: -30%;
+  top: 18%;
+  height: 64%;
+  z-index: 2;
+  background: linear-gradient(
+    102deg,
+    transparent 8%,
+    rgba(255, 120, 158, .16) 30%,
+    rgba(255, 222, 234, .30) 48%,
+    rgba(255, 150, 180, .16) 66%,
+    transparent 92%
+  );
+  filter: blur(64px);
+  transform: rotate(-6deg);
+  animation: roseRibbon 30s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes roseA {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(.94); border-radius: 54% 46% 58% 42% / 48% 58% 42% 52%; }
+  32%  { transform: translate3d(16vw, 12vh, 0) rotate(72deg) scale(1.14); border-radius: 40% 60% 36% 64% / 62% 38% 64% 36%; }
+  68%  { transform: translate3d(4vw, 28vh, 0) rotate(164deg) scale(1.0); border-radius: 60% 40% 44% 56% / 42% 60% 40% 58%; }
+  100% { transform: translate3d(-10vw, 15vh, 0) rotate(248deg) scale(1.18); border-radius: 38% 62% 58% 42% / 56% 44% 62% 38%; }
+}
+@keyframes roseB {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1.04); border-radius: 46% 54% 42% 58% / 58% 42% 56% 44%; }
+  28%  { transform: translate3d(-18vw, -9vh, 0) rotate(-62deg) scale(.92); border-radius: 62% 38% 60% 40% / 40% 62% 38% 60%; }
+  64%  { transform: translate3d(-7vw, -24vh, 0) rotate(-148deg) scale(1.12); border-radius: 44% 56% 36% 64% / 60% 40% 58% 42%; }
+  100% { transform: translate3d(12vw, -7vh, 0) rotate(-232deg) scale(1.0); border-radius: 56% 44% 62% 38% / 42% 58% 44% 56%; }
+}
+@keyframes roseC {
+  0%   { transform: translate3d(0, 0, 0) scale(1); border-radius: 50% 50% 46% 54% / 52% 48% 54% 46%; }
+  50%  { transform: translate3d(-22vw, 16vh, 0) scale(1.2); border-radius: 64% 36% 58% 42% / 38% 62% 42% 58%; }
+  100% { transform: translate3d(9vw, -18vh, 0) scale(.88); border-radius: 40% 60% 38% 62% / 58% 42% 60% 40%; }
+}
+@keyframes roseBeam {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+@keyframes roseRibbon {
+  0%   { transform: translate3d(-4%, 0, 0) rotate(-6deg) scale(1.02); }
+  50%  { transform: translate3d(4%, 3%, 0) rotate(-3deg) scale(1.06); }
+  100% { transform: translate3d(-2%, -2%, 0) rotate(-7deg) scale(1.03); }
+}
+
+/* 高对比模式下原来的覆盖把 --muted 改成了深灰，在深底上等于看不见；跟着深色主题走 */
+@media (prefers-contrast: more) {
+  :root { --muted: #E6D6DC; --faint: #CDB6C0; --line: rgba(255, 219, 230, .30); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora::before,
+  .aurora::after { animation: none; }
+  .aurora::before { transform: rotate(28deg); }
+  .aurora .blob { animation: none; }
 }
 
 

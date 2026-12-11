@@ -3756,6 +3756,14 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 - **color-scheme 会坑原生控件**：十八版设了 color-scheme: dark，亮色下 checkbox 直接画成黑块，且 accent-color: auto 不受 CSS 变量影响 —— 要给亮色单独 color-scheme: light 并显式 accent-color: var(--accent)。
 - 交付版本推到 ?v=3。
 
+**六、空态滚动条 / 丝带流动 / 亮色日志白字**
+
+- **1px 溢出会画出滚动条**：12px × 1.7 的行高算出 20.4px，在部分缩放比下 scrollHeight 比 clientHeight 多 1，overflow: auto 就渲染滚动条。日志框这类「空态只有一行、长了才滚」的容器，行高要给整数像素；不要靠 JS 判断是否 overflow，那会在每次追加日志时抖动。
+- **丝带要「走」不是「呼吸」**：只让 warp 的 fbm 漂移，位移在 0.04–0.06 量级，视觉上等于静止。要让折棱自己动，得给正弦相位加时间项（本页三组 +0.35 / +0.55 / +0.85 rad/s），再整体横移 0.16×t；只加相位会变成原地鼓包，只加横移会整体平移不改形，两者一起才像绸在流。
+- **日志令牌是暗色专用**：themes.css 的亮色块从暗色模板复制，log-bg/log-ink 仍是「深底浅字」。亮色基线必须把这两枚一起覆盖（只改文字色不够 —— 面板底色在亮色下已经是透明的，白字直接落在浅底上）。判定方法：在亮色下取 .log pre 的 computed color，若接近 rgb(255,…) 就是中招。
+- 对比下限统一抬到 `--muted` 80%、`--faint` 68%，并加厚内容面不透明度、压低亮色丝绸振幅，三件事一起做才压得住背景。
+
+
 
 
 
