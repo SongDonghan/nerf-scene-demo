@@ -1299,6 +1299,16 @@ cd nerf-scene-demo
 
 **验收**：/index.html 运行页日志为深字浅底、行与行可读；/char 新建页空态日志框无滚动条；首页暗色 1.4 s 前后截图折棱位置与形状均有变化；暗色面板、暗色日志（仍是浅字深底）无回退。资源版本：style.css **v=141**、silk.css **v=6**、silk.js **v=4**。
 
+### 46.3 少图缩略图墙压住页脚（/pick 与工作台「少图」）
+
+`source.js` 的 `fitGrid()` 按视口把缩略图墙折成**整行**高度（`rows = floor((innerHeight - top - tail - 12 + gap) / (rowH + gap))`），行数被 `max(2, …)` 兜底。工作台那页的 `.srcGrid` 有一条 `.pane[data-pane="new"]` 作用域的 `overflow-y: auto`，所以「行数算少」只是滚一下；但 `/pick`（独立页）没有那层作用域，网格是 `overflow: visible` —— 算 2 行、实际 3 行时，第三行**直接画到页脚的迭代 / 开始训练输入框上面**，看起来像按钮压在图上。
+
+两处一起改：
+1. `style.css` 的基础 `.srcGrid` 补 `overflow-y: auto; overscroll-behavior: contain;` —— 高度由 JS 折算，但溢出必须自己滚，不能再溢到兄弟节点上（工作台那条作用域规则继续覆盖滚动条样式）。
+2. `fitGrid()` 的底部余量 `- 28` 改 `- 12`，同视口下能多留一整行。
+
+**验收**：/pick 1080×774 —— 墙 h=305 / scrollHeight=463，页脚 top=492 在墙 bottom=480 之下，重叠量 **-12px**；工作台「少图」墙 bottom 581、页脚 top 593，同样 -12px，两处都不再压字。资源版本：style.css **v=142**、source.js **v=5**（工作台 **v=14**）。
+
 **补一条**：日志条的标题「训练日志」当时还是白字 —— 它用的是 `--rail-ink`（rail 是暗色侧栏那套令牌，写在 :root 上，亮色块没覆盖）。亮色基线里一并把 `--rail-ink / --rail-ink-2 / --rail-ink-3` 指回 `--ink / --muted / --faint`。判断方法：亮色下 `.logtitle` 的 computed color 若是 `rgb(245,244,241)` 就是没覆盖。
 
 

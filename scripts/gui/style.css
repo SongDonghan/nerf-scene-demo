@@ -1924,6 +1924,9 @@ body::-webkit-scrollbar { display: none; }
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 10px;
   margin-top: var(--s3);
+  /* 高度由 source.js 按整行折算；自己滚，否则算少了高度时多出来的行会压在下面的页脚上 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .srcThumb {

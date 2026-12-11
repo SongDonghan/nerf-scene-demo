@@ -463,7 +463,7 @@
         var cs = getComputedStyle(c);
         tail += r.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
       }
-      var rows = Math.floor((window.innerHeight - top - tail - 28 + gap) / (rowH + gap));
+      var rows = Math.floor((window.innerHeight - top - tail - 12 + gap) / (rowH + gap));
       rows = Math.max(2, Math.min(8, rows));
       elGrid.style.maxHeight = "none";
       elGrid.style.height = Math.round(rows * rowH + (rows - 1) * gap) + "px";
