@@ -47,16 +47,11 @@ body { background-color: transparent; }
 .themeBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .themeBtnFloat { position: fixed; right: 18px; bottom: 18px; z-index: 60; }
 .themeGlyph {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 12px;
-  font-style: normal;
-  line-height: 1;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28);
 }
 .themeName { letter-spacing: .02em; }
 .themeMode {
@@ -126,21 +121,17 @@ body { background-color: transparent; }
 .tpItem:hover { background: var(--veil-80); }
 .tpItem.is-on { border-color: var(--accent); background: var(--accent-soft); }
 .tpItem:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 色块用该主题自己的主色（--tp-accent 由 theme.js 逐项写入），不放字 */
 .tpSwatch {
-  display: grid;
-  place-items: center;
   flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 13px;
-  font-style: normal;
-  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--tp-accent, var(--accent));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28);
 }
 .tpBody { display: flex; flex-direction: column; min-width: 0; }
-.tpBody b { font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.tpBody b { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--tp-accent, var(--accent)); }
 .tpBody em { font-size: 10px; font-style: normal; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tpHint { margin: 10px 0 0; font-size: 10px; color: var(--faint); }
 
@@ -163,14 +154,87 @@ body { background-color: transparent; }
 }
 .nf-fix { display: inline-block; }
 
-/* ── 4.5 亮色对比下限 ─────────────────────────────────────────────
-   15 套亮色是按大面渐变算的，正文色够，但 --muted / --faint 落在近白
-   玻璃上只有 4.5 / 2.2 的对比，导航次级项与提示字会糊。这里统一把这两档
-   往 --ink 拽回来；暗色本来过 AA，不动。 */
+/* ── 4.5 亮色基线：对比下限 + 玻璃/面板/胶囊换回浅色 ──────────────
+   两件事必须一起做，否则亮色只会「底色变浅、控件还是深的」：
+   ① --muted / --faint 落在近白上只有 4.5 / 2.2 的对比，导航次级项会糊，往 --ink 拽回来；
+   ② style.css 的「视觉十八版」把整套 --veil / --glass / --panel / --lg / --card
+      写成了暗色（在 :root 上，无条件生效）。亮色下这些深胶囊、暗面板会压住主题色，
+      这里按「浅玻璃」基线覆盖一遍：白纱 + 主题色描边，面板用 --bg-1 兑白。
+      暗色完全不动（这些令牌本来就是给它写的）。 */
 html[data-mode="light"] {
+  /* 十八版把 color-scheme 定成 dark，亮色下原生勾选框会画成黑块 */
+  color-scheme: light;
   --muted: color-mix(in srgb, var(--ink) 72%, var(--bg-0));
   --faint: color-mix(in srgb, var(--ink) 58%, var(--bg-0));
+
+  --veil-40: rgba(255, 255, 255, .30);
+  --veil-42: rgba(255, 255, 255, .34);
+  --veil-46: rgba(255, 255, 255, .38);
+  --veil-55: rgba(255, 255, 255, .46);
+  --veil-60: rgba(255, 255, 255, .52);
+  --veil-70: rgba(255, 255, 255, .62);
+  --veil-80: rgba(255, 255, 255, .72);
+  --veil-90: rgba(255, 255, 255, .82);
+  --veil-95: rgba(255, 255, 255, .90);
+  --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, .66), rgba(255, 255, 255, .38));
+  --glass-border: var(--line-strong);
+  --glass-highlight: rgba(255, 255, 255, .92);
+
+  --card-bg: rgba(255, 255, 255, .58);
+  --card-shadow: 0 14px 36px rgba(20, 24, 32, .14);
+  --card-sheen: rgba(255, 255, 255, .50);
+  --topbar-bg: rgba(255, 255, 255, .44);
+  --hover-veil: rgba(20, 24, 32, .06);
+  --chip-bg: rgba(255, 255, 255, .56);
+  --field-bg: rgba(255, 255, 255, .68);
+  --option-bg: var(--bg-1);
+  --track-bg: var(--line);
+  --track-fill: var(--accent);
+
+  --panel-bg: color-mix(in srgb, var(--bg-1) 86%, #fff);
+  --panel-solid: var(--bg-1);
+  --panel-line: var(--line-strong);
+  --panel-shadow: 0 26px 60px rgba(20, 24, 32, .18);
+
+  --lg-bg: rgba(255, 255, 255, .46);
+  --lg-bg-hover: rgba(255, 255, 255, .72);
+  --lg-on-a: rgba(255, 255, 255, .90);
+  --lg-on-b: rgba(255, 255, 255, .55);
+  --lg-line: var(--line-strong);
+  --lg-line-2: color-mix(in srgb, var(--ink) 28%, transparent);
+  --lg-top: rgba(255, 255, 255, .90);
+  --lg-bottom: rgba(20, 24, 32, .10);
+  --lg-shadow: 0 12px 30px rgba(20, 24, 32, .12);
+  --lg-accent-a: var(--accent-wash);
+  --lg-accent-b: color-mix(in srgb, var(--accent) 12%, transparent);
+  --lg-accent-ah: color-mix(in srgb, var(--accent) 26%, transparent);
+  --lg-accent-bh: color-mix(in srgb, var(--accent) 18%, transparent);
+
+  --sb-thumb: rgba(20, 24, 32, .18);
+  --sb-thumb-hover: rgba(20, 24, 32, .34);
+  --sb-thumb-2: rgba(20, 24, 32, .20);
+  --sb-thumb-2hover: rgba(20, 24, 32, .36);
+  --sb-line: rgba(20, 24, 32, .22);
+  --btn-shadow: 0 1px 1px rgba(20, 24, 32, .08);
+  --btn-shadow-hover: 0 10px 24px rgba(20, 24, 32, .14);
+  --btn-shadow-active: 0 2px 6px rgba(20, 24, 32, .12);
+  --btn-shadow-soft: 0 8px 18px rgba(20, 24, 32, .10);
+  --btn-shadow-solid: 0 14px 30px rgba(20, 24, 32, .16);
+  --on-solid: #fff;
+  --toast-bg: rgba(255, 255, 255, .94);
+  --toast-line: var(--line-strong);
+  --shell-line: var(--line);
+  --shell-bg: rgba(255, 255, 255, .40);
+  --hero-a: rgba(255, 255, 255, .55);
+  --hero-b: rgba(255, 255, 255, .22);
+  --hero-line: var(--line);
+  --shadow-app: 0 30px 80px rgba(20, 24, 32, .18);
 }
+
+/* 原生勾选框/单选跟随主题主色（默认是系统蓝，亮暗都不好看） */
+html[data-mode="dark"] { color-scheme: dark; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+input[type="range"] { accent-color: var(--accent); }
 
 /* ── 5. 减动效：丝绸只画一帧、滚轮不接管、面板去模糊 ─────────────── */
 @media (prefers-reduced-motion: reduce) {

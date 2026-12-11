@@ -3749,5 +3749,13 @@ orbit.zoom = Math.max(0.8, norm(vecSub(fly.pos, c)) / Math.max(r, 1e-6));
 
 **坑**：①`ego_js` 里写多语句/IIFE 会**静默返回 null**，测状态一律走 `ego_script` + `page.evaluate`；②着色器调试不要只看面板密集页，**大留白的首页才是照妖镜**；③主题切换要先改 `data-*` 属性再重取色，取色函数若在模块初始化时只跑一次，切主题后丝绸颜色会停在旧主题上。
 
+**五、亮色补齐（同日返工）**
+
+- **只换核心令牌不够**：十八版的玻璃/面板/胶囊令牌写在 :root（无条件），亮色块覆盖不到它们，结果是「底变浅、控件还是深的」。亮色基线必须在同一处（silk.css 的 html[data-mode="light"]，特异度 0-1-1 高于 :root 的 0-1-0）把这批令牌整组重定义，而不是逐个组件打补丁。
+- **主题色块要逐项取色**：面板每格要显示「该主题自己的主色」，而 accent 是按 html[data-bloom] 算的。做法是启动时先扫 30 个组合（15 主题 × 2 模式）把 accent 读进一张表，扫完还原用户当前选择；此后逐项写 --tp-accent，CSS 用 var(--tp-accent, var(--accent)) 兜底。**扫属性要赶在 silk.js 加载之前**，否则它的 MutationObserver 会被触发 30 次重取色。
+- **color-scheme 会坑原生控件**：十八版设了 color-scheme: dark，亮色下 checkbox 直接画成黑块，且 accent-color: auto 不受 CSS 变量影响 —— 要给亮色单独 color-scheme: light 并显式 accent-color: var(--accent)。
+- 交付版本推到 ?v=3。
+
+
 
 

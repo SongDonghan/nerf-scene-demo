@@ -39,6 +39,24 @@
     dispatchEvent(new Event("dsh:theme"));
   };
   apply();
+
+  // 每套主题在两种模式下的主色各读一次（--accent），给面板的色块与色名用。
+  // 这里会在 <html> 上快速扫过 30 个组合；此刻 silk.js 还没加载，不会惊动它的
+  // MutationObserver，扫完立刻还原成用户选的那套。
+  const ACCENT = {};
+  (() => {
+    THEMES.forEach((t) => {
+      ACCENT[t.key] = {};
+      ["light", "dark"].forEach((m) => {
+        root.setAttribute("data-bloom", t.key);
+        root.setAttribute("data-mode", m);
+        ACCENT[t.key][m] = getComputedStyle(root).getPropertyValue("--accent").trim() || "#888888";
+      });
+    });
+    root.setAttribute("data-bloom", theme);
+    root.setAttribute("data-mode", mode);
+  })();
+
   // 旧的流光色块由丝绸着色器接管，节点直接摘掉，省掉两层 CSS 动画
   document.querySelectorAll(".aurora").forEach((n) => n.remove());
 
@@ -74,7 +92,7 @@
       b.className = "tpItem";
       b.dataset.theme = t.key;
       b.setAttribute("role", "option");
-      b.innerHTML = '<i class="tpSwatch" aria-hidden="true">' + t.glyph + "</i><span class=\"tpBody\"><b>" + t.zh + '</b><em>' + t.poem + "</em></span>";
+      b.innerHTML = '<i class="tpSwatch" aria-hidden="true"></i><span class="tpBody"><b>' + t.zh + '</b><em>' + t.poem + "</em></span>";
       b.addEventListener("click", () => { theme = t.key; apply(); sync(); });
       grid.appendChild(b);
     });
@@ -83,7 +101,6 @@
     const cur = () => THEMES.find((t) => t.key === theme) || THEMES[0];
     function sync() {
       const t = cur();
-      btn.querySelector(".themeGlyph").textContent = t.glyph;
       btn.querySelector(".themeName").textContent = t.zh;
       btn.querySelector(".themeMode").textContent = mode === "dark" ? "深" : "浅";
       btn.setAttribute("aria-label", "配色：" + t.zh + "（" + (mode === "dark" ? "深色" : "浅色") + "），点击更换");
@@ -91,6 +108,9 @@
         const on = b.dataset.theme === theme;
         b.classList.toggle("is-on", on);
         b.setAttribute("aria-selected", on ? "true" : "false");
+        // 色块与色名都用「该主题在当前明暗下的主色」，切明暗会一起变
+        const c = (ACCENT[b.dataset.theme] || {})[mode];
+        if (c) b.style.setProperty("--tp-accent", c);
       });
       panel.querySelectorAll(".tpModeBtn").forEach((b) => {
         const on = b.dataset.mode === mode;

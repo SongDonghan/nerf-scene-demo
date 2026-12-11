@@ -1278,6 +1278,18 @@ cd nerf-scene-demo
 
 **注意**：静态文件不加缓存（`no-store`），改 html/css/js 刷新即生效；但新增的 5 个路由在 `ns-gui.py` 里是显式注册的，**第一次加要重启服务**。
 
+### 46.1 亮色补齐：深胶囊、暗面板、印记字三处返工（2026-12-11）
+
+第一版亮色只换了底色，控件还留着暗色，用户一眼看出三处：
+
+1. **胶囊太深**：「数据集 / 少图」这类分段控件在亮色下仍是暗底。根因是 style.css 的「视觉十八版」把整套 veil / glass / panel / card / lg / sb 令牌写在 :root 上（无条件生效），亮色块只覆盖了 bg / ink / accent 这些核心令牌。修法：silk.css 的 html[data-mode="light"] 里按「浅玻璃」基线把这批令牌整组覆盖一遍（白纱 + line-strong 描边，面板用 bg-1 兑白），暗色一个字不动。
+2. **切换页太暗**：主题面板用的是 panel-bg，同属上面那批，一并变浅；面板里的「浅色/深色」药丸跟 accent 走，主题一换就换色。
+3. **方框不要字、名字用主题色**：tpSwatch 从「单字印记」改成**纯色块**（24×24、圆角 7），tpBody b 用该主题自己的主色。色值由 theme.js 在启动时把 15 套 × 2 模式的 accent 各读一次存进表（此刻 silk.js 还没加载，扫属性不会触发它的重取色），再逐项写 --tp-accent；切明暗会跟着变。顶栏那枚按钮的小方块也一起改成色块。
+4. **附带的原生控件**：十八版把 color-scheme 定成 dark，亮色下 input[type=checkbox] 画成黑块。silk.css 给亮色加 color-scheme: light，并给勾选框/单选/滑杆加 accent-color: var(--accent)。
+
+**验收**：亮色（桃夭）下 /index.html、/pick、/lab/comp、/char 四页——分段胶囊与卡片为浅玻璃、主题面板白底可读（panel-bg 解析为 color-mix(in srgb, #FFFDFE 86%, #fff)）、勾选框与滑杆为主色、色块与色名逐项对应（黛蓝蓝、朱砂红、竹青绿…）；暗色面板与原来一致（深底 + 主题色块）。资源版本 ?v=3。
+
+
 
 
 
