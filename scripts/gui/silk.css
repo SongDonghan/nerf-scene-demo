@@ -119,7 +119,10 @@ body { background-color: transparent; }
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 .tpItem:hover { background: var(--veil-80); }
+/* 选中的那一格底色是主色的淡wash，名字再用主色会掉到 3.5 左右，改用正文色；
+   色块与描边仍是主题色，识别度不受影响 */
 .tpItem.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.tpItem.is-on .tpBody b { color: var(--ink); }
 .tpItem:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 色块用该主题自己的主色（--tp-accent 由 theme.js 逐项写入），不放字 */
 .tpSwatch {
